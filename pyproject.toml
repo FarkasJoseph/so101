@@ -3,4 +3,8 @@ name = "so101"
 version = "0.1.0"
 description = "SO-101 arm bring-up and calibration"
 requires-python = ">=3.12,<3.13"
-dependencies = ["lerobot[feetech]>=0.7.1,<0.8"]
+dependencies = [
+    "lerobot[feetech]>=0.7.1,<0.8",
+    "mujoco>=4.2.0",
+    "scipy>=1.18.1",
+]

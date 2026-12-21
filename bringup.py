@@ -19,30 +19,15 @@ Torque goes on only after you type yes. If anything stops a move (Ctrl+C, a bus 
 target and asks you to support it before torque goes off, because a limp arm falls.
 """
 import argparse
-import json
-import math
 import sys
 import time
 
-from lerobot.motors import Motor, MotorCalibration, MotorNormMode, SerialMotorsBus
-from lerobot.utils.constants import HF_LEROBOT_CALIBRATION
-from serial.tools import list_ports
+from arm import ARM, HZ, MOTORS, USB_VIDS, calibration_file, find_ports, make_bus, move, torque_on
 
-MOTORS = {"shoulder_pan": 1, "shoulder_lift": 2, "elbow_flex": 3, "wrist_flex": 4, "wrist_roll": 5, "gripper": 6}
-ARM = list(MOTORS)[:5]
 STS3215 = 777  # the model number an STS3215 answers a ping with
-USB_VIDS = {0x1A86: "WCH CH340/CH343", 0x0403: "FTDI"}  # the USB serial chips on SO-101 servo boards
 VOLTS = (10.0, 13.0)  # a 12 V supply; the servos read 0.1 V steps
 MAX_TEMP_C = 50  # the servos shut down at 60
 ALARMS = {0: "voltage", 1: "encoder", 2: "overheat", 3: "overcurrent", 5: "overload"}  # Status register bits
-
-# LeRobot's SO101Follower writes P 16, D 32 on every connect. The MakeCU arm's 12 V clones barely follow at P 16; 160
-# is their factory gain, and D 16 stopped them oscillating while holding (MakeCU system-1/arm/bringup/results.md)
-P_GAIN, D_GAIN = 160, 16
-HZ = 50
-SPEED = 25  # deg/s on average, peaking at pi/2 times that; the gripper's % open per second
-SETTLE_S = 1.0  # hold the target this long before measuring the error
-MARGIN_DEG = 5  # targets stay this far inside each joint's calibrated range
 TOL = (2.0, 5.0)  # error at a target: PASS up to the first, WARN up to the second (deg, or % for the gripper)
 # LeRobot's calibration pose: upper arm vertical, forearm and gripper level and pointing forward
 READY = dict.fromkeys(ARM, 0.0)
@@ -62,7 +47,7 @@ def grade(err):
 
 
 def find_port():
-    ports = [p for p in list_ports.comports() if p.vid in USB_VIDS]
+    ports = find_ports()
     for p in ports:
         print(f"  {p.device}: {USB_VIDS[p.vid]} ({p.description})")
     if len(ports) == 1:
@@ -170,32 +155,6 @@ def check_encoders(bus):
            "every joint's reading followed the hand" if not still else f"not seen moving: {', '.join(still)}")
 
 
-def clip(bus, target):
-    """Each target kept MARGIN_DEG inside its joint's calibrated range (the gripper's 0-100% is clipped by LeRobot)."""
-    out = {}
-    for m, v in target.items():
-        c = bus.calibration[m]
-        half = (c.range_max - c.range_min) / 2 * 360 / 4095 - MARGIN_DEG
-        out[m] = v if m == "gripper" else max(-half, min(half, v))
-    return out
-
-
-def move(bus, target):
-    """Every joint in target (deg, or % open for the gripper) there together on a cosine profile at about SPEED, held
-    SETTLE_S, then each joint's error (reading minus target)."""
-    target = clip(bus, target)
-    start = bus.sync_read("Present_Position", list(target))
-    n = max(1, round(max(abs(target[m] - start[m]) for m in target) / SPEED * HZ))
-    tick = time.perf_counter()
-    for k in range(1, n + round(SETTLE_S * HZ) + 1):
-        s = 0.5 - 0.5 * math.cos(math.pi * min(k / n, 1))
-        bus.sync_write("Goal_Position", {m: start[m] + (target[m] - start[m]) * s for m in target})
-        tick += 1 / HZ
-        time.sleep(max(0.0, tick - time.perf_counter()))
-    end = bus.sync_read("Present_Position", list(target))
-    return {m: end[m] - target[m] for m in target}
-
-
 def report_errors(step, what, errors):
     for m, e in errors.items():
         report(step, grade(e), f"{what}: {m} ended {e:+.2f}{'%' if m == 'gripper' else ' deg'} from its target")
@@ -203,12 +162,7 @@ def report_errors(step, what, errors):
 
 def run_motion(bus):
     """Steps 6-10. Returns normally with torque off; on any exception the arm holds and the caller drops torque."""
-    for m in MOTORS:
-        bus.write("P_Coefficient", m, P_GAIN)
-        bus.write("D_Coefficient", m, D_GAIN)
-    rest = bus.sync_read("Present_Position")
-    bus.sync_write("Goal_Position", rest)
-    bus.enable_torque()
+    rest = torque_on(bus)
     time.sleep(1.0)
     now = bus.sync_read("Present_Position")
     report_errors("hold", "held 1 s", {m: now[m] - rest[m] for m in MOTORS})
@@ -238,15 +192,12 @@ def main():
     port = args.port or find_port()
     if port is None:
         return summary()
-    path = HF_LEROBOT_CALIBRATION / "robots" / "so_follower" / f"{args.id}.json"
+    path = calibration_file(args.id)
     if not path.exists():
         report("calib", "FAIL", f"no calibration file {path}: run lerobot-calibrate --robot.type=so101_follower "
                                 f"--robot.port={port} --robot.id={args.id}")
         return summary()
-    cal = {m: MotorCalibration(**c) for m, c in json.loads(path.read_text()).items()}
-    norm = {m: MotorNormMode.RANGE_0_100 if m == "gripper" else MotorNormMode.DEGREES for m in MOTORS}
-    bus = SerialMotorsBus(port, {m: Motor(i, "sts3215", norm[m]) for m, i in MOTORS.items()}, cal)
-    bus.connect(handshake=False)  # check_motors does the handshake's checks, one motor at a time
+    bus = make_bus(port, args.id)  # no LeRobot handshake: check_motors does its checks, one motor at a time
     try:
         print("[2/10] motors")
         if not check_motors(bus):
