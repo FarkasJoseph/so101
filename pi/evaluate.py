@@ -1,10 +1,10 @@
 """Lets a trained mini pi1 drive the simulated arm, and scores it: `uv run evaluate.py runs/full-0/model.pt`.
 
-Every model gets the same tables:
+Every model gets the same tables, and the same noise to start its actions from:
 
     seen      one placement, colours and pairs the robot practised
     new pair  both colours known, but the robot was never shown this cube going on this pad
-    new cube  a purple or orange cube, which only the hand videos and the questions had
+    new cube  a purple or orange cube, which only the hand videos and the questions had. The other one is there too
     two       a list of two placements
     three     a list of three
 """
@@ -14,7 +14,6 @@ import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-import mujoco
 import numpy as np
 import torch
 
@@ -47,8 +46,9 @@ def table(rng, kind):
     while True:
         todo = np.stack([rng.permutation(W.NCUBE)[:k], rng.permutation(W.NPAD)[:k]], 1)
         cubes, pads = rng.permutation(D.KNOWN)[:3], rng.permutation(D.KNOWN)[:3]
-        if kind == "new cube":
-            cubes[todo[0, 0]] = rng.integers(D.KNOWN, len(W.NAMES))
+        if kind == "new cube":  # both of them, so that it has to know which is which
+            i = todo[0, 0]
+            cubes[[i, (i + 1) % W.NCUBE]] = rng.permutation([D.KNOWN, D.KNOWN + 1])
         new = [(cubes[i], pads[j]) in D.HELD_PAIRS for i, j in todo]
         if any(new) == (kind == "new pair"):
             return cubes, pads, todo
@@ -124,23 +124,28 @@ def score(tables):
 
 @torch.no_grad()
 def quiz(policy, n=512):
-    """Share of right answers to questions about pictures it never saw. "where" counts if it is within one square."""
+    """Share of right answers to questions about recorded moments in new colours. "where" counts if it is within one square,
+    and "what" only when there is something to name."""
     b = next(D.Batches({"web": n}, seed=777, future=False))["web"]
     with torch.autocast("cuda", torch.bfloat16):
         got = policy.net.say(b["front"], b["ask"], length=D.ANSWER)
     want, asked = b["answer"], b["ask"][:, 0]
     exact = ((got == want) | (want == 0)).all(1)
-    where = asked == D.ID["where"]
+    where, what = asked == D.ID["where"], (asked == D.ID["what"]) & (want[:, 0] != D.ID["nothing"])
     near = ((got[:, :2] - want[:, :2]).abs() <= 1).all(1)
-    return {"where": near[where].float().mean().item(), "what": exact[asked == D.ID["what"]].float().mean().item(),
+    return {"where": near[where].float().mean().item(), "what": exact[what].float().mean().item(),
             "list": exact[asked == D.ID["list"]].float().mean().item()}
 
 
-def evaluate(file, n=100, execute=8, kinds=KINDS):
+def evaluate(file, n, execute=8, kinds=KINDS):
     t = time.time()
-    policy, tables = Policy(file), Tables(kinds, n)
-    drive(policy, tables, render.Renderer(len(tables)), execute)
-    out = {"tables": score(tables), "quiz": quiz(policy), "execute": execute}
+    torch.manual_seed(0)
+    policy, see, out = Policy(file), render.Renderer(n), {"tables": {}, "execute": execute}
+    for kind in kinds:
+        tables = Tables([kind], n)
+        drive(policy, tables, see, execute)
+        out["tables"] |= score(tables)
+    out["quiz"] = quiz(policy)
     print(f"{file}, {time.time() - t:.0f} s")
     for kind, s in out["tables"].items():
         print(f"  {kind:9s} success {s['success']:.2f}  steps done {s['steps done']:.2f}  lifted a cube {s['lifted a cube']:.2f}"
@@ -152,7 +157,7 @@ def evaluate(file, n=100, execute=8, kinds=KINDS):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("files", nargs="+")
-    ap.add_argument("-n", type=int, default=100, help="tables of each kind")
+    ap.add_argument("-n", type=int, default=400, help="tables of each kind")
     ap.add_argument("--execute", type=int, default=8, help="actions done before looking again, of the 16 predicted")
     args = ap.parse_args()
     for f in args.files:

@@ -82,6 +82,7 @@ def make_model():
     for g in list(spec.geoms):  # physics needs no visuals
         if g.type == mujoco.mjtGeom.mjGEOM_MESH:
             spec.delete(g)
+    spec.memory = 2 ** 20  # bytes for each table to work in. It uses 0.3 MB; MuJoCo would set aside 15, for hundreds of tables
     return spec.compile()
 
 
