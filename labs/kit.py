@@ -159,10 +159,15 @@ class Lab:
             self.ready("Put the arm in its rest pose and clear the space around it. It is about to move.")
             try:
                 self.bus = arm.open_arm(self.args.port, self.args.id)
-            except OSError as e:
-                raise SystemExit(f"Can't open the arm: {e}\nIf keys.py is running, stop it first: only one program can talk to the arm.")
+            except (OSError, SystemExit) as e:
+                raise SystemExit(f"Can't open the arm: {e}\nIf keys.py is running, stop it: only one program can talk to the arm. "
+                                 "If it ran since the last lab, let it put the gripper's limits back:  uv run keys.py --release")
         arm.torque_on(self.bus)
         self.go(self.start)
+
+    def hold(self):
+        """Stay right here: every joint's goal becomes where it is now."""
+        arm.torque_on(self.bus)
 
     def off(self, joints=ARM):
         """Torque off on these joints: hold the arm first."""
@@ -202,10 +207,13 @@ class Lab:
 
     def play(self, path, hz=HZ, fastest=90, low=LOW_MM, each=None):
         """Sends each row of path (deg, ARM order) in turn, `hz` a second, and returns the readings, one row for each.
-        Refuses a path that is too fast, starts somewhere else, or comes too near the desk or the arm itself. each(k, q)
-        is called with every reading."""
-        half = np.array([arm.half_range(self.bus, j) for j in ARM])
-        path = np.clip(np.atleast_2d(np.asarray(path, float)), -half, half)
+        Refuses a path that is too fast, starts somewhere else, or comes too near a joint's end, the desk or the arm
+        itself. each(k, q) is called with every reading, and the path ends early if it returns True."""
+        half, path = np.array([arm.half_range(self.bus, j) for j in ARM]), np.atleast_2d(np.asarray(path, float))
+        past = (np.abs(path) - half).max(0)
+        if (past > np.maximum(1, np.abs(path[0]) - half)).any():  # it may start past the end of a joint, not go there
+            raise ValueError(f"the path takes {ARM[past.argmax()]} {past.max():.0f} deg past its range")
+        path = np.clip(path, -half, half)
         jump = np.abs(path[0] - arm.read_arm(self.bus, "Goal_Position")).max()
         if jump > JUMP_DEG:
             raise ValueError(f"the path starts {jump:.0f} deg from where the arm is: go() there first")
@@ -224,8 +232,8 @@ class Lab:
             out.append(arm.read_arm(self.bus))
             if k % 2 == 0:
                 self.view.show(out[-1], self.bus)
-            if each:
-                each(k, out[-1])
+            if each and each(k, out[-1]):
+                break
         return np.array(out)
 
     def wait(self, seconds):
@@ -276,9 +284,10 @@ class Lab:
         self.ready(text)
         return self.q()
 
-    def record(self, text, seconds, sim, hz=HZ):
+    def record(self, text, seconds, sim, hz=HZ, each=None):
         """You lead the arm around for `seconds` while it carries its own weight: (times, readings). sim: the path the
-        simulated hand takes (rows of deg), or a function of the time and the readings that gives its pull (N.m)."""
+        simulated hand takes (rows of deg), or a function of the time and the readings that gives its pull (N.m).
+        each(t, q) is called with every reading."""
         import sim_arm
         arm.torque_on(self.bus)
         self.ready(f"{text} You have {seconds:.0f} s from when you press Enter. Take hold of it now.") if not self.sim else self.say(f"\n>> {text}   (simulated hand)")
@@ -295,6 +304,8 @@ class Lab:
                 out.append(q)
                 if len(out) % 2:
                     self.view.show(q, self.bus)
+                if each:
+                    each(times[-1], q)
             tick += .01
             self.clock.sleep(max(0.0, tick - self.clock.perf_counter()))
         if self.sim:
