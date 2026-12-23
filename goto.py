@@ -26,7 +26,8 @@ def plan(kin, waypoints, pitch, q):
     """Joint angles for each waypoint in turn, or None and why not."""
     qs = []
     for w in waypoints:
-        q, err = kin.ik(w, pitch, q)
+        aim = -np.degrees(np.arctan2(w[1], w[0]))  # face the point first, or a turn over 150 deg can end bent over backwards
+        q, err = kin.ik(w, pitch, np.r_[aim, q[1:]])
         if err > REACH_MM:
             return None, f"({w[0]:.0f}, {w[1]:.0f}, {w[2]:.0f}) is out of reach: the nearest the tip gets is {err:.0f} mm off"
         qs.append(q)
