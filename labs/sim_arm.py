@@ -37,6 +37,9 @@ class SimClock:
     monotonic = time = perf_counter
 
     def sleep(self, dt):
+        late = time.perf_counter() - self.began - self.t
+        if late > .2:  # somebody sat thinking at a prompt: carry on from now, don't rush to catch up
+            self.began += late
         self.run(max(0.0, dt))
         self.t += max(0.0, dt)
         if not self.fast:

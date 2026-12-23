@@ -25,6 +25,9 @@ window so I don't have to click around with an iron in my hand:
   still off by about 7 mm, so this one needs work.
 - `goto.py` sends the tip of the gripper to an x, y, z you type in.
 - `arm.py` and `kinematics.py` are what the rest is built on: talking to the servos, and the math for where the tip is.
+- `labs/` is one 15 to 20 minute thing to do with the arm for each lecture of ETH Zürich's Robot Learning course. There's a
+  simulated arm to try them on first.
+- `pi/` is a tiny copy of Physical Intelligence's π1, only in simulation for now. You type what you want and it does it.
 - `model/` is TheRobotStudio's [SO-101 model](https://github.com/TheRobotStudio/SO-ARM100) for MuJoCo, under Apache 2.0.
 
 ## Running it

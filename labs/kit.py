@@ -90,11 +90,11 @@ class Lab:
     def say(self, *text):
         print(*text, flush=True)
 
-    def ready(self, text):
+    def ready(self, text, then="Enter when done."):
         """Something for you to do, then Enter."""
         print(f"\n>> {text}", flush=True)
         if not self.fast:
-            input("   Enter when done. ")
+            input(f"   {then} ")
 
     def bet(self, question, unit="", guess=0):
         """Your prediction, written down before anything moves: a number, or with unit=None anything you type."""
@@ -151,7 +151,7 @@ class Lab:
                     case = ", ".join(x.__name__ if callable(x) else str(x) for x in case)
                     raise SystemExit(f"{mine.__name__}({case}) gave\n{got}\nand should give\n{want}")
         print(f"{mine.__name__}() is right.")
-        return mine
+        return lambda *a: np.asarray(mine(*a))  # a list will do as well as an array
 
     # --- the arm ---
 
@@ -289,11 +289,14 @@ class Lab:
 
     def record(self, text, seconds, sim, hz=HZ, each=None):
         """You lead the arm around for `seconds` while it carries its own weight: (times, readings). sim: the path the
-        simulated hand takes (rows of deg), or a function of the time and the readings that gives its pull (N.m).
-        each(t, q) is called with every reading."""
+        simulated hand takes (rows of deg), done half a second before the end, or a function of the time and the readings
+        that gives its pull (N.m). each(t, q) is called with every reading."""
         import sim_arm
         arm.torque_on(self.bus)
-        self.ready(f"{text} You have {seconds:.0f} s from when you press Enter. Take hold of it now.") if not self.sim else self.say(f"\n>> {text}   (simulated hand)")
+        if self.sim:
+            self.say(f"\n>> {text}   (simulated hand)")
+        else:
+            self.ready(f"{text} You have {seconds:.0f} s. Take hold of it now.", "Enter to start.")
         skill, out, times, every = compliant(self.bus, self.kin), [], [], round(100 / hz)
         if self.sim:
             self.bus.hand = sim if callable(sim) else sim_arm.leading(sim, seconds - .5, wobble=.3)
@@ -333,6 +336,7 @@ class Lab:
         """Anything else you type. sim: what is answered for you in --fast, or a function of the simulated arm that gives it."""
         while True:
             typed = str(sim(self.bus) if callable(sim) else sim) if self.fast else input(f"\n?  {text} ").strip()
+            print(f"\n?  {text} {typed}") if self.fast else None
             if not choices or typed in choices:
                 return typed
             print("   One of", ", ".join(choices))
