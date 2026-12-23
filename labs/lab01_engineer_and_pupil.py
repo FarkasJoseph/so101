@@ -71,7 +71,7 @@ def main(lab):
                 lab.press(brain(np.add(p, told)))
                 misses[who].append(lab.measure(f"{who:8s} at {name}: how far is the new dot from it",
                                                lambda bus, p=p: np.linalg.norm(bus.dot() - p - slid)))
-        return [np.mean(m) for m in misses.values()]
+        return [np.mean(m).round(1) for m in misses.values()]
 
     lab.view.dots("crosses", [[*p, 1] for p in CROSSES.values()], (40, 110, 220))
     lab.view.dots("targets", [[*p, 1] for p in (INSIDE | OUTSIDE).values()])

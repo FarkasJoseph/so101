@@ -244,7 +244,7 @@ class Lab:
     def wait(self, seconds):
         self.clock.sleep(seconds)
 
-    def press(self, q, lift=12, deeper=4, feel=1.3):
+    def press(self, q, lift=12, deeper=8, feel=1.3):
         """Pokes the desk at q: over it, the shoulder raised `lift` deg, then down until it feels the desk, and up again.
         The desk is felt as the shoulder falling `feel` deg behind its goal, about 3 N. It stops `deeper` deg past q if
         nothing is there. Returns the reading at the touch, or None."""
