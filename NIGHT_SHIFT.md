@@ -19,9 +19,9 @@ nothing pushed. The real arm stays untouched all night: no script here opens COM
 - [x] B2. Sim world: SO-101, coloured cubes and pads, instructions of one to three placements, and an expert to copy.
       `ba3e249`, `eaec27a`: 20,000 episodes, the expert finishes 93 to 100% of its lists
 - [x] B3. One small transformer that learns text, images, future frames and actions. `adce8d4`: 7.7M parameters
-- [ ] B4. The experiment: actions from the first step against vision and language first, actions bolted on later. Same
-      model, data and compute
-- [ ] B5. Score both by success rate and by PI's "task horizon" (how long a task it can still do), with videos
+- [ ] B4. The experiment: the arm's actions from the first step, against the arm's data last. Same model and same samples,
+      plus three versions with one part taken out
+- [ ] B5. Score them all on tables they never saw, and film the best
 
 **C. viser and pyroki**
 
@@ -42,8 +42,14 @@ Labs
 Mini π1
 - It lives in `pi/` with its own environment, because it needs the GPU build of PyTorch. The arm's environment stays small.
 - PI's site turns automated readers away, so I left it alone and read their paper on alphaXiv instead.
-- The model starts from nothing, not from someone's vision-language model. That is the point of "action-native".
+- The model starts from nothing, not from someone's vision-language model. That is the point of "action-native". So the
+  half that acts may change the half that sees and reads, which PI forbids to protect its language model.
 - The robot gets 2,000 of the 20,000 episodes in the comparison: robot time is what costs in real life.
+- The comparison is 5 versions, 2 seeds and 5,000 steps each, about 25 minutes a run. That is enough to see a big gap and too
+  little for a small one.
+- After its main training the best model drives, and the scripted expert shows it how to carry on from wherever it ended up
+  (DAgger, from your lecture 3). PI learns from its robot's own driving too, but with a value network in place of an expert.
+- How the losses are weighed, the optimiser (Muon) and how actions are scaled are my picks. PI doesn't publish theirs.
 
 viser
 - Added to the main project for the labs' 3D page. It moved `websockets` from 17.4 to 16.1.1, which nothing here uses
@@ -51,6 +57,9 @@ viser
 
 goto.py
 - One line changed, in its own commit (`a6c02d0`) so it's easy to drop: see [the bug](#a-bug-in-gotopy) below.
+
+pyroki
+- A page to try it on, `around.py`, sits on its own branch, `pyroki-try`, so that this one doesn't need JAX.
 
 ## viser and pyroki
 
@@ -74,7 +83,9 @@ you pass `host="127.0.0.1"`. If the port is taken it quietly uses the next one. 
 - Paths that go round things: this is what you don't have. With a box between start and end, moving every joint in a straight
   line hit it in 27 of 30 tries. pyroki's path went round in 30 of 30, never nearer than 9 mm, and took about a second to plan
   after a 20 s warm-up. Lifting over the box with your own IK also worked every time but took 7.2 s of moving against 2.9.
-- So the day you want it to work around a board, a lamp or a soldering iron, that's the tool.
+- So the day you want it to work around a board, a lamp or a soldering iron, that's the tool. To see it: `git switch
+  pyroki-try`, `uv run around.py`, open http://localhost:8011 and drag the box into the arm's way. It cleared 20 random boxes
+  out of 20, by MuJoCo's count. It never talks to the real arm.
 - Two traps. A fresh install broke on 21 December, when JAX 0.12.2 came out: ask for `jax==0.12.1`. And its own IK example asks
   for a full position and direction, which five joints can't give: it got within 1 mm in 4% of tries, against 97% when asked
   for the tip and how far down it points.
