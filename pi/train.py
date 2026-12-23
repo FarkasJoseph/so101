@@ -38,7 +38,7 @@ def train(version, steps, seed=0, batch=192, robot=2000, pace=1., name=None, con
     net = M.MiniPi(config).cuda()
     if start:
         net.load_state_dict(torch.load(start, weights_only=False)["model"])
-    ema = AveragedModel(net, multi_avg_fn=get_ema_multi_avg_fn(.999))  # the running average of the weights is what drives the arm
+    ema = AveragedModel(net, multi_avg_fn=get_ema_multi_avg_fn(min(.999, 1 - 5 / steps)))  # the running average of the weights drives the arm
     net.run, net.eyes.net = (torch.compile(f, dynamic=False) for f in (net.run, net.eyes.net))  # 1.5x faster; dynamic shapes want MSVC
     layers = {id(p): p for half in (net.back, net.gen) for p in half.parameters() if p.ndim == 2}
     opts = [torch.optim.Muon(layers.values(), .02, weight_decay=.01),  # for the layers' matrices: needs far fewer steps
