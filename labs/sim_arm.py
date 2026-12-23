@@ -105,9 +105,13 @@ class SimBus:
             spec.joint(m).frictionloss = self.friction[ARM.index(m)] if m != "gripper" else .1
             spec.joint(m).damping = [.3, 0, 0]
             spec.actuator(m).ctrllimited, spec.actuator(m).forcerange = False, np.array([-1, 1]) * (GRIP_STALL if m == "gripper" else STALL)
+        self.furnish(spec)
         self.m = spec.compile()
         self.d = mujoco.MjData(self.m)
         self.jaws = self.m.body("gripper").id
+
+    def furnish(self, spec):
+        """For a world with more in it: agent/table.py adds things to pick up, and a camera."""
 
     # --- physics ---
 

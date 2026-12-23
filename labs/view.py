@@ -47,7 +47,7 @@ class Arm:
 
 class View:
     def __init__(self, kin):
-        self.server = s = viser.ViserServer(host="127.0.0.1", port=PORT, label="SO-101 labs", verbose=False)  # this PC only
+        self.server = s = viser.ViserServer(host="127.0.0.1", port=PORT, label="SO-101", verbose=False)  # this PC only
         self.url, self.kin, self.n = f"http://localhost:{s.get_port()}", kin, 0
         s.gui.configure_theme(show_share_button=False, show_logo=False)
         s.initial_camera.position, s.initial_camera.look_at, s.initial_camera.fov = (.70, -.40, .44), (.17, .03, .08), np.radians(45)

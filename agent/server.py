@@ -1,0 +1,380 @@
+"""Gives an agent such as Claude Code the arm. It looks at the desk through a camera and sends short programs of moves, in
+pixels: eyes.py turns those into places, and hands.py into motion.
+
+    uv run agent/server.py                      a simulated arm, at a desk with things on it
+    uv run agent/server.py --real --camera 1    the real arm, and a webcam on a stand that looks at the desk in front of it
+    claude --mcp-config agent/mcp.json          then, in a second terminal: ask it for something
+
+The page it opens shows the arm, what the agent is aiming at, and a stop button. The agent gets here over MCP, the usual way to
+hand it tools, so another one that speaks MCP can drive too.
+"""
+import argparse
+import asyncio
+import json
+import sys
+import threading
+import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import cv2
+import numpy as np
+import uvicorn
+from mcp.server import MCPServer
+from mcp.server.mcpserver import Image
+
+HERE = Path(__file__).parent
+sys.path[:0] = [str(HERE.parent), str(HERE.parent / "labs")]
+import arm  # noqa: E402
+import eyes  # noqa: E402
+import skills.gripper  # noqa: E402
+from hands import Bumped, Hands, Refused, Stopped  # noqa: E402
+from kinematics import Kinematics  # noqa: E402
+from sim_arm import SimClock  # noqa: E402
+from table import HEIGHT, WIDTH, Table  # noqa: E402
+from tasks import TASKS, desk  # noqa: E402
+from view import View  # noqa: E402
+
+PORT = 8013
+HOT = 60  # C: a servo this warm gets a rest
+ABOUT = """You have a small robot arm on a desk, and a camera that looks at it. Say where things are in pixels of the camera's picture,
+(x, y) from its top left corner: it is 1280 wide and 720 high. The arm reaches from about 9 to 26 cm around its own base.
+Look first. Afterwards, check in the new picture that what was asked for is really so."""
+
+RUN = """Runs a short Python program that moves the arm, then folds the arm away. You get back what each move did and a new
+picture. Put all the moves you are sure of in one program: that is quicker than one at a time. It can call
+
+pick(a, b, high, on=0)   Take hold of a thing, straight down. a and b are the pixels where the two fingers will touch it: on
+                         opposite sides of it, halfway up. They close along the line from a to b and open to 5 cm, so go across
+                         its narrow way. high: how tall it is in mm. on: how high the thing it stands on is (0: the desk).
+                         Good guesses will do. Returns how wide it is in mm
+place(at, on=0, turn=0)  Put it down with its middle at pixel `at`, on something `on` mm high. at: the spot itself, not
+                         the top of the thing once it stands there. turn: deg anticlockwise, seen from above
+push(a, b)               Shut the jaws and slide them over the desk from pixel a to pixel b
+look()                   A new picture, as cv2 has them: (720, 1280, 3), BGR. For a program that finds things itself
+mm(pixel, high=0)        Where that pixel is on the desk, or `high` mm over it: (x, y) in mm from the arm's base, x straight
+                         ahead of it, y to its left. The camera faces the arm, so its left is the picture's right
+pixel(x, y, high=0)      The other way round
+
+and np, cv2 and print. A move that fails raises an error, and the program ends there unless it catches that: the jaws shut
+on nothing, a finger came down on something, a place is out of reach. The arm carries things 8 cm over the desk."""
+POLICY = """
+
+There is also a small model on this computer that has learned to move the arm by itself:
+
+policy(ask)              It takes over for a few seconds, looking through its own cameras, and puts cubes on pads. It knows only sentences
+                         like "put red cube on blue pad", or two or three of them: "put red cube on blue pad then green cube on red pad".
+                         Cubes and pads can be red, green, blue, yellow, purple or orange. Returns the step it says it is on: "nothing"
+                         when it takes the job for done. It can be wrong about that, so look"""
+
+
+class Webcam:
+    def __init__(self, n):
+        self.cap = cv2.VideoCapture(n, cv2.CAP_DSHOW) if isinstance(n, int) else cv2.VideoCapture(n)
+        for what, v in ((cv2.CAP_PROP_FRAME_WIDTH, WIDTH), (cv2.CAP_PROP_FRAME_HEIGHT, HEIGHT), (cv2.CAP_PROP_AUTOFOCUS, 0)):
+            self.cap.set(what, v)  # focusing zooms a little, and eyes.py can't know
+        self.picture()
+
+    def picture(self):
+        for _ in range(8):  # the first ones are old
+            ok, im = self.cap.read()
+        if not ok or im.shape != (HEIGHT, WIDTH, 3):
+            raise SystemExit(f"That camera gives no {WIDTH} x {HEIGHT} picture. Try another --camera number.")
+        return im
+
+
+class Page:
+    """What is going on, on a web page."""
+
+    def __init__(self, kin, stop):
+        self.view = View(kin)
+        gui, self.let = self.view.server.gui, threading.Event()
+        self.says = gui.add_markdown("")
+        self.go = gui.add_button("Let it move", color="green", visible=False)
+        self.go.on_click(lambda _: self.let.set())
+        gui.add_button("Stop", color="red").on_click(lambda _: stop())
+        self.image = gui.add_image(np.zeros((HEIGHT, WIDTH, 3), np.uint8), label="what it sees")
+
+    def aim(self, picture, points):
+        """The picture, with a dot at each of the points and a line through them."""
+        im, points = picture.copy(), [tuple(int(v) for v in np.round(p)) for p in points]
+        for p, q in zip(points, points[1:] or points):
+            cv2.line(im, p, q, (255, 0, 255), 2, cv2.LINE_AA)
+        for p in points:
+            cv2.circle(im, p, 7, (255, 0, 255), 2, cv2.LINE_AA)
+        self.image.image = im[..., ::-1]
+
+
+class Robot:
+    """The arm, its camera, and what a program may ask of them. Everything here has to happen on the same thread."""
+
+    def __init__(self, args, bus=None):
+        """bus: the real arm's. Without one it is a simulated arm, at one of tasks.py's desks."""
+        self.args, self.sim, self.check, clock = args, bus is None, lambda table: None, time
+        if self.sim:
+            self.ask, things, self.check = desk(args.task, args.seed)
+            clock = arm.time = skills.gripper.time = SimClock(args.fast)
+            bus = Table(things, args.view, nudge=1, clock=clock)
+            self.camera = lambda: bus.picture()[..., ::-1]
+        else:
+            self.camera = Webcam(args.camera).picture
+        self.bus, kin = bus, bus.kin if self.sim else Kinematics.load(args.id)
+        self.page = None if args.fast else Page(kin, self.stop)
+        self.hands = Hands(bus, kin, clock, self.show if self.page else None)
+        self.file, self.eye, self.said, self.places = Path(args.eye), None, [], None
+        if self.file.exists():
+            self.eye = eyes.Eye.load(self.file)
+            self.hands.desk, self.hands.shut = self.eye.desk, json.loads(self.file.read_text())["shut"]
+        self.small = None
+        if args.policy:
+            from policy import Policy
+            self.small = Policy(args.policy, self.hands, self.eye, self.camera, bus.wrist)
+        self.log = Path(args.log or HERE / "logs" / time.strftime("%Y-%m-%d_%H%M%S"))
+        self.log.mkdir(parents=True, exist_ok=True)
+        self.calls, self.last = 0, self.camera()
+        if self.page:
+            self.show(arm.read_arm(bus))
+            self.page.aim(self.last, [])
+
+    def stop(self):
+        self.hands.stopped = True
+
+    def show(self, q):
+        self.page.view.show(q, self.bus)
+        if self.sim:
+            self.bus.show(self.page.view.server.scene)
+
+    def say(self, *what):
+        self.said.append(" ".join(map(str, what)))
+        if self.page:
+            self.page.says.content = "  \n".join(self.said[-12:])
+
+    def answer(self, tool, asked=""):
+        """What a tool sends back: what has been said, and a picture. Also goes in the log, in simulation with where things really are."""
+        self.calls, self.last = self.calls + 1, self.camera()
+        jpg, text = cv2.imencode(".jpg", self.last, [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes(), "\n".join(self.said)[:4000]
+        (self.log / f"{self.calls:03d}.jpg").write_bytes(jpg)
+        line = dict(at=time.strftime("%H:%M:%S"), tool=tool, asked=asked, said=text, picture=f"{self.calls:03d}.jpg")
+        if self.sim:
+            line |= dict(clock=self.bus.clock.t, done=self.check(self.bus), things={n: list(self.bus.place(n)) for n in self.bus.at})
+        with open(self.log / "log.jsonl", "a") as f:
+            f.write(json.dumps(line, default=float) + "\n")
+        if self.page:
+            self.page.aim(self.last, [])
+        return [text or "The desk now:", Image(data=jpg, format="jpeg")]
+
+    # --- the tools ---
+
+    def look(self):
+        self.said = []
+        if self.eye is None:
+            self.say("The camera isn't calibrated yet: calibrate() first.")
+        return self.answer("look")
+
+    def run(self, program):
+        """Runs a program, puts the arm away, and says what happened."""
+        self.said, self.hands.stopped = [], False
+        world = dict(pick=self.pick, place=self.place, push=self.push, look=self.see, mm=self.mm, pixel=self.pixel, np=np, cv2=cv2, print=self.say)
+        if self.small:
+            world["policy"] = self.policy
+        try:
+            try:
+                self.rest()
+                exec(compile(program, "<program>", "exec"), world)
+            except (Bumped, Stopped):
+                raise
+            except (Exception, SystemExit) as e:
+                line = [f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename == "<program>"] or [getattr(e, "lineno", "?")]
+                self.say(f"Line {line[-1]}: {e if isinstance(e, Refused) else repr(e)}. The program ended there.")
+            self.hands.run(self.hands.park())
+        except Bumped as e:
+            self.say(f"{e}. The next program starts by folding it back.")
+        except Stopped:
+            self.say("Somebody stopped the arm. It holds where it is. Ask them before going on.")
+        return self.answer("run", program)
+
+    def calibrate(self):
+        self.said, self.hands.stopped = [], False
+        self.rest()
+        pictures, self.places = eyes.show(self.hands, self.camera)
+        out = []
+        for i, im in enumerate(pictures):
+            out += [f"{i + 1}:", Image(data=cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes(), format="jpeg")]
+        return out
+
+    def calibrated(self, tips):
+        """Fits the camera to where the agent saw the tip in calibrate()'s pictures, and keeps it."""
+        self.said = []
+        if self.places is None or len(tips) != len(self.places):
+            return f"calibrate() first, then give {len(eyes.SHOWN)} tips."
+        seen = [i for i, tip in enumerate(tips) if tip]
+        eye = eyes.fit([tips[i] for i in seen], self.places[seen], (WIDTH, HEIGHT))
+        off = np.linalg.norm(eye.pixel(self.places[seen]) - [tips[i] for i in seen], axis=1)
+        bad = [f"{i + 1} by {o:.0f}" for i, o in zip(seen, off) if o > 8]
+        if bad or len(seen) < 10:
+            return "Not saved. " + (f"These don't fit with the others: picture {', '.join(bad)} pixels. Look at them again." if bad else "That needs at least 10 of them.")
+        self.eye, self.hands.desk = eye, eye.desk
+        self.file.parent.mkdir(exist_ok=True)
+        eye.save(self.file, shut=self.hands.shut)
+        return f"Saved. The tips are off by {np.median(off):.1f} pixels in the middle and {off.max():.1f} at most."
+
+    # --- what a program has ---
+
+    def rest(self):
+        """Out of the camera's way, if the arm is fit to move."""
+        hot = max(self.bus.sync_read("Present_Temperature", num_retry=3).items(), key=lambda t: t[1])
+        if hot[1] >= HOT:
+            raise Refused(f"the {hot[0]} servo is at {hot[1]} C: give it a few minutes")
+        self.hands.run(self.hands.park())
+
+    def aim(self, *points):
+        """Shows on the page what it is going for, and with --ask waits until somebody lets it."""
+        if not self.eye:
+            raise Refused("the camera isn't calibrated yet: calibrate() first")
+        if not self.page:
+            return
+        self.page.aim(self.last, points)
+        if self.args.ask:
+            self.page.let.clear()
+            self.page.go.visible = True
+            while not self.page.let.wait(.2) and not self.hands.stopped:
+                self.hands.grip.tick()
+            self.page.go.visible = False
+
+    def mm(self, pixel, high=0):
+        return np.round(self.eye.place(pixel, high), 1)
+
+    def pixel(self, x, y, high=0):
+        return np.round(self.eye.pixel([x, y, self.hands.high(x, y) + high]), 1)
+
+    def pick(self, a, b, high, on=0):
+        self.aim(a, b)
+        wide, tip = self.hands.run(self.hands.pick(self.mm(a, on + high / 2), self.mm(b, on + high / 2), on))
+        if not wide:
+            raise Refused("pick: " + ("the jaws shut on nothing" if tip < on + 8 else f"a finger came down on something {tip:.0f} mm over the desk, so it didn't close them"))
+        self.say(f"pick: holding something about {wide:.0f} mm wide")
+        return round(wide)
+
+    def place(self, at, on=0, turn=0):
+        self.aim(at)
+        h = self.hands
+        tip = h.run(h.place(self.mm(at, on), on, h.held and h.held[1] + turn))
+        early = ", because it came down on something early" if tip - on > 8 else ""
+        self.say(f"place: let go with the fingertips {max(0, round(tip - on))} mm over the spot{early}")
+
+    def push(self, a, b):
+        self.aim(a, b)
+        self.hands.run(self.hands.push(self.mm(a), self.mm(b)))
+        self.say("push: done")
+
+    def policy(self, ask):
+        self.aim()
+        return self.hands.run(self.small.do(ask, self.say))
+
+    def see(self):
+        self.hands.run(self.hands.park())
+        self.last = self.camera()
+        return self.last.copy()
+
+
+def serve(robot, pool):
+    """The robot's tools, for an agent."""
+    mcp = MCPServer("arm", instructions=ABOUT)
+
+    async def on_arm(f, *args):
+        """f(*args) on the robot's thread. If the agent's call is cancelled, with Esc in Claude Code, the arm stops."""
+        try:
+            return await asyncio.wrap_future(pool.submit(f, *args))
+        except asyncio.CancelledError:
+            robot.stop()
+            raise
+
+    @mcp.tool()
+    async def look():
+        """A picture of the desk now. Nothing moves."""
+        return await on_arm(robot.look)
+
+    @mcp.tool(description=RUN + POLICY * bool(robot.small))
+    async def run(program: str):
+        return await on_arm(robot.run, program)
+
+    @mcp.tool()
+    async def calibrate():
+        """Teaches the arm what the camera sees. For when that has never been done, or the camera has moved. The desk has to be clear.
+        The arm holds its shut jaws in 14 places and you get a picture of each, the two fingers side by side. Find the end of the
+        left finger in every one: the middle of its rounded tip. Then call calibrated()."""
+        return await on_arm(robot.calibrate)
+
+    @mcp.tool()
+    async def calibrated(tips: list[tuple[float, float] | None]):
+        """tips: the pixel (x, y) of the left finger's tip in each of calibrate()'s pictures, in order. null where you can't see it."""
+        return await on_arm(robot.calibrated, tips)
+
+    uvicorn.run(mcp.streamable_http_app(), host="127.0.0.1", port=robot.args.port, log_level="warning", timeout_graceful_shutdown=1)
+
+
+def stop_keys(stop):
+    """Any of keys.py's keys stops the arm here too, whatever window you are in."""
+    import keys
+    if not all(keys.user32.RegisterHotKey(None, k, keys.MOD_NOREPEAT, k) for k in (keys.F1, keys.F2, keys.F3, keys.F4, keys.F6)):
+        print("F1 to F6 don't stop the arm: another program has them. The page's button does.")
+    while True:
+        if keys.pressed():
+            stop()
+        time.sleep(.02)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--real", action="store_true", help="the real arm. Without this it is a simulated one")
+    ap.add_argument("--camera", type=int, default=0, help="which webcam looks at the desk (default 0, usually the laptop's own)")
+    ap.add_argument("--serial", help="the servo board's serial port (default: the only one plugged in)")
+    ap.add_argument("--id", default="makecu", help="lerobot-calibrate's --robot.id for this arm (default makecu)")
+    ap.add_argument("--ask", action=argparse.BooleanOptionalAction, help="wait for a click on the page before each move. The real arm does, unless --no-ask")
+    ap.add_argument("--task", choices=TASKS, default="tidy", help="which of tasks.py's desks the simulated arm is at")
+    ap.add_argument("--seed", type=int, default=0, help="another number puts the things elsewhere")
+    ap.add_argument("--view", choices=("stand", "laptop"), default="stand", help="where the simulated camera is")
+    ap.add_argument("--fast", action="store_true", help="simulate as fast as it goes, without the page")
+    ap.add_argument("--policy", type=Path, help="a model that pi/train.py made, for the agent to hand jobs to (only in simulation)")
+    ap.add_argument("--program", type=Path, help="run this program and stop: no agent needed")
+    ap.add_argument("--eye", help="the camera's calibration")
+    ap.add_argument("--log", help="a folder for what happens (default: one for each run, in agent/logs)")
+    ap.add_argument("--port", type=int, default=PORT)
+    args = ap.parse_args()
+    if args.real and args.policy:
+        ap.error("--policy has no camera on the real arm's wrist to look through yet")
+    args.ask = args.real if args.ask is None else args.ask
+    args.eye = args.eye or (HERE.parent / "calibration" / "eye.json" if args.real else HERE / f"sim_eye_{args.view}.json")
+
+    bus = None
+    if args.real:
+        input("Clear the desk around the arm, put the arm in its rest pose, then press Enter. ")
+        bus = arm.open_arm(args.serial, args.id)
+    pool = ThreadPoolExecutor(1)
+    robot = pool.submit(Robot, args, bus).result()
+    try:
+        if args.program:
+            print(pool.submit(robot.run, args.program.read_text()).result()[0])
+            return
+        if args.real:
+            threading.Thread(target=stop_keys, args=(robot.stop,), daemon=True).start()
+
+        def idle():
+            while True:  # what it holds would heat the gripper
+                time.sleep(1)
+                pool.submit(robot.hands.grip.tick).result()
+        threading.Thread(target=idle, daemon=True).start()
+        if robot.page:
+            print(f"The arm is on {robot.page.view.url}. In another terminal:  claude --mcp-config agent/mcp.json")
+            if robot.sim:
+                print(f"Something to ask it: {robot.ask}")
+            print("Ctrl+C ends this." + " The arm goes on holding: uv run keys.py --release lets it go." * args.real)
+        serve(robot, pool)
+    finally:
+        robot.stop()
+        pool.submit(robot.bus.disconnect, False).result()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,80 @@
+"""From pixels to places on the desk. The arm shows its own tip to the camera at places it knows, somebody says where the tip is
+in each picture, and a pinhole camera is fitted to that: where it is, which way it looks and how far it is zoomed in. A real
+lens also bends straight lines: leaving that out costs about half a millimetre.
+
+The places are the arm's own idea of where its tip was. That is up to a centimetre off, but much the same way each time it goes
+back to a place, so a camera that has learnt the arm's idea of the desk sends it back to what it saw.
+"""
+import json
+
+import numpy as np
+from scipy.optimize import least_squares
+from scipy.spatial.transform import Rotation
+
+SHOWN = [(130, -50, 0), (130, 0, 0), (130, 50, 0), (190, -30, 0), (190, 30, 0), (250, -45, 0), (250, 0, 0), (250, 45, 0),  # touching the desk
+         (150, -25, 70), (150, 35, 70), (220, -40, 70), (220, 0, 70), (220, 40, 70), (180, 0, 110)]  # mm from the base, deg to the left, mm up
+TURN = 90  # deg: the jaws side by side for a camera that faces the arm, the finger with the tip on the picture's left
+
+
+class Eye:
+    def __init__(self, camera, desk, size):
+        """camera: a rotation vector, a position (mm) and the log of the focal length (pixels). desk: its height is
+        desk[0] + desk[1] x + desk[2] y in the arm's idea of things. size: the picture's, (w, h)."""
+        self.camera, self.desk, self.size = np.asarray(camera, float), np.asarray(desk, float), tuple(size)
+        self.R, self.at, self.f = Rotation.from_rotvec(self.camera[:3]).as_matrix(), self.camera[3:6], np.exp(self.camera[6])
+
+    def pixel(self, p):
+        """Where a place (x, y, z mm) is in the picture. Takes one or many."""
+        c = (np.asarray(p, float) - self.at) @ self.R  # right, down, ahead
+        return c[..., :2] / c[..., 2:] * self.f + np.array(self.size) / 2
+
+    def place(self, pixel, high=0.):
+        """The place (x, y) that a pixel shows, `high` mm over the desk."""
+        ray, tilt = self.R @ np.r_[(np.asarray(pixel, float) - np.array(self.size) / 2) / self.f, 1], np.r_[-self.desk[1:], 1]
+        return (self.at + ray * (self.desk[0] + high - self.at @ tilt) / (ray @ tilt))[:2]
+
+    def save(self, path, **more):
+        path.write_text(json.dumps({"camera": list(self.camera), "desk": list(self.desk), "size": self.size, **more}, indent=1))
+
+    @classmethod
+    def load(cls, path):
+        c = json.loads(path.read_text())
+        return cls(c["camera"], c["desk"], c["size"])
+
+
+def show(hands, picture):
+    """Takes the shut jaws' tip to each of SHOWN. Returns a picture from each, and the arm's idea of where its tip was."""
+    hands.run(hands.park())
+    hands.run(hands.clamp())
+    hands.shut, hands.desk = hands.shut + hands.width(), np.zeros(3)
+    pictures, places = [], []
+    for r, angle, z in SHOWN:
+        at = r * np.cos(np.radians(angle)), r * np.sin(np.radians(angle))
+        if z:
+            q = hands.line([(*at, z)], TURN)[0]
+            hands.run(hands.go(q))
+            hands.run(hands.settle(q))
+            places.append(hands.tip())
+        else:
+            places.append(hands.run(hands.touch(at, TURN)))
+        pictures.append(picture())
+        if not z:
+            hands.run(hands.go(hands.line([(*at, 60)], TURN)[0], .5))
+    hands.run(hands.park())
+    return pictures, np.array(places)
+
+
+def fit(pixels, places, size):
+    """The Eye that best explains seeing places (n, 3) at pixels (n, 2). A few bad ones among them do little harm."""
+    pixels, places = np.asarray(pixels, float), np.asarray(places, float)
+    low = places[[z == 0 for *_, z in SHOWN]] if len(places) == len(SHOWN) else places[places[:, 2] < 30]
+    desk = np.linalg.lstsq(np.c_[np.ones(len(low)), low[:, :2]], low[:, 2], rcond=None)[0]
+    middle, ends = places.mean(0), []
+    for turn in np.radians(range(0, 360, 45)):  # it looks at the middle of the places, from one side or another
+        for up in np.radians([25, 65]):
+            z = -np.array([np.cos(turn) * np.cos(up), np.sin(turn) * np.cos(up), np.sin(up)])
+            x = np.cross(z, [0, 0, 1]) / np.cos(up)
+            start = np.r_[Rotation.from_matrix(np.c_[x, np.cross(z, x), z]).as_rotvec(), middle - 550 * z, np.log(1.3 * size[0])]
+            ends.append(least_squares(lambda c: (Eye(c, desk, size).pixel(places) - pixels).ravel(), start, x_scale=[.1, .1, .1, 100, 100, 100, .1],
+                                      loss="soft_l1", f_scale=3, max_nfev=200))
+    return Eye(min(ends, key=lambda e: e.cost).x, desk, size)
