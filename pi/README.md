@@ -1,0 +1,126 @@
+# Mini π1
+
+A tiny copy of the idea behind Physical Intelligence's π1, a model that looks through cameras, reads a sentence and moves
+a robot. This one drives an SO-101 (a desk-sized 3D-printed arm with six servos), in simulation only. One network looks at
+the table, reads what you ask for, says what it is doing, and moves the arm. It learned pictures, words and actions
+together from the first step, starting from random numbers. It has 7.7 million parameters, about a thousandth of π1's, and
+trains on a laptop's graphics card, an RTX 4050 with 6 GB.
+
+![The final model doing four lists](film.gif)
+
+[PI1.md](PI1.md) explains how the real one is built, and what this one leaves out.
+
+## Talk to it
+
+The trained model isn't in git, so make one first: see [From nothing](#from-nothing).
+
+```
+cd pi
+uv run play.py runs/final/model.pt
+```
+
+Then open http://localhost:8012. The box already holds a sentence that fits the table: press go, and drag things around
+while it works. Or ask about something you can see, like `where is red cube` or `what is on blue pad`.
+
+## How it works
+
+Over and over, until the list is done:
+
+1. It looks at two small pictures, one of the table and one from the wrist, and reads the joint angles and your sentence.
+2. It says which placement it is on: `red cube on blue pad`.
+3. It starts from 16 random actions and nudges them ten times, each time toward something the expert would do (flow
+   matching). That is 1.6 s of movement.
+4. The arm does the first 8, and it looks again.
+
+The expert is a program that is told where everything is, and does any list. The model has to get there from the pictures.
+It learned from three kinds of data in the same run:
+
+| | What it sees | What it learns to say or do | How much |
+|---|---|---|---|
+| robot | the arm doing a list | the step it is on, the next 16 actions, the table 1.6 s later | 4 hours, or 43 for the final model |
+| hand | the same kind of recording, with a cartoon hand drawn in place of the arm | the step, and the table 1.6 s later | 43 hours |
+| questions | a picture and a question, standing in for the internet data π1 learned from (`web` in the code) | the answer | made up as it goes |
+
+Some things are kept from the robot on purpose: purple and orange cubes and pads, and 4 of the 16 pairs of colours, such
+as a red cube on a green pad. The hand and the questions have them all. How much better it does on those than a version
+that only ever had the robot's data shows what the hand and the questions taught it together.
+
+## What each part is worth
+
+Five versions, each trained for 5,000 steps (about 25 minutes). Then each drove the same 2,000 tables, 400 of each kind,
+none of which it had seen. A list counts if every cube ends up on its pad, meaning the cube's middle is over it, and stays
+there.
+
+![Lists finished by each version](compare.png)
+
+- **The hand and the questions are worth the most.** With only the robot's data it finished 40% of all lists, against 72%
+  with everything. The gap is widest for the cube colours the robot's data doesn't have: 2% against 74%. It learned what
+  purple looks like from the hand and the questions, and how to pick up a cube from the other colours.
+- **Saying its step is what got it looking.** The version that never learned to say it finished 3%. It lifted a cube on
+  74% of the single placements, but the right one only one time in three, which is chance with three cubes on the table. It
+  couldn't answer the questions either ("where is" within one square: 31%, against 96%). After 5,000 steps I can't say
+  whether that part is late or never comes. A longer run will tell.
+- **Together from the start, or the robot's data last?** This is the idea behind "action-native", and here I can't tell
+  them apart: 72% against 67%.
+- **Drawing the future** made no difference I can show either: 72% with it, 69% without.
+
+That's one training run of each version. Two runs of the same version can differ by several points, so only the first two
+of these are big enough to believe. `compare.py --seeds 2` trains a second of each.
+
+### The best one
+
+This one got all 43 hours of robot data in place of 4, and 12,000 steps in place of 5,000. Of 400 tables of each kind, none
+of which it had seen, it finished:
+
+| | Finished | Takes |
+|---|---|---|
+| one placement it practised | 97% | 2.9 s |
+| a pair of colours the robot never did | 97% | 2.9 s |
+| a cube colour the robot never touched | 96% | 3.0 s |
+| a list of two | 98% | 6.6 s |
+| a list of three | 94% | 10.1 s |
+
+The expert, which is told where everything is, takes 2.8, 6.2 and 9.5 s for lists of one, two and three.
+
+### Does it do what it says?
+
+Every time it looks, it says which placement it is on before it moves. On 60 lists of three the best model said the right
+one at 99% of its looks. Then I swapped its words for a wrong placement, and after that took them away. It finished 59 of
+the 60 each time, so its words describe what it is doing and don't steer it.
+
+Two of the smaller versions do need theirs. The one that gets the robot's data last finished 17 of 32 lists with its own
+words and none with the wrong ones. The one that never draws the future went from 33 of 48 to none. The version with
+everything didn't care either (42 of 80 with its own words, 47 with wrong ones). Nothing in the training asks for one or the
+other, so I wouldn't trust what such a model says as an account of why it moves.
+
+## From nothing
+
+Needs an NVIDIA GPU. I've only run it on Windows. `film.py` also needs ffmpeg and the Segoe UI font.
+
+```
+uv run data.py                                                           # 8 minutes, 250 MB
+uv run train.py full --robot 0 --steps 12000 --name final                # about 50 minutes
+uv run practice.py runs/final/model.pt --rounds 4 --steps 2000           # optional: it learns from its own mistakes
+```
+
+| | |
+|---|---|
+| `world.py` | the table: physics, cubes, pads, and the expert |
+| `render.py` | draws hundreds of tables at once on the GPU, with the arm or with a cartoon hand |
+| `data.py` | records the expert, and turns recordings into batches of robot, hand and question samples |
+| `model.py` | the network |
+| `train.py` | trains one version of it |
+| `evaluate.py` | lets it drive tables it never saw, and scores it |
+| `compare.py` | trains and scores every version from a few seeds, and draws the chart above |
+| `practice.py` | lets it drive, and has the expert show how it would carry on from wherever that got it |
+| `film.py`, `play.py` | films it, or lets you talk to it |
+
+## Getting it onto the real arm
+
+Not done. My guess at what it needs, in this order:
+
+1. A camera on the wrist, and one fixed where the simulated one is. Those two views are all it has ever seen.
+2. Pictures that vary. The light, the desk and the background never change here, so a real photo would look like nothing it
+   knows. `render.py` would have to change them for every sample.
+3. Stickier joints in `world.py`, and pictures that arrive a little late.
+4. A few dozen real demonstrations, to learn from together with the simulated ones.
