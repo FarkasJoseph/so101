@@ -1,7 +1,8 @@
 # Night shift, 2026-12-23
 
-Three things: labs for the ETH lectures, a DIY mini π1 in sim, and a look at viser and pyroki. Branch `night-shift`,
-nothing pushed. The real arm stays untouched all night: no script here opens COM11 until you run it.
+Four things: labs for the ETH lectures, a DIY mini π1 in sim, a look at viser and pyroki, and (from your message at 14:45)
+Claude on the arm. Branch `night-shift`, nothing pushed. The real arm stays untouched: no script here opens COM11 until you
+run it.
 
 ## Plan
 
@@ -9,8 +10,9 @@ nothing pushed. The real arm stays untouched all night: no script here opens COM
 
 - [x] A1. Read all 11 lectures (transcripts and slides) and the course's own 4 homeworks. Done: 33 lab ideas, 11 picked
 - [x] A2. A simulated arm that answers like the real one, so every lab can be tested without touching yours. `f0db7ee`
-- [ ] A3. Write the 11 labs: guess first, do it on the arm, then check yourself
-- [ ] A4. Run every lab in sim, then have a separate reviewer go through each as if they were you
+- [x] A3. Write the 11 labs: guess first, do it on the arm, then check yourself. Done, [labs/README.md](labs/README.md)
+- [x] A4. Run every lab in sim, then have a separate reviewer go through each as if they were you. Done. All 11 also ran
+      through LeRobot's own servo code with 1 in 100 messages lost; the last fix is `f7de727`
 
 **B. Mini π1, in sim** (`pi/`)
 
@@ -28,6 +30,14 @@ nothing pushed. The real arm stays untouched all night: no script here opens COM
 - [x] C1. Install both, load the SO-101, and time pyroki's IK against `kinematics.py`. Done, see [below](#viser-and-pyroki)
 - [x] C2. A browser view of the arm that the labs and the mini π1 can both use. `f0db7ee`, `28a3add`: `labs/view.py`, and
       `pi/play.py` for the model
+
+**D. Claude on the arm, a robot-use agent** (`agent/`)
+
+- [x] D1. Find out what the labs and other SO-101 owners have shipped, and what fits your arm and your laptop. Done: the short
+      version is [below](#what-to-run-on-your-arm), the six long notes are in `agent/logs/research/`, on this PC only
+- [x] D2. Build it in simulation, on top of your own code. `7dbd6af`, [agent/README.md](agent/README.md)
+- [x] D3. Put a small model of your own under it: Claude hands the mini π1 its jobs. Same commit
+- [ ] D4. Have others try to break it, and fix what they find
 
 B2 goes first, because training needs the hours.
 
@@ -47,6 +57,8 @@ Mini π1
 - The robot gets 2,000 of the 20,000 episodes in the comparison: robot time is what costs in real life.
 - The comparison is 5 versions, 2 seeds and 5,000 steps each, about 25 minutes a run. That is enough to see a big gap and too
   little for a small one.
+- A list only counts as finished if it stays finished for the next 8 actions, most of a second. Before that a cube that was
+  about to roll off counted too.
 - After its main training the best model drives, and the scripted expert shows it how to carry on from wherever it ended up
   (DAgger, from your lecture 3). PI learns from its robot's own driving too, but with a value network in place of an expert.
 - How the losses are weighed, the optimiser (Muon) and how actions are scaled are my picks. PI doesn't publish theirs.
@@ -55,12 +67,98 @@ viser
 - Added to the main project for the labs' 3D page. It moved `websockets` from 17.4 to 16.1.1, which nothing here uses
   directly.
 
+Claude on the arm
+- I read "RUA" as robot-use agent, the name people use for a big model that works a robot through tools.
+- Claude Code is the brain, on your normal plan. No API key, nothing rented, nothing bought.
+- Claude sends small programs in place of single moves, because that did better on real robots.
+- You start its server by hand. If it sat in a `.mcp.json` in this folder, every Claude session here would try to reach the arm.
+- `mcp` is a new dependency of the main project.
+- The mini π1 only works under it in simulation: it needs a camera on the wrist.
+
 Your own files
 - One line changed in `goto.py` (`a6c02d0`) and one in `arm.py` (`15c5059`), each in its own commit so it's easy to drop: see
   [the bugs](#two-bugs-in-your-files) below.
+- `arm.py` now also asks again when a message gets lost while it turns the motors on (`f7de727`).
 
 pyroki
 - A page to try it on, `around.py`, sits on its own branch, `pyroki-try`, so that this one doesn't need JAX.
+
+## What to run on your arm
+
+**Can the mini π1 go on it? Not this one, but its recipe can.** It needs a camera on the wrist, which your arm doesn't have.
+And the first one had only ever seen one tidy room: give the simulated table a brown top and it finished 1% of its jobs. So I
+trained it further in rooms that change all the time, and now it finishes 92% on that brown table and 94% on the tidy one.
+[pi/README.md](pi/README.md#getting-it-onto-the-real-arm) has the whole table and the next steps. Somebody else trained in
+MuJoCo only and got a cube right [7 times out of 10](https://github.com/mintaeshkim/pick_and_place) on a real SO-101.
+
+**The best model for it** depends on how many recordings you make, each one a run where you steer the arm through the job.
+These are all real SO-101s, with one camera on the wrist and one looking on:
+
+| Jobs finished | Runs on | 50 recordings | 100 recordings | 100 for each of five jobs |
+|---|---|---|---|---|
+| ACT, a small network trained from nothing, one job at a time | your laptop | 18 and 14 of 40 | **37 of 40** | |
+| SmolVLA, 0.45 billion parameters, follows sentences | your laptop | 21 and 26 of 40 | 14 of 40 | |
+| π0.5, from PI, about 4 billion, follows sentences | a rented card | **27 and 34 of 40** | 30 of 40 | 78% |
+| GR00T N1.7, from NVIDIA, 3 billion, follows sentences | a rented card | | | **82%** |
+
+The first number in a cell is from [one paper](https://arxiv.org/abs/2610.37170), the second from
+[another owner](https://github.com/Yufeng1216/Lerobot_so101), and the last column from
+[RoboColosseum](https://arxiv.org/abs/2611.02497), a big test that came out in November.
+
+**The plan I'd follow:** buy the two cameras below, record one job 50 times, and train two models on the same recordings:
+SmolVLA overnight on your laptop and π0.5 on a rented card for about $18. I can run both while you watch. If neither is good
+enough, record 50 more, and ACT joins in.
+
+1. **π0.5 is the strongest.** The other owner trained it for
+   [about $18](https://github.com/Yufeng1216/Lerobot_so101/blob/HEAD/docs/07_pi05.md) in 7 hours. Set LeRobot to 3,000 steps
+   as they did, because its own 30,000 would cost about $175. Don't pick LoRA, the way of training that saves memory: it got 4
+   of 110 in that paper. Driving costs about $0.80 an hour. π0.5 has been measured
+   [in 5.7 GB](https://github.com/VinRobotics/vla.cpp/blob/main/docs/benchmark/rtx-5070-laptop.md), and your card has 6.0 with
+   Windows using some of it, so plan on renting for that too.
+2. **SmolVLA is the one for your laptop.** With LeRobot on Windows it plans in about 0.4 s (timed on an RTX 3070 laptop), which
+   is quick enough, because each plan covers 1.7 s. Cut the still seconds off the start of your recordings: in the paper its arm
+   never started in 94 of 200 tries. Earlier I told you it learned mostly from SO-100 and SO-101 arms. That was wrong: its
+   [paper](https://arxiv.org/abs/2506.01844) says it never saw an SO-101.
+3. **ACT is worth it from about 100 recordings.** It trained in
+   [4 hours and 3.7 GB](https://github.com/Yufeng1216/Lerobot_so101/blob/HEAD/docs/04_act.md) on that same laptop. Yours is
+   slower, so count on a night. A third owner got 24 of 25 with it for $8 of rented time, and 21 of 25 with π0.5 for
+   [$47](https://github.com/gpahal/so-101).
+4. **To feel a big one this week, without recording anything: MolmoAct2.** Take
+   [LeRobot's copy](https://huggingface.co/lerobot/MolmoAct2-SO100_101-LeRobot). The maker's original counts one joint the other
+   way round and two from another zero, so your arm could swing the wrong way. It takes two cameras and a sentence, on a rented
+   card at about $0.80 an hour if you add `--policy.dtype=bfloat16`. Expect little: one owner's arm
+   [stalled after a small first move](https://huggingface.co/datasets/abdul004/molmoact2-so101-zero-shot-eval), and without
+   training it finished 6 to 13% in RoboColosseum.
+5. **PI may do it for you.** Since 13 October they have a
+   [beta](https://siliconnoon.com/physical-intelligence-launches-a-hosted-api-for-its-robot-models/) where you upload
+   recordings and they train and run the model. You have to apply, and there's no price yet. Nothing I could read says whether
+   it takes an SO-101.
+
+You don't need a leader arm for the recordings. One team used a gamepad: 43 recordings, then
+[10 out of 10](https://arxiv.org/abs/2611.19979) inside a small taped-off area when they placed the cube by hand, and 28 of 47
+when the arm ran on by itself. LeRobot's own gamepad mode can't turn or tilt the wrist.
+
+**What I'd do first is Claude on the arm.** It needs no recordings. In RoboColosseum, Claude Opus 5.5 came out ahead of
+everything else that hadn't been trained for the job on this arm, though that ranking changes a lot with which test sites you
+count. Start with simple jobs, because nothing there got past 13% on any kind of job. Claude had to give joint angles, one move
+at a time. With tools that move the gripper, Haiku 5.5 put a soft toy in a box
+[29 times out of 40](https://github.com/Yufeng1216/Lerobot_so101/blob/HEAD/docs/09_zero_shot_vlm.md).
+
+A trained model can later take over what Claude can't do. One test put an agent over SmolVLA on this arm, and five jobs went
+from [46% to 71%](https://arxiv.org/abs/2610.10498). Most of that came from understanding the request, and the most careful
+grasp didn't get any better.
+
+**To buy, about $40 to $60:** a webcam on a stand first (it finds things), then a small camera for the wrist (it lines up the
+grasp). TheRobotStudio has a [wrist mount](https://github.com/TheRobotStudio/SO-ARM100) to print, for a 32 x 32 mm camera
+board, about $19. Ask the seller how big the board is, because some that are sold as 32 x 32 are 26 x 26 and don't fit. You
+also need two M3 x 8 mm screws with nuts, and the gripper's motor has to come out once.
+
+**Two traps with LeRobot.**
+- Its own record and run commands set your servos back to P 16 each time they connect, and your arm runs on P 160, so it would
+  sag. Add `--robot.position_p_coefficient=160 --robot.position_d_coefficient=16`.
+- After a calibration a servo can believe it is a full turn away from where it is. When the motors come on, that joint runs for
+  its end stop, and every number `bringup.py` checks looks right ([open issue](https://github.com/huggingface/lerobot/issues/5324)).
+  So calibrate only with `lerobot-calibrate`, then switch the arm's power off and on before anything turns the motors on.
 
 ## viser and pyroki
 
@@ -121,3 +219,5 @@ then it's 0 of 38.
 - I may have pushed it, though: it was running flat out on the processor and the graphics chip, with 0.9 of 32 GB of memory
   free ten minutes before. Since the restart I run about half as much at once. On the way I found that my simulator set aside
   32 MB for each table and used 3; that's fixed in `e2e5b02`.
+- 16:53: my own tests filled the memory to 61.4 of 62.1 GB. I stopped them before anything went down, and since then a small
+  script stops my tests when memory runs short.
