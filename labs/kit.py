@@ -137,7 +137,7 @@ class Lab:
         """Your function if it gives what the worked one does on `cases` (tuples of arguments), else says where it
         differs and stops. With --solution, the worked one."""
         if self.solution:
-            return worked
+            return lambda *a: np.asarray(worked(*a))
         copies = lambda args: [x.copy() if isinstance(x, np.ndarray) else x for x in args]  # so your x += 1 changes nothing here
         for case in cases:
             try:
@@ -150,7 +150,7 @@ class Lab:
             if not same:
                 with np.printoptions(precision=4, suppress=True):
                     case = ", ".join(x.__name__ if callable(x) else str(x) for x in case)
-                    raise SystemExit(f"{mine.__name__}({case}) gave\n{got}\nand should give\n{want}")
+                    raise SystemExit(f"{mine.__name__}({case}) gave\n{np.asarray(got)}\nand should give\n{np.asarray(want)}")
         print(f"{mine.__name__}() is right.")
         return lambda *a: np.asarray(mine(*copies(a)))  # a list will do as well as an array
 
@@ -217,16 +217,17 @@ class Lab:
         if (past > np.maximum(1, np.abs(path[0]) - half)).any():  # it may start past the end of a joint, not go there
             raise ValueError(f"the path takes {ARM[past.argmax()]} {past.max():.0f} deg past its range")
         path = np.clip(path, -half, half)
-        jump = np.abs(path[0] - arm.read_arm(self.bus, "Goal_Position")).max()
-        if jump > JUMP_DEG:
+        here = arm.read_arm(self.bus, "Goal_Position")
+        if (jump := np.abs(path[0] - here).max()) > JUMP_DEG:
             raise ValueError(f"the path starts {jump:.0f} deg from where the arm is: go() there first")
         if len(path) > 1 and (speed := np.abs(np.diff(path, axis=0)).max() * hz) > fastest:
             raise ValueError(f"the path asks for {speed:.0f} deg/s, more than {fastest}")
         looks = 1 + math.ceil(np.abs(np.diff(path, axis=0)).sum(0).max() / 4)  # one for every 4 degrees of travel
-        apart, height = np.array([self.kin.clearance(q) for q in path[np.linspace(0, len(path) - 1, looks).astype(int)]]).T
-        if height.min() < min(low, height[0] - 1):
+        apart, height = np.array([self.kin.clearance(q) for q in (here, *path[np.linspace(0, len(path) - 1, looks).astype(int)])]).T
+        least = lambda limit, now: limit if now > limit else now - 1  # it may start too near, but not get nearer
+        if height.min() < least(low, height[0]):
             raise ValueError(f"the path comes {height.min():.0f} mm from the desk")
-        if apart.min() < min(SELF_MM, apart[0] - 1):
+        if apart.min() < least(SELF_MM, apart[0]):
             raise ValueError("the arm would hit itself")
         out, tick = [], self.clock.perf_counter()
         for k, goal in enumerate(path):
