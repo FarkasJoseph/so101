@@ -38,7 +38,7 @@ class View:
         self.server = s = viser.ViserServer(host="127.0.0.1", port=PORT, label="SO-101 labs", verbose=False)  # this PC only
         self.url, self.kin, self.n = f"http://localhost:{s.get_port()}", kin, 0
         s.gui.configure_theme(show_share_button=False, show_logo=False)
-        s.initial_camera.position, s.initial_camera.look_at = (.70, -.40, .44), (.17, .05, .06)
+        s.initial_camera.position, s.initial_camera.look_at, s.initial_camera.fov = (.70, -.40, .44), (.17, .03, .08), np.radians(45)
         s.scene.add_grid("/desk", .8, .8, cell_size=.05, section_size=.1, position=(.2, 0, 0))
         self.arm, self.others, self.lamp = Arm(s, kin, "/arm"), {}, None
 
