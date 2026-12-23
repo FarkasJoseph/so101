@@ -14,7 +14,8 @@ nothing pushed. The real arm stays untouched all night: no script here opens COM
 
 **B. Mini π1, in sim** (`pi/`)
 
-- [ ] B1. Work out how π1 is built, with each claim marked: from PI, from the press, or my guess
+- [x] B1. Work out how π1 is built, with each claim marked: from PI, from the press, or my guess. `f044332`,
+      [pi/PI1.md](pi/PI1.md)
 - [x] B2. Sim world: SO-101, coloured cubes and pads, instructions of one to three placements, and an expert to copy.
       `ba3e249`, `eaec27a`: 20,000 episodes, the expert finishes 93 to 100% of its lists
 - [x] B3. One small transformer that learns text, images, future frames and actions. `adce8d4`: 7.7M parameters
@@ -24,8 +25,9 @@ nothing pushed. The real arm stays untouched all night: no script here opens COM
 
 **C. viser and pyroki**
 
-- [ ] C1. Install both, load the SO-101, and time pyroki's IK against `kinematics.py`
-- [ ] C2. A browser view of the arm that the labs and the mini π1 can both use
+- [x] C1. Install both, load the SO-101, and time pyroki's IK against `kinematics.py`. Done, see [below](#viser-and-pyroki)
+- [x] C2. A browser view of the arm that the labs and the mini π1 can both use. `f0db7ee`, `28a3add`: `labs/view.py`, and
+      `pi/play.py` for the model
 
 B2 goes first, because training needs the hours.
 
@@ -47,4 +49,52 @@ viser
 - Added to the main project for the labs' 3D page. It moved `websockets` from 17.4 to 16.1.1, which nothing here uses
   directly.
 
+goto.py
+- One line changed, in its own commit (`a6c02d0`) so it's easy to drop: see [the bug](#a-bug-in-gotopy) below.
+
+## viser and pyroki
+
+**viser: yes, use it.** It's a Python library that puts a 3D scene and some sliders on a web page. What it's good for with
+your arm is seeing what a script or a model is about to do before the arm does it. I built two things on it: `labs/view.py`
+(drag a target, a see-through arm follows with your own IK) and `pi/play.py` (the mini π1 draws the 20 ways it's thinking of
+moving). It places the arm exactly where `kinematics.py` does, showing 50 poses a second takes 8% of one core, and a run can be
+saved as one HTML file that plays without Python (6.7 MB a minute).
+
+What I'd do next with it, if you like the idea: `goto.py` shows the move on a see-through arm before you say yes. About 30
+lines.
+
+Four things that bit me, for when you use it yourself: anyone on the same Wi-Fi can open the page and move the sliders unless
+you pass `host="127.0.0.1"`. If the port is taken it quietly uses the next one. Your callbacks run on another thread. And
+`scene.as_html()` ends a recording that's running; use `get_scene_serializer().as_html()`.
+
+**pyroki: not yet.** It solves for joint angles and whole paths on JAX, Google's library for fast maths.
+
+- Joint angles (IK): 2.5 ms a solve against 45 ms for yours. But yours never missed over the desk in 300 tries, and nothing
+  here needs 400 solves a second.
+- Paths that go round things: this is what you don't have. With a box between start and end, moving every joint in a straight
+  line hit it in 27 of 30 tries. pyroki's path went round in 30 of 30, never nearer than 9 mm, and took about a second to plan
+  after a 20 s warm-up. Lifting over the box with your own IK also worked every time but took 7.2 s of moving against 2.9.
+- So the day you want it to work around a board, a lamp or a soldering iron, that's the tool.
+- Two traps. A fresh install broke on 21 December, when JAX 0.12.2 came out: ask for `jax==0.12.1`. And its own IK example asks
+  for a full position and direction, which five joints can't give: it got within 1 mm in 4% of tries, against 97% when asked
+  for the tip and how far down it points.
+
+**Your 7 mm.** Trying pyroki on the calibration showed where the error comes from: mostly the touches, not the maths. You
+touched each corner twice, and the two touches are 6 to 18 mm apart. Fitting more unknowns makes it worse (13.8 mm on a corner
+left out of the fit, against 9.2 with your three). In simulation, 24 touches in place of 8 take the tip's real error from 3.9
+to 2.8 mm.
+
+## A bug in `goto.py`
+
+If one move turns the base more than about 150 degrees, from far right to far left say, the IK sometimes found the point by
+folding the arm over backwards. The tip would have got there, with the rest of the arm going through the table: in the maths,
+10 of 38 such moves. Turns under 150 degrees were fine in 122 of 122. The IK starts from the joint angles the arm has now, so
+`plan()` now turns the base towards the point first, and then it's 0 of 38. Not tried on the real arm.
+
 ## Log
+
+- 06:10: the PC froze, and stayed that way until you restarted it at 11:45. Nothing was lost except the training run that was
+  going. There's no crash dump, so I can't say for sure what did it. Two things I know: ten minutes earlier free memory was
+  down to 0.9 of 32 GB, because my helpers were running too much at once, and this PC has done it before without me (blue
+  screens on 31 October, 6 and 8 December, and the graphics driver hanging on 6 and 30 November and 7 December). Since then I
+  run less at a time.
