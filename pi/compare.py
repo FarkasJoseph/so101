@@ -17,6 +17,7 @@ from train import RUNS
 
 VERSIONS = {"full": "everything, together", "bolted": "the robot's data last", "novideo": "never draws the future",
             "noreason": "never learns to say its step", "robot": "the robot's data only"}
+TITLES = dict(zip(E.KINDS, ("one it practised", "a new pair of colours", "a new cube colour", "a list of two", "a list of three")))
 
 
 def run(steps, seeds):
@@ -52,12 +53,14 @@ def draw(table, file):
             ax.barh(y, 100 * t[:, i].mean(), .5, color=color, alpha=.35)
             ax.plot(100 * t[:, i], [y] * len(t), "o", color=color, ms=6, mec="white", mew=1)
         ax.set(xlim=(0, 104), xticks=[0, 50, 100], xticklabels=["0", "50", "100%"], yticks=range(len(table)), yticklabels=VERSIONS.values())
-        ax.set_title(kind, loc="left", fontsize=10)
+        ax.set_title(TITLES[kind], loc="left", fontsize=10)
         ax.grid(axis="x", color="#ececec", lw=1)
         ax.set_axisbelow(True)
         ax.tick_params(length=0, colors="#666666")
         ax.spines[["top", "right", "bottom"]].set_visible(False)
     axes[0].invert_yaxis()
+    fig.supxlabel("lists finished, of 400 tables of each kind. A dot is one training run, a bar their mean", x=.995, ha="right",
+                  fontsize=9, color="#666666")
     fig.savefig(file, dpi=160)
 
 
