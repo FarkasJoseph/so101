@@ -4,6 +4,7 @@ import json
 import math
 import time
 
+import numpy as np
 from lerobot.motors import Motor, MotorCalibration, MotorNormMode, SerialMotorsBus
 from lerobot.utils.constants import HF_LEROBOT_CALIBRATION
 from serial.tools import list_ports
@@ -12,7 +13,7 @@ MOTORS = {"shoulder_pan": 1, "shoulder_lift": 2, "elbow_flex": 3, "wrist_flex": 
 ARM = list(MOTORS)[:5]
 USB_VIDS = {0x1A86: "WCH CH340/CH343", 0x0403: "FTDI"}  # the USB serial chips on SO-101 servo boards
 # LeRobot's SO101Follower writes P 16, D 32 on every connect. The MakeCU arm's 12 V clones barely follow at P 16; 160
-# is their factory gain, and D 16 stopped them oscillating while holding (MakeCU system-1/arm/bringup/results.md)
+# is their factory gain, and D 16 stopped them oscillating while holding
 P_GAIN, D_GAIN = 160, 16
 HZ = 50
 SPEED = 25  # deg/s on average, peaking at pi/2 times that; the gripper's % open per second
@@ -57,15 +58,26 @@ def open_arm(port, arm_id):
     return bus
 
 
-def torque_on(bus):
+def torque_on(bus, motors=MOTORS):
     """Gains set, then torque on, holding where the arm is. Returns that pose."""
-    for m in MOTORS:
+    motors = list(motors)
+    for m in motors:
         bus.write("P_Coefficient", m, P_GAIN)
         bus.write("D_Coefficient", m, D_GAIN)
-    pose = bus.sync_read("Present_Position")
-    bus.sync_write("Goal_Position", pose)
-    bus.enable_torque()
+    pose, raw = bus.sync_read("Present_Position"), bus.sync_read("Present_Position", normalize=False)
+    # a servo ignores a goal past its limits and keeps its last one, 0 after power-up: a joint resting past one holds at it
+    goal = {m: max(c.range_min, min(c.range_max, raw[m])) for m, c in bus.calibration.items() if m in motors}
+    bus.sync_write("Goal_Position", goal, normalize=False)
+    if (got := bus.sync_read("Goal_Position", motors, normalize=False)) != goal:
+        raise RuntimeError(f"goals not taken, torque left off: wrote {goal}, read {got}")
+    bus.enable_torque(motors)
     return pose
+
+
+def read_arm(bus, reg="Present_Position"):
+    """The ARM joints' positions, or goals, as an array (deg)."""
+    r = bus.sync_read(reg, ARM, num_retry=3)
+    return np.array([r[j] for j in ARM])
 
 
 def half_range(bus, m):

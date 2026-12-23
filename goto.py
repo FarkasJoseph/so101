@@ -15,16 +15,11 @@ import argparse
 
 import numpy as np
 
-from arm import ARM, half_range, move, open_arm, torque_on
+from arm import ARM, half_range, move, open_arm, read_arm, torque_on
 from kinematics import Kinematics
 
 HOP_MM = 30
 REACH_MM = 1.0  # a point the IK can't get the tip within this of is out of reach
-
-
-def read(bus):
-    r = bus.sync_read("Present_Position", ARM)
-    return np.array([r[j] for j in ARM])
 
 
 def plan(kin, waypoints, pitch, q):
@@ -49,7 +44,7 @@ def main():
     half = np.array([half_range(bus, j) for j in ARM])
     kin.lo, kin.hi = np.maximum(kin.lo, -half), np.minimum(kin.hi, half)  # the IK keeps inside the calibrated ranges
     try:
-        tip = kin.fk(read(bus))[0]
+        tip = kin.fk(read_arm(bus))[0]
         print(f"The tip is at ({tip[0]:.0f}, {tip[1]:.0f}, {tip[2]:.0f}) mm. Torque goes on next and the arm holds "
               f"where it is: put it in its rest pose first.")
         if input("Is the space around the arm clear? Type yes to go: ").strip() != "yes":
@@ -61,7 +56,7 @@ def main():
             except ValueError:
                 print("  Type three or four numbers, e.g. 200 0 50")
                 continue
-            q = read(bus)
+            q = read_arm(bus)
             tip = kin.fk(q)[0]
             waypoints = [tip + [0, 0, HOP_MM]] if tip[2] < HOP_MM else []
             qs, why = plan(kin, waypoints + [pos + [0, 0, HOP_MM], pos], pitch, q)
@@ -70,11 +65,11 @@ def main():
                 continue
             for q in qs:
                 move(bus, dict(zip(ARM, q)))
-            q = read(bus)
+            q = read_arm(bus)
             tip = kin.fk(q)[0]
             print(f"  tip at ({tip[0]:.1f}, {tip[1]:.1f}, {tip[2]:.1f}), {np.linalg.norm(tip - pos):.1f} mm from the "
                   f"point, pointing {kin.pitch(q):.0f} deg down")
-        q = read(bus)
+        q = read_arm(bus)
         tip = kin.fk(q)[0]
         if tip[2] < HOP_MM and (qs := plan(kin, [tip + [0, 0, HOP_MM]], kin.pitch(q), q)[0]):
             move(bus, dict(zip(ARM, qs[0])))

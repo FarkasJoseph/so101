@@ -18,6 +18,7 @@ from scipy.optimize import least_squares
 ROOT = Path(__file__).parent
 MODEL = ROOT / "model" / "so101_new_calib.xml"
 ARM = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"]
+CHAIN = ["base", "shoulder", "upper_arm", "lower_arm", "wrist", "gripper", "moving_jaw_so101_v1"]  # bodies, in order
 TIP = np.array([-10.2, -0.2, -104.2]) / 1000  # in the gripper body's frame, from the jaw's mesh; -z points out of it
 PITCH_WEIGHT = 0.01  # IK trades 1 deg of pitch for 0.01 mm of position: position comes first
 
@@ -34,6 +35,7 @@ class Kinematics:
         self.d = mujoco.MjData(self.m)
         self.qadr = [self.m.joint(j).qposadr[0] for j in ARM]
         self.gripper = self.m.body("gripper").id
+        self.dof = [self.m.joint(j).dofadr[0] for j in ARM]
         self.offsets = np.asarray(offsets, float)
         # the model's limits, in LeRobot's degrees
         self.lo, self.hi = np.degrees(self.m.jnt_range[[self.m.joint(j).id for j in ARM]].T) - self.offsets
@@ -57,6 +59,29 @@ class Kinematics:
         mujoco.mj_kinematics(self.m, self.d)
         R = self.d.xmat[self.gripper].reshape(3, 3)
         return (self.d.xpos[self.gripper] + R @ TIP) * 1000 - self.origin, -R[:, 2]
+
+    def gravity(self, q):
+        """The torque each joint needs to hold the arm's own weight at q (N.m)."""
+        self.d.qpos[self.qadr] = np.radians(np.asarray(q, float)[:5] + self.offsets)
+        mujoco.mj_forward(self.m, self.d)
+        return self.d.qfrc_bias[self.dof].copy()
+
+    def clearance(self, q):
+        """At q, how far apart the arm's parts are at the nearest, leaving out neighbours and the wrist against the jaw, and
+        how far over the table its lowest moving point is (mm). By the parts' convex hulls, without anything in the gripper."""
+        self.fk(q)
+        m, d = self.m, self.d
+        geoms = [g for g in range(m.ngeom) if m.geom_contype[g] and m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH]
+        body = {g: m.body(m.geom_bodyid[g]).name for g in geoms}
+        apart = min(mujoco.mj_geomDistance(m, d, a, b, 0.1, None) for a in geoms for b in geoms
+                    if CHAIN.index(body[b]) - CHAIN.index(body[a]) > 1 and body[a] != "wrist")
+        low = 1.0
+        for g in geoms:
+            if CHAIN.index(body[g]) > 1:
+                v = m.mesh_vertadr[m.geom_dataid[g]]
+                verts = m.mesh_vert[v:v + m.mesh_vertnum[m.geom_dataid[g]]]
+                low = min(low, d.geom_xpos[g][2] + (verts @ d.geom_xmat[g].reshape(3, 3)[2]).min())
+        return apart * 1000, low * 1000 - self.origin[2]
 
     def pitch(self, q):
         """How far the tip points below horizontal (deg): 90 is straight down."""
