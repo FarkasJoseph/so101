@@ -27,6 +27,8 @@ from torch import nn
 
 from data import ANSWER, ASK, CHUNK, STEP, WORDS
 
+DRAWS = 4  # noises for each robot sample. Most of the action gradient's randomness comes from them, and they are cheap
+
 
 @dataclass
 class Config:
@@ -126,10 +128,10 @@ class MiniPi(nn.Module):
         return F.unfold(x, self.c.patch, stride=self.c.patch).transpose(1, 2)
 
     def noisy(self, actions=None, frame=None):
-        """The expert's tokens and how tau steers them. actions: (noisy actions, tau), frame: (noisy patches beside those
-        of the frame now, tau)."""
-        parts = [(self.act_in, self.act_place, actions), (self.pic_in, self.pic_place, frame)]
-        parts = [(enter(x[0]) + place, x[1]) for enter, place, x in parts if x is not None]
+        """The expert's tokens and how tau steers them. actions: a list of (noisy actions, tau), each blind to the others.
+        frame: (noisy patches beside those of the frame now, tau)."""
+        parts = [(self.act_in(x) + self.act_place, tau) for x, tau in actions or []]
+        parts += [(self.pic_in(frame[0]) + self.pic_place, frame[1])] if frame else []
         tau = torch.stack([t for _, t in parts], 1)[..., None] * self.freq
         s = self.steer(torch.cat([tau.sin(), tau.cos()], -1))
         s = torch.cat([s[:, i:i + 1].expand(-1, tok.shape[1], -1) for i, (tok, _) in enumerate(parts)], 1)
@@ -137,15 +139,16 @@ class MiniPi(nn.Module):
 
     # --- the layers ---
 
-    def run(self, x, real, before, y=None, steer=None):
+    def run(self, x, real, before, y=None, steer=None, draws=0):
         """Every layer, both halves. Pictures and instruction see each other; a spoken word sees what came before it; the
-        expert sees all of that. Actions see actions; frame patches see actions and frame."""
+        expert sees all of that. Each of the `draws` of actions sees itself; frame patches see the first draw and frame."""
         a, b = x.shape[1], 0 if y is None else y.shape[1]
-        acts = b % len(self.pic_place)  # how many of the expert's tokens are actions
         see = torch.ones(a + b, a + b, dtype=torch.bool, device=x.device)
         see[:before, before:] = False
         see[before:a, before:] = see[before:a, before:].tril()
-        see[a:a + acts, a + acts:] = False
+        for i in range(a, a + draws * CHUNK, CHUNK):
+            see[i:i + CHUNK, a:i] = see[i:i + CHUNK, i + CHUNK:] = False
+        see[a + draws * CHUNK:, a + CHUNK:a + draws * CHUNK] = False
         see = (see & F.pad(real, (0, b), value=True)[:, None])[:, None]
         for back, gen in zip(self.back, self.gen):
             q, k, v = back.before(x)
@@ -170,14 +173,16 @@ class MiniPi(nn.Module):
         for kind in ("robot", "hand"):
             if kind not in batch or kind == "hand" and not (video or reason):
                 continue
-            b, actions, frame, y, steer = batch[kind], None, None, None, None
+            b, actions, frame, y, steer = batch[kind], [], None, None, None
             n, gpu = len(b["front"]), b["front"].device
             x, real, before = self.context(b["front"], b["ask"], b.get("wrist"), b.get("state"), b["step"] if reason else None)
             if kind == "robot":
-                tau = 1 - .999 * torch.distributions.Beta(1.5, 1.).sample((n,)).to(gpu)  # mostly noisy, like pi0
-                noise = torch.randn_like(b["action"])
-                way = b["action"] - noise
-                actions = noise + way * tau[:, None, None], tau
+                u = (torch.arange(DRAWS, device=gpu) / DRAWS + torch.rand(n, 1, device=gpu)) % 1
+                tau = 1 - .999 * u ** (1 / 1.5)  # mostly noisy, like pi0: Beta(1.5, 1), spread evenly over the draws
+                noise = torch.randn(n, DRAWS, CHUNK, 6, device=gpu)
+                way = b["action"][:, None] - noise
+                x_tau = noise + way * tau[..., None, None]
+                actions = [(x_tau[:, i], tau[:, i]) for i in range(DRAWS)]
             if video:
                 now, soon = self.patches(b["front"]), self.patches(b["future"])
                 late = torch.sigmoid(torch.randn(n, device=gpu) * .8 - .8)  # noisier still
@@ -185,12 +190,12 @@ class MiniPi(nn.Module):
                 frame = torch.cat([noise + (soon - noise) * late[:, None, None], now], -1), late
             if actions or frame:
                 y, steer = self.noisy(actions, frame)
-            x, y = self.run(x, real, before, y, steer)
+            x, y = self.run(x, real, before, y, steer, len(actions))
             if reason:
                 steps.append(spoken(x, before, b["step"]))
             if actions:
-                e = (self.act_out(y[:, :CHUNK]).float() - way) ** 2
-                out["actions"] = (e.mean(-1) * b["mask"]).sum() / b["mask"].sum()
+                e = (self.act_out(y[:, :DRAWS * CHUNK]).float().view_as(way) - way) ** 2
+                out["actions"] = (e.mean((1, 3)) * b["mask"]).sum() / b["mask"].sum()
             if video:  # guesses the clean picture, scored as a direction ("Back to basics", arXiv 2511.13720)
                 guess = self.pic_out(y[:, -soon.shape[1]:]).float()
                 frames.append((((guess - soon) / (1 - late[:, None, None]).clamp(min=.05)) ** 2).mean((1, 2)))
@@ -217,8 +222,8 @@ class MiniPi(nn.Module):
         x, real, before = self.context(front, ask, wrist, state, step)
         a = torch.randn(len(front), CHUNK, 6, device=front.device)
         for i in range(steps):
-            y, steer = self.noisy(actions=(a, torch.full((len(a),), i / steps, device=a.device)))
-            a = a + self.act_out(self.run(x, real, before, y, steer)[1]).float() / steps
+            y, steer = self.noisy([(a, torch.full((len(a),), i / steps, device=a.device))])
+            a = a + self.act_out(self.run(x, real, before, y, steer, 1)[1]).float() / steps
         return a
 
     @torch.no_grad()
@@ -228,8 +233,8 @@ class MiniPi(nn.Module):
         now, one = self.patches(front), torch.ones(len(front), device=front.device)
         f = torch.randn_like(now)
         for i in range(steps):
-            y, steer = self.noisy(None if actions is None else (actions, one), (torch.cat([f, now], -1), one * i / steps))
-            guess = self.pic_out(self.run(x, real, before, y, steer)[1][:, -f.shape[1]:]).float()
+            y, steer = self.noisy([] if actions is None else [(actions, one)], (torch.cat([f, now], -1), one * i / steps))
+            guess = self.pic_out(self.run(x, real, before, y, steer, int(actions is not None))[1][:, -f.shape[1]:]).float()
             f = f + (guess - f) / (steps - i)
         f = F.fold(f.transpose(1, 2), self.c.frame, self.c.patch, stride=self.c.patch)
         return (f.permute(0, 2, 3, 1) / 2 + .5).clamp(0, 1)

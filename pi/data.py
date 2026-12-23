@@ -107,27 +107,34 @@ def paint(rng, todo, robot):
 
 class Batches:
     """Endless batches with n = {"robot": .., "hand": .., "web": ..} samples, drawn on the GPU as they are asked for. The
-    robot's come from the first `robot` episodes only: robot time is what costs, hands and questions are everywhere."""
+    robot's come from the first `robot` episodes only: robot time is what costs, hands and questions are everywhere. With
+    lessons (practice.py's), half of the robot's come from those."""
 
-    def __init__(self, n, seed=0, future=True, robot=None, jitter=.5, file=FILE):
+    def __init__(self, n, seed=0, future=True, robot=None, jitter=.5, file=FILE, lessons=()):
         import render
         self.n, self.rng, self.future, self.jitter = n, np.random.default_rng(seed), future, jitter
         z = np.load(file)
         self.z = {k: z[k] for k in z.files}
+        self.stats, self.recorded, self.first = action_stats(self.z), len(z["q"]), len(z["start"])  # lessons come after
+        for new in lessons:
+            shift = {"start": len(self.z["q"]), "end": len(self.z["q"])}
+            self.z = {k: np.concatenate([v, new[k] + shift[k] if k in shift else new[k]]) for k, v in self.z.items()}
         self.q, self.tip = torch.tensor(self.z["q"]).cuda(), torch.tensor(self.z["tip"]).cuda()
         self.a = torch.tensor(self.z["a"]).cuda()
         self.episode = np.repeat(np.arange(len(self.z["start"])), self.z["end"] - self.z["start"])
-        self.robot = self.z["end"][robot - 1] if robot else len(self.episode)  # how many of the moments the robot gets
+        self.robot = self.z["end"][robot - 1] if robot else self.recorded  # how many of the moments the robot gets
         self.see = {}
         if n.get("robot"):
             self.see["robot"] = render.Renderer(n["robot"])
         if n.get("hand", 0) + n.get("web", 0):
             self.see["hand"] = render.Renderer(n.get("hand", 0) + n.get("web", 0), hand=True)
-        self.stats = action_stats(self.z)
 
     def pick(self, n, robot):
         """n moments, each with its own colours: (step, episode, cube colours, pad colours)."""
-        t = self.rng.integers(self.robot if robot else len(self.episode), size=n)
+        t = self.rng.integers(self.robot if robot else self.recorded, size=n)
+        if robot and len(self.z["start"]) > self.first:
+            e = self.rng.integers(self.first, len(self.z["start"]), size=n // 2)
+            t[:n // 2] = self.z["start"][e] + self.rng.integers(self.z["end"][e] - self.z["start"][e] - CHUNK + 1)
         e = self.episode[t]
         colors = [paint(self.rng, self.z["todo"][k], robot) for k in e]
         return t, e, np.array([c for c, _ in colors]), np.array([p for _, p in colors])
@@ -198,11 +205,12 @@ class Batches:
 # --- actions as the model sees them ---
 
 def action_stats(z):
-    """Scale of each joint's moves over a chunk, and the gripper's middle and scale."""
+    """Scale of each joint's move for each action of a chunk, and the gripper's middle and scale. The first actions are small
+    moves, and they are the ones that get carried out."""
     t = np.random.default_rng(0).integers(len(z["a"]) - CHUNK, size=20000)
     d = z["a"][t[:, None] + np.arange(CHUNK), :5] - z["q"][t, None, :5]
-    size = np.percentile(np.abs(d), 95, axis=(0, 1))
-    return {"scale": torch.tensor(np.r_[size, .36], dtype=torch.float32).cuda(), "mid": torch.tensor([0, 0, 0, 0, 0, .19]).cuda()}
+    size = np.percentile(np.abs(d), 95, axis=0)
+    return {"scale": torch.tensor(np.c_[size, np.full(CHUNK, .36)], dtype=torch.float32).cuda(), "mid": torch.tensor([0, 0, 0, 0, 0, .19]).cuda()}
 
 
 def encode(a, q, stats):
