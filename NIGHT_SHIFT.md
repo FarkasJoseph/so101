@@ -14,7 +14,7 @@ nothing pushed. The real arm stays untouched all night: no script here opens COM
 
 **B. Mini π1, in sim** (`pi/`)
 
-- [x] B1. Work out how π1 is built, with each claim marked: from PI, from the press, or my guess. `f044332`,
+- [x] B1. Work out how π1 is built, from PI's paper and what its people have said. `f044332`,
       [pi/PI1.md](pi/PI1.md)
 - [x] B2. Sim world: SO-101, coloured cubes and pads, instructions of one to three placements, and an expert to copy.
       `ba3e249`, `eaec27a`: 20,000 episodes, the expert finishes 93 to 100% of its lists

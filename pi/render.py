@@ -1,5 +1,5 @@
-"""Pictures of many tables at once, on the GPU, with MuJoCo Warp's ray tracer: about 50 times faster here than MuJoCo's
-own renderer, so no image is ever stored. Training draws each frame from joint angles and object poses when it needs it.
+"""Pictures of many tables at once, on the GPU, with MuJoCo Warp's ray tracer: about 50 times faster here than MuJoCo's own
+renderer on the same card, so no image is ever stored. Training draws each frame from joint angles and object poses.
 
     see = Renderer(256)
     front, wrist = see(qpos, pads, cube_colors, pad_colors)   # torch uint8 on the GPU, (256, 96, 128, 3) and (256, 64, 64, 3)

@@ -5,11 +5,8 @@ vision-language model (one that can already talk about pictures) and bolt action
 only knew text, and taught it to see, talk and act in the same training run. They call that action-native.
 
 They published a [33-page paper](https://www.alphaxiv.org/abs/2612.action-native-robot-reasoning-control), but no
-weights, code or data. So the claims about how it works are marked:
-
-- **[PI]** the paper or someone at PI says it
-- **[press]** a news site relays it from PI's blog, or the paper only implies it
-- **[guess]** mine
+weights, code or data. What this page says about how it works comes from that paper or from people at PI. Where a number
+is my own measurement or count, it says so.
 
 ## The three networks
 
@@ -24,28 +21,27 @@ weights, code or data. So the claims about how it works are marked:
                                   (training only)  (training only)
 ```
 
-**Backbone.** Starts from Qwen3 8B, the text-only version [PI]. The vision encoder starts from random numbers [PI]. Then
-one run on internet data, first-person human video and robot data, bad demonstrations included [PI]. The backbone learns
-text, questions about pictures, and actions written as tokens, the way words are [PI].
+**Backbone.** Starts from Qwen3 8B, the text-only version. The vision encoder starts from random numbers. Then one run
+on internet data, first-person human video and robot data, bad demonstrations included. The backbone learns text,
+questions about pictures, and actions written as tokens, the way words are.
 
-**Generation expert.** A second network with its own weights that reads what the backbone is thinking [PI]. It turns
-noise into two things at once, the next stretch of actions and a compressed video of what happens next, in a few small
-steps (flow matching) [PI]. The video may look at the actions but the actions never look at the video, so the robot can
-skip the video when it runs [PI]. The expert's mistakes don't change the backbone: that protects what the language model
-already knew [PI].
+**Generation expert.** A second network with its own weights that reads what the backbone is thinking. It turns noise
+into two things at once, the next stretch of actions and a compressed video of what happens next, in a few small steps
+(flow matching). The video may look at the actions but the actions never look at the video, so the robot can skip the
+video when it runs. The expert's mistakes don't change the backbone: that protects what the language model already knew.
 
-**Value expert.** Learns how good a situation is and how good an action is, from the same data, during the same run [PI].
-That becomes a number q from 0 to 1, one more input to the network that picks the actions. In training q says how good each
-recorded action was [PI]. On the robot you ask for a high q and get the good ones [press]. So a bad demonstration can teach
-something without being copied [PI]. How the scores turn into q isn't published.
+**Value expert.** Learns how good a situation is and how good an action is, from the same data, during the same run.
+That becomes a number q from 0 to 1, one more input to the network that picks the actions. In training q says how good
+each recorded action was. On the robot you ask for a high q and get the good ones. So a bad demonstration can teach
+something without being copied. How the scores turn into q isn't published.
 
-**Memory and reasoning.** It sees the pictures from now and from 1 to 5 seconds ago, and keeps a written plan and a list of
-objects that it rewrites as it goes [PI]. It writes down what it is doing every second or two, how the hand should move
-about four times a second, and the actions run faster than that [PI].
+**Memory and reasoning.** It sees the pictures from now and from 1 to 5 seconds ago, and keeps a written plan and a list
+of objects that it rewrites as it goes. It writes down what it is doing every second or two, how the hand should move
+about four times a second, and the actions run faster than that.
 
 ## What each part is worth
 
-PI's own tests, in successes per hour [PI]. Every version saw the same amount of robot data.
+PI's own tests, in successes per hour. Every version saw the same amount of robot data.
 
 | Version | Short tasks | Long tasks |
 |---|---|---|
@@ -55,9 +51,9 @@ PI's own tests, in successes per hour [PI]. Every version saw the same amount of
 | no extended reasoning, though it still names its subtask (only at run time) | 41.7 | 6.5 |
 | starts from Qwen3-VL, a finished vision-language model | 36.4 | 3.4 |
 
-The last row is the big one: that is the "bolt it on later" recipe. The middle rows are weaker evidence, because their
-error bars, as I measure them in the figure, overlap with the full model's on short tasks. Nobody outside PI has
-repeated any of this.
+The last row is the big one: that is the "bolt it on later" recipe. Reasoning is clear too, on the long tasks. The rows
+for q and future video are weaker evidence: they were only tried on short tasks, where their error bars, as I measure
+them in the figure, overlap with the full model's. Nobody outside PI has repeated any of this.
 
 ## What PI doesn't say
 
@@ -75,11 +71,11 @@ predicts at a time, how the losses are weighed against each other, and who or wh
 
 | π1 | Mini π1 | |
 |---|---|---|
-| Text, human video and robot data in one run | Questions about pictures, a cartoon hand, and the arm, in one run | same idea |
+| Text, human video and robot data in one run | Questions about pictures, the arm, and the arm's own recordings redrawn as a cartoon hand, in one run | same idea, much easier |
 | Backbone plus generation expert | The same, 7.7 million parameters in all | about 1,000 times smaller |
 | Actions and compressed future video by flow matching, one-way look | The same, with one small future picture in plain pixels | simpler |
 | Mostly heavy noise on the video | The same | same |
-| Says what it is doing before it acts | Says which placement it is on | much simpler |
+| Reasons in words before it acts | Says which placement it is on, which PI's "no extended reasoning" version does too | much simpler |
 | Starts from a language model, and shields it from the expert | Starts from nothing, so nothing to shield | different |
 | The backbone also learns actions written as words | It doesn't: the expert's errors teach it directly | different |
 | Pictures from the last five seconds, written memory | Only the present | left out |
