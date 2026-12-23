@@ -1,0 +1,128 @@
+"""Pictures of many tables at once, on the GPU, with MuJoCo Warp's ray tracer: about 100 times faster here than MuJoCo's
+own renderer, so no image is ever stored. Training draws each frame from joint angles and object poses when it needs it.
+
+    see = Renderer(256)
+    front, wrist = see(qpos, pads, cube_colors, pad_colors)   # torch uint8 on the GPU, (256, 128, 128, 3) and (256, 64, 64, 3)
+
+hand=True swaps the robot for a hand doing the same thing: the "human video" of the training mix.
+"""
+from pathlib import Path
+
+import mujoco
+import mujoco_warp as mjw
+import numpy as np
+import torch
+import warp as wp
+
+import world as W
+
+wp.config.quiet = True
+SLIM = W.ROOT / ".cache" / "meshes"
+RGB = torch.tensor([W.COLORS[n] for n in W.NAMES])
+SKIN = [.87, .66, .52, 1]
+
+
+def slim_meshes(cell=.003):
+    """The arm's 322,000 triangles cut to 15,000 by snapping corners to a 3 mm grid: the same picture at 128 pixels."""
+    SLIM.mkdir(parents=True, exist_ok=True)
+    for path in (W.MODEL.parent / "assets").glob("*.stl"):
+        if (SLIM / path.name).exists():
+            continue
+        tri = np.frombuffer(path.read_bytes()[84:], np.dtype([("n", "<3f4"), ("v", "<9f4"), ("_", "<u2")]))["v"].reshape(-1, 3)
+        _, corner = np.unique(np.floor(tri / cell).astype(int), axis=0, return_inverse=True)
+        corner = corner.ravel()
+        at = np.stack([np.bincount(corner, tri[:, k]) / np.bincount(corner) for k in range(3)], 1).astype("<f4")
+        f = corner.reshape(-1, 3)
+        f = f[(f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 0] != f[:, 2])]
+        f = f[np.unique(np.sort(f, 1), axis=0, return_index=True)[1]]
+        out = np.zeros(len(f), np.dtype([("n", "<3f4"), ("v", "<9f4"), ("_", "<u2")]))
+        out["v"] = at[f].reshape(-1, 9)
+        (SLIM / path.name).write_bytes(bytes(80) + np.uint32(len(f)).tobytes() + out.tobytes())
+    return SLIM
+
+
+def model(hand):
+    if not hand:
+        spec = mujoco.MjSpec.from_file(str(W.MODEL))
+        spec.meshdir = str(slim_meshes())
+        return W.build(spec).compile()
+    spec = W.build()
+    spec.delete(spec.body("base"))
+    for a in list(spec.actuators):
+        spec.delete(a)
+    cap, ball = mujoco.mjtGeom.mjGEOM_CAPSULE, mujoco.mjtGeom.mjGEOM_ELLIPSOID
+    look = dict(rgba=SKIN, contype=0, conaffinity=0)
+    palm = spec.worldbody.add_body(name="palm", mocap=True)
+    palm.add_geom(type=ball, pos=[.012, 0, .085], size=[.036, .024, .030], **look)
+    palm.add_geom(type=cap, fromto=[.02, 0, .10, -.10, 0, .22], size=[.024, 0, 0], **look)
+    for name, sides in (("thumb", [0]), ("fingers", [-.011, .011])):
+        b = spec.worldbody.add_body(name=name, mocap=True)
+        for y in sides:
+            b.add_geom(type=cap, fromto=[0, y, .002, .006 if name == "fingers" else -.006, y * 1.3, .072], size=[.0085, 0, 0], **look)
+    return spec.compile()
+
+
+class Renderer:
+    def __init__(self, n, hand=False, front=128, wrist=64, smooth=1):
+        self.n, self.hand, self.res = n, hand, [front] if hand else [front, wrist]
+        mj = model(hand)
+        self.m = mjw.put_model(mj)
+        self.d = mjw.make_data(mj, nworld=n)
+        self.rc = mjw.create_render_context(mj, nworld=n, cam_res=[(r, r) for r in self.res], render_rgb=True, render_depth=False,
+                                            use_textures=False, use_shadows=True, samples_per_pixel=smooth)
+        rgba = torch.tensor(mj.geom_rgba).repeat(n, 1, 1)
+        for g in range(mj.ngeom):  # materials don't vary per world: their colours move onto the geoms
+            if mj.geom_matid[g] >= 0:
+                rgba[:, g] = torch.tensor(mj.mat_rgba[mj.geom_matid[g]])
+        self.m.geom_matid = wp.full_like(self.m.geom_matid, -1)
+        self.m.geom_rgba = wp.array(rgba.numpy(), dtype=wp.vec4)
+        self.rgba = wp.to_torch(self.m.geom_rgba)
+        self.cube_geoms = [mj.geom(f"cube{i}").id for i in range(W.NCUBE)]
+        self.pad_geoms = [mj.geom(f"pad{i}").id for i in range(W.NPAD)]
+        self.pads = [mj.body(f"pad{i}").mocapid[0] for i in range(W.NPAD)]
+        self.parts = [mj.body(b).mocapid[0] for b in ("palm", "thumb", "fingers")] if hand else []
+        self.cam = mj.camera("front").id
+        self.m.cam_pos = wp.array(np.repeat(mj.cam_pos[None], n, 0), dtype=wp.vec3)
+        self.m.cam_quat = wp.array(np.repeat(mj.cam_quat[None], n, 0), dtype=wp.quat)
+        self.cam_pos, self.cam_quat = wp.to_torch(self.m.cam_pos), wp.to_torch(self.m.cam_quat)
+        self.cam0 = self.cam_pos[0, self.cam].clone(), self.cam_quat[0, self.cam].clone()
+        self.palette = RGB.cuda()
+
+    def __call__(self, qpos, pads, cubes, pad_colors, tip=None, jitter=0.):
+        """qpos (n, 27), pads (n, 3, 2), cubes and pad_colors (n, 3) colour indices. tip (n, 5): the grasp point, its
+        turn and how far apart the fingertips are, for the hand. jitter: how far to nudge the front camera, 1 is about 1 cm."""
+        qp, mp, mq = (wp.to_torch(a) for a in (self.d.qpos, self.d.mocap_pos, self.d.mocap_quat))
+        qp.copy_(qpos[:, 6:] if self.hand else qpos)
+        mp[:, self.pads, :2], mp[:, self.pads, 2] = pads, .0005
+        self.rgba[:, self.cube_geoms, :3] = self.palette[cubes]
+        self.rgba[:, self.pad_geoms, :3] = self.palette[pad_colors]
+        if self.hand:
+            c, s, gap = tip[:, 3].cos(), tip[:, 3].sin(), tip[:, 4]
+            turn = torch.stack([(tip[:, 3] / 2).cos(), 0 * c, 0 * c, (tip[:, 3] / 2).sin()], 1)
+            for part, x in zip(self.parts, (0 * gap, -.0085 - W.CUBE + 0 * gap, gap - W.CUBE + .0085)):
+                mp[:, part] = tip[:, :3] + torch.stack([x * c, x * s, 0 * x], 1)
+                mq[:, part] = turn
+        self.cam_pos[:, self.cam] = self.cam0[0] + .01 * jitter * torch.randn(self.n, 3, device="cuda")
+        q = self.cam0[1] + .006 * jitter * torch.randn(self.n, 4, device="cuda")
+        self.cam_quat[:, self.cam] = q / q.norm(dim=1, keepdim=True)
+        mjw.kinematics(self.m, self.d)
+        mjw.camlight(self.m, self.d)
+        mjw.refit_bvh(self.m, self.d, self.rc)
+        mjw.render(self.m, self.d, self.rc)
+        px = wp.to_torch(self.rc.rgb_data.view(wp.int32)).view(torch.uint8).reshape(self.n, -1, 4)[..., [2, 1, 0]]
+        out, at = [], 0
+        for r in self.res:
+            out.append(px[:, at:at + r * r].reshape(self.n, r, r, 3))
+            at += r * r
+        return out if len(out) > 1 else out[0]
+
+
+def tips(qpos, env):
+    """What the hand needs from the arm's joint angles: grasp point, turn, gap between the fingertips (numpy, any batch)."""
+    flat, out = qpos.reshape(-1, qpos.shape[-1]), []
+    for q in flat:
+        env.ik.qpos[:] = q
+        mujoco.mj_kinematics(env.m, env.ik)
+        R = env.ik.site_xmat[env.grasp]
+        out.append([*env.ik.site_xpos[env.grasp], np.arctan2(R[3], R[0]), .0145 + .073 * q[5]])
+    return np.array(out, np.float32).reshape(*qpos.shape[:-1], 5)
