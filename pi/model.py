@@ -25,7 +25,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from data import ANSWER, ASK, CHUNK, STEP, WORDS
+from data import ANSWER, ASK, CHUNK, ID, STEP, WORDS
 
 DRAWS = 4  # noises for each robot sample. Most of the action gradient's randomness comes from them, and they are cheap
 
@@ -213,7 +213,8 @@ class MiniPi(nn.Module):
         out = torch.zeros(len(front), length, dtype=torch.long, device=front.device)
         for i in range(length):
             x, real, before = self.context(front, ask, wrist, state, out)
-            out[:, i] = self.speak(self.run(x, real, before)[0][:, before + i]).argmax(-1)
+            word = self.speak(self.run(x, real, before)[0][:, before + i]).argmax(-1)
+            out[:, i] = word * (out[:, :i] != ID["<end>"]).all(1)  # nothing more once it has said <end>
         return out
 
     @torch.no_grad()
