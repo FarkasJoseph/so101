@@ -138,9 +138,10 @@ class Lab:
         differs and stops. With --solution, the worked one."""
         if self.solution:
             return worked
+        copies = lambda args: [x.copy() if isinstance(x, np.ndarray) else x for x in args]  # so your x += 1 changes nothing here
         for case in cases:
             try:
-                got = mine(*case)
+                got = mine(*copies(case))
             except NotImplementedError:
                 raise SystemExit(f"Your turn: write {mine.__name__}() in {self.name}.py, line {mine.__code__.co_firstlineno}. "
                                  "Stuck? --solution runs the lab with the worked answer, at the bottom of the file.")
@@ -151,7 +152,7 @@ class Lab:
                     case = ", ".join(x.__name__ if callable(x) else str(x) for x in case)
                     raise SystemExit(f"{mine.__name__}({case}) gave\n{got}\nand should give\n{want}")
         print(f"{mine.__name__}() is right.")
-        return lambda *a: np.asarray(mine(*a))  # a list will do as well as an array
+        return lambda *a: np.asarray(mine(*copies(a)))  # a list will do as well as an array
 
     # --- the arm ---
 
@@ -261,9 +262,10 @@ class Lab:
         self.play(np.linspace(arm.read_arm(self.bus, "Goal_Position"), up + self.sag(up), HZ), low=-40)
         return touch
 
-    def grip(self, percent, seconds=1.0):
-        """The gripper, % open."""
+    def grip(self, percent, seconds=None):
+        """The gripper, % open. Takes a second, or longer if it has far to go."""
         now = self.bus.sync_read("Goal_Position", ["gripper"])["gripper"]
+        seconds = seconds or max(1, abs(percent - now) / 60)
         for s in np.linspace(0, 1, max(2, round(seconds * HZ)))[1:]:
             self.bus.sync_write("Goal_Position", {"gripper": now + (percent - now) * s})
             self.clock.sleep(1 / HZ)
