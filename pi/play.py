@@ -1,9 +1,9 @@
 """Tell a trained mini pi1 what to do, in the browser: `uv run play.py runs/final/model.pt`, then open http://localhost:8012.
 
-Type an instruction ("put red cube on blue pad then green cube on red pad") or a question ("where is red cube", "what is
-on blue pad", "list"). Drag the cubes and pads around, even while it works, and see if it copes.
+The box starts with an instruction that fits the table: press go. Or ask about something you can see ("where is red cube",
+"what is on blue pad"). Drag the cubes and pads around, even while it works, and see if it copes.
 
-The blue lines are 20 guesses at where the fingertips go in the next 1.6 s, each from its own noise. It follows the orange one.
+The lines are 20 guesses at where the fingertips go in the next 1.6 s, each from its own noise. It follows the orange one.
 """
 import argparse
 import time

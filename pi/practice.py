@@ -1,7 +1,7 @@
 """Practice: a trained mini pi1 drives, and from every place it gets itself into, the expert shows how it would carry on
 (DAgger). Copying an expert only shows where the expert goes; this shows the way back from the model's own mistakes.
 
-    uv run practice.py runs/full-0/model.pt --rounds 3     # writes runs/full-0-practised/model.pt
+    uv run practice.py runs/final/model.pt --rounds 4 --steps 2000     # writes runs/final-practised/model.pt
 """
 import argparse
 from concurrent.futures import ProcessPoolExecutor

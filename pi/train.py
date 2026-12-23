@@ -1,10 +1,10 @@
 """Trains the mini pi1: `uv run train.py full`, or a version with one part changed, to see what that part is worth.
 
     full      robot, hand and web data together from the first step: "action-native"
-    bolted    the same samples in another order: hand and web first, then the robot with a little of the others, the way
-              most robot models are made from a finished vision-language model
+    bolted    the same samples in another order: hand and web first, then the robot with a little of the others. The
+              robot's then come in three fifths of the steps, more of them at a low learning rate
     novideo   never asked to draw the future
-    noreason  never says which step it is on
+    noreason  never learns to say which step it is on
     robot     the robot's data and nothing else
 
 Every version sees the same number of robot samples. Writes runs/<name>/model.pt and log.csv.
@@ -67,7 +67,7 @@ def train(version, steps, seed=0, batch=192, robot=2000, pace=1., name=None, con
                 total[k] = total.get(k, 0) + v.detach()
             if done % log_every == 0 or done == until:
                 mean = {k: (v / since).item() for k, v in total.items()}
-                speed = since * batch / (time.time() - t)
+                speed = since * sum(batches.n.values()) / (time.time() - t)
                 print(done, round(speed), *[f"{mean[k]:.4f}" if k in mean else "" for k in ("answers", "steps", "actions", "frames")], sep=",", file=log, flush=True)
                 if done % (20 * log_every) == 0 or done == until:
                     print(f"{out.name} step {done}/{steps}, {(time.time() - began) / 60:.1f} min, {speed:.0f} samples/s,", {k: round(v, 3) for k, v in mean.items()}, flush=True)

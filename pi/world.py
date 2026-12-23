@@ -3,8 +3,9 @@
 Physics runs on the CPU, one MjData per environment, at 10 actions a second. Nothing here draws anything: an episode is
 only joint angles and object poses, and render.py turns those into images on the GPU whenever they are needed.
 
-An action is what you would send the real arm: six goal positions, in radians here. The servos are springs, as his are:
-STIFFNESS is the 0.5 N.m per degree measured on the real arm at P 160, so the arm sags and lags like the real one.
+An action is what you would send the real arm: six goal positions, in radians here. The servos are springs, like the real
+arm's: STIFFNESS is the 0.5 N.m per degree measured on it at a servo gain (P) of 160. The real gearboxes stick two to four
+times as hard as FRICTION does here.
 """
 from pathlib import Path
 
@@ -104,7 +105,7 @@ def layout(rng, cubes, pads):
 
 
 class Env:
-    """One table. `todo` is a list of (cube index, pad index): the placements asked for, in order."""
+    """One table: the arm, three cubes and three pads."""
 
     def __init__(self, model):
         self.m, self.d, self.ik = model, mujoco.MjData(model), mujoco.MjData(model)
@@ -130,7 +131,7 @@ class Env:
         return self
 
     def step(self, action):
-        """The goals ramp to `action` over a tenth of a second, as a 50 Hz loop on the real arm would send them."""
+        """The goals ramp to `action` over a tenth of a second, much as a 50 Hz loop on the real arm would."""
         action = np.clip(action, self.lo, self.hi)
         n = round(1 / HZ / DT / 4)
         for k in range(1, 5):
@@ -158,7 +159,7 @@ class Env:
     def solve(self, pos, yaw):
         """Joint angles putting the grasp point at pos with the gripper pointing down, turned to yaw. The arm is two links
         in a vertical plane, so this is closed form, always elbow up; the second and third rounds take out the few mm the
-        gripper sits off that plane. A pos out of reach gets the nearest it can do."""
+        gripper sits off that plane. A pos out of reach gets something near it."""
         d, (S, L1, L2, L3, zero) = self.ik, self.arm
         q, aim = np.zeros(self.m.nq), np.array(pos, float)
         for _ in range(3):
@@ -190,7 +191,8 @@ class Env:
 
 class Expert:
     """Looks at where things are and says what the arm should do in the next tenth of a second. It keeps no plan, so it
-    carries on from wherever the arm is, whoever put it there: that is what lets it correct a policy's mistakes."""
+    carries on from wherever the arm is, whoever put it there: that is what lets it correct a policy's mistakes. todo is a
+    list of (cube, pad): the placements asked for, in order."""
 
     def __init__(self, env, todo, speed=.20):
         self.e, self.todo, self.speed, self.grip = env, list(todo), speed, env.goal[5]

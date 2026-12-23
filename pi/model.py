@@ -16,8 +16,9 @@ Time tau runs from 0 (all noise) to 1 (all data): x = (1 - tau) * noise + tau * 
 From the pi1 paper: words, actions and future frames learned together; the model saying its step before it acts; frames
 that may look at the actions but never the reverse, so the frames can be left out when it drives the arm; frames learned
 mostly from heavy noise; one time signal for all layers with a small offset for each.
-Not the same: PI stops the expert's gradient at the backbone, to protect a language model that is already good. Ours
-starts from nothing, so the gradient goes through. And there is no value expert.
+Not the same: PI stops the expert's gradient at the backbone, to protect a language model that is already good, and teaches
+the backbone actions written as words instead. Ours starts from nothing, so the gradient goes through. PI predicts video,
+compressed by another network; ours is one small picture in plain pixels. And there is no value expert.
 """
 from dataclasses import dataclass
 

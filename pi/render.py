@@ -1,4 +1,4 @@
-"""Pictures of many tables at once, on the GPU, with MuJoCo Warp's ray tracer: about 100 times faster here than MuJoCo's
+"""Pictures of many tables at once, on the GPU, with MuJoCo Warp's ray tracer: about 50 times faster here than MuJoCo's
 own renderer, so no image is ever stored. Training draws each frame from joint angles and object poses when it needs it.
 
     see = Renderer(256)

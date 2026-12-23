@@ -1,14 +1,14 @@
 """What the model learns from. Three kinds of data, drawn fresh for every batch:
 
     robot   the arm doing a to-do list: pictures, joint angles, the instruction, the step it is on, and the actions
-    hand    a human hand doing the same kind of thing: pictures, the instruction and the step, but no actions
-    web     a picture with a question and its answer
+    hand    a cartoon hand doing the same kind of thing: pictures, the instruction and the step, but no actions
+    web     a picture with a question and its answer, in place of the internet data pi1 learned from
 
-Episodes are recorded once, as joint angles and object poses (`uv run data.py`, about 5 minutes, 200 MB). Colours are only
-painted on when a sample is drawn, so one episode is thousands of different ones.
+Episodes are recorded once, as joint angles and object poses (`uv run data.py`, 8 minutes, 250 MB). Colours are only
+painted on when a sample is drawn, so one episode is hundreds of different ones for the robot, and thousands for the hand.
 
 Some things are held back from the robot, to see what it can pick up from the other two: it never sees a purple or orange
-cube, and is never asked for the pairs in HELD_PAIRS. The hand and the web questions have all of them.
+cube or pad, and is never asked for the pairs in HELD_PAIRS. The hand and the web questions have all of them.
 """
 import argparse
 import time
@@ -224,7 +224,7 @@ def decode(x, q, stats):
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap = argparse.ArgumentParser(description="Records the expert's episodes into data/episodes.npz.")
     ap.add_argument("-n", type=int, default=20000, help="episodes")
     ap.add_argument("--workers", type=int, default=8)
     args = ap.parse_args()
