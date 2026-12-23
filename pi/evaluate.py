@@ -24,6 +24,7 @@ import world as W
 
 KINDS = ["seen", "new pair", "new cube", "two", "three"]
 LIMIT = 60  # actions per placement before it counts as failed: twice what the expert takes
+STILL = 8  # and how many a finished table has to stay finished: letting go badly can drag a cube off again
 
 
 class Policy:
@@ -67,7 +68,7 @@ class Tables:
         self.spots = torch.tensor(np.array([e.d.mocap_pos[:, :2] for e in self.env]), dtype=torch.float32).cuda()
         self.ask = torch.tensor([D.say(D.instruction(t, c, p), D.ASK) for c, p, t in self.colors]).cuda()
         self.limit = [LIMIT * len(t) for _, _, t in self.colors]
-        self.took = [0] * len(self.env)  # actions so far, or at the finish
+        self.took, self.still = [0] * len(self.env), [0] * len(self.env)  # actions so far, and since everything was in place
         self.right, self.lifted = np.zeros(len(self.env), bool), np.zeros(len(self.env), bool)
         self.pool = ThreadPoolExecutor(min(12, os.cpu_count() // 2))
 
@@ -81,7 +82,7 @@ class Tables:
         return [self.env[i].placed(*t) for t in self.colors[i][2]]
 
     def running(self, i):
-        return self.took[i] < self.limit[i] and not all(self.placed(i))
+        return self.took[i] < self.limit[i] and self.still[i] < STILL
 
     def move(self, actions):
         """actions (tables, k, 6), numpy. A table that is finished or out of time stays as it is."""
@@ -92,6 +93,7 @@ class Tables:
                     return
                 e.step(a)
                 self.took[i] += 1
+                self.still[i] = self.still[i] + 1 if all(self.placed(i)) else 0
                 up = [c for c in range(W.NCUBE) if e.cube(c)[2] > .03 and e.held(c)]
                 self.lifted[i] |= bool(up)
                 self.right[i] |= first in up
@@ -117,24 +119,25 @@ def score(tables):
         won = done == 1
         out[kind] = {"n": len(at), "success": float(won.mean()), "steps done": float(done.mean()),
                      "lifted a cube": float(tables.lifted[at].mean()), "lifted the right one": float(tables.right[at].mean()),
-                     "seconds": float(np.mean([tables.took[i] for i in at if all(tables.placed(i))] or [np.nan]) / W.HZ),
+                     "seconds": float(np.mean([tables.took[i] - tables.still[i] for i in at if all(tables.placed(i))] or [np.nan]) / W.HZ),
                      "won": won.tolist()}
     return out
 
 
 @torch.no_grad()
 def quiz(policy, n=512):
-    """Share of right answers to questions about recorded moments in new colours. "where" counts if it is within one square,
-    and "what" only when there is something to name."""
+    """Share of right answers to questions about recorded moments in new colours. "where" counts if it is within one square.
+    "on" and "holding" are the questions with something to name: the answer is "nothing" more often than not."""
     b = next(D.Batches({"web": n}, seed=777, future=False))["web"]
     with torch.autocast("cuda", torch.bfloat16):
         got = policy.net.say(b["front"], b["ask"], length=D.ANSWER)
-    want, asked = b["answer"], b["ask"][:, 0]
+    want, asks = b["answer"], lambda i, word: b["ask"][:, i] == D.ID[word]
     exact = ((got == want) | (want == 0)).all(1)
-    where, what = asked == D.ID["where"], (asked == D.ID["what"]) & (want[:, 0] != D.ID["nothing"])
     near = ((got[:, :2] - want[:, :2]).abs() <= 1).all(1)
-    return {"where": near[where].float().mean().item(), "what": exact[what].float().mean().item(),
-            "list": exact[asked == D.ID["list"]].float().mean().item()}
+    there = want[:, 0] != D.ID["nothing"]
+    share = lambda right, asked: right[asked].float().mean().item()
+    return {"where": share(near, asks(0, "where")), "on": share(exact, asks(2, "on") & there),
+            "holding": share(exact, asks(2, "hand") & there), "list": share(exact, asks(0, "list"))}
 
 
 def evaluate(file, n, execute=8, kinds=KINDS):

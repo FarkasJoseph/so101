@@ -150,9 +150,10 @@ class Env:
         return np.abs(c[:2] - self.d.mocap_pos[j, :2]).max() < PAD and c[2] < CUBE + .004 and not self.held(i)
 
     def held(self, i):
-        """Cube i is between the closed fingers."""
+        """Cube i is between the closed fingers. A cube near them in the air can be nowhere else, even if it sits crooked."""
         off = self.d.site_xmat[self.grasp].reshape(3, 3).T @ (self.cube(i) - self.d.site_xpos[self.grasp])
-        return np.abs(off).max() < .013 and self.d.qpos[5] < .20 and self.goal[5] < .05
+        near = .025 if self.cube(i)[2] > .03 else .013
+        return np.abs(off).max() < near and self.d.qpos[5] < .20 and self.goal[5] < .05
 
     def solve(self, pos, yaw):
         """Joint angles putting the grasp point at pos with the gripper pointing down, turned to yaw. The arm is two links
