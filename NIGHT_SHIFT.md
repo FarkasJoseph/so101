@@ -94,8 +94,10 @@ folding the arm over backwards. The tip would have got there, with the rest of t
 ## Log
 
 - 06:10: the PC froze, and stayed that way until you restarted it at 11:45. Nothing was lost except the training run that was
-  going. The likeliest cause is a mistake of mine: my simulator set aside 32 MB of memory for each table and used less than
-  1, so scoring a model on 500 tables claimed 16 GB for nothing, and the agents checking my work were running the same thing
-  side by side. Ten minutes before the freeze 0.9 of your 32 GB was free. Fixed in `e2e5b02`. There's no crash dump, so I can't
-  prove it, and this PC has also gone down without my help: blue screens on 31 October, 6 and 8 December, and the graphics
-  driver hanging on 6 and 30 November and 7 December.
+  going. I can't say what did it, because Windows wrote nothing down. What the log does show is that this was the tenth time
+  since 31 October that this PC went down without shutting down properly, so it isn't only tonight's work. Two of the ten
+  (6 and 8 December) left code 0x101: a processor core stopped answering. That usually means hardware, firmware or a driver,
+  not a program, so a BIOS update is the first thing I'd try.
+- I may have pushed it, though: it was running flat out on the processor and the graphics chip, with 0.9 of 32 GB of memory
+  free ten minutes before. Since the restart I run about half as much at once. On the way I found that my simulator set aside
+  32 MB for each table and used 3; that's fixed in `e2e5b02`.
