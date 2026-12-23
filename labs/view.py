@@ -55,8 +55,8 @@ class View:
         self.arm, self.others, self.lamp = Arm(s, kin, "/arm"), {}, None
 
     def show(self, q, bus=None):
-        """The arm at these readings, and in sim the ink its pen has left."""
-        self.arm.show(q, bus._get("Goal_Position", "gripper") and bus._norm("gripper", bus._raw("gripper")) if hasattr(bus, "ink") else 10)
+        """The arm at these readings, its jaws as open as bus says, and in sim the ink its pen has left."""
+        self.arm.show(q, bus.sync_read("Present_Position", ["gripper"], num_retry=3)["gripper"] if bus else 10)
         ink = getattr(bus, "ink", None)
         if ink and len(ink) != self.n:
             self.n = len(ink)

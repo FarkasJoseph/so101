@@ -20,6 +20,7 @@ and Ctrl+C stops it where it is, holding.
 import argparse
 import json
 import math
+import re
 import sys
 import time
 from pathlib import Path
@@ -70,6 +71,7 @@ class Lab:
         if self.args.view or not (self.args.no_view or self.fast):
             import view
             self.view = view.View(self.kin)
+            self.view.show(self.start)
             print(f"Watch at {self.view.url}\n")
         return self
 
@@ -78,10 +80,10 @@ class Lab:
         if self.bus is None or self.sim:
             return False
         if kind:
-            print(f"\nStopped: {kind.__name__} {e}. The arm holds where it is.")
+            print(f"\nStopped: {kind.__name__} {e}".rstrip() + ". The arm holds where it is.")
         if any(self.bus.sync_read("Torque_Enable", num_retry=3).values()):
             input("Support the arm, then press Enter: it goes limp. ")
-        self.bus.disable_torque()
+        self.bus.disable_torque(num_retry=3)
         self.bus.disconnect(disable_torque=False)
         return kind is KeyboardInterrupt
 
@@ -97,14 +99,19 @@ class Lab:
             input(f"   {then} ")
 
     def bet(self, question, unit="", guess=0):
-        """Your prediction, written down before anything moves: a number, or with unit=None anything you type."""
+        """Your prediction, written down before anything moves: a number, or with unit=None anything you type. If the unit says
+        "0 to 4", the number has to be in there."""
+        between = re.search(r"(-?\d+) to (\d+)", unit or "")
+        low, high = map(float, between.groups()) if between else (-np.inf, np.inf)
         while True:
             typed = str(guess) if self.fast else input(f"\nBET  {question} {f'[{unit}] ' if unit else ''}")
             try:
-                value = typed if unit is None else float(typed)
-                break
+                value = typed if unit is None else float(typed.strip(" %"))
+                if unit is None or low <= value <= high:
+                    break
             except ValueError:
-                print("   A number, please.")
+                pass
+            print(f"   A number, please{f', {between[0]}' if between else ''}.")
         self.notes.setdefault("bets", {})[question] = value
         return value
 
@@ -138,7 +145,7 @@ class Lab:
         differs and stops. With --solution, the worked one."""
         if self.solution:
             return lambda *a: np.asarray(worked(*a))
-        copies = lambda args: [x.copy() if isinstance(x, np.ndarray) else x for x in args]  # so your x += 1 changes nothing here
+        copies = lambda args: [x.copy() if isinstance(x, (np.ndarray, list)) else x for x in args]  # so your x += 1 changes nothing here
         for case in cases:
             try:
                 got = mine(*copies(case))
@@ -175,8 +182,8 @@ class Lab:
     def off(self, joints=ARM):
         """Torque off on these joints: hold the arm first."""
         if not self.sim:
-            self.ready("Hold the arm: it goes limp.")
-        self.bus.disable_torque(list(joints))
+            self.ready("Hold the arm: " + ("it goes limp." if len(joints) > 3 else f"only {' and '.join(joints)} will be loose."))
+        self.bus.disable_torque(list(joints), num_retry=3)
 
     def q(self):
         """Joint readings now (deg)."""
@@ -265,7 +272,7 @@ class Lab:
 
     def grip(self, percent, seconds=None):
         """The gripper, % open. Takes a second, or longer if it has far to go."""
-        now = self.bus.sync_read("Goal_Position", ["gripper"])["gripper"]
+        now = self.bus.sync_read("Goal_Position", ["gripper"], num_retry=3)["gripper"]
         seconds = seconds or max(1, abs(percent - now) / 60)
         for s in np.linspace(0, 1, max(2, round(seconds * HZ)))[1:]:
             self.bus.sync_write("Goal_Position", {"gripper": now + (percent - now) * s})
@@ -276,7 +283,7 @@ class Lab:
     def teach(self, text, sim, limp=ARM):
         """You take the limp arm somewhere and press Enter: the joint readings there. sim: where the simulated hand takes
         it (deg), or a function of the simulated arm that gives it."""
-        self.off(limp) if any(self.bus.sync_read("Torque_Enable", list(limp)).values()) else None
+        self.off(limp) if any(self.bus.sync_read("Torque_Enable", list(limp), num_retry=3).values()) else None
         if self.sim:
             import sim_arm
             sim = sim(self.bus) if callable(sim) else sim
@@ -340,7 +347,7 @@ class Lab:
         while True:
             typed = str(sim(self.bus) if callable(sim) else sim) if self.fast else input(f"\n?  {text} ").strip()
             print(f"\n?  {text} {typed}") if self.fast else None
-            if not choices or typed in choices:
+            if not choices or typed in list(choices):
                 return typed
             print("   One of", ", ".join(choices))
 

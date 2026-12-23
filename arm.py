@@ -62,15 +62,15 @@ def torque_on(bus, motors=MOTORS):
     """Gains set, then torque on, holding where the arm is. Returns that pose."""
     motors = list(motors)
     for m in motors:
-        bus.write("P_Coefficient", m, P_GAIN)
-        bus.write("D_Coefficient", m, D_GAIN)
-    pose, raw = bus.sync_read("Present_Position"), bus.sync_read("Present_Position", normalize=False)
+        bus.write("P_Coefficient", m, P_GAIN, num_retry=3)
+        bus.write("D_Coefficient", m, D_GAIN, num_retry=3)
+    pose, raw = (bus.sync_read("Present_Position", normalize=n, num_retry=3) for n in (True, False))
     # a servo ignores a goal past its limits and keeps its last one, 0 after power-up: a joint resting past one holds at it
     goal = {m: max(c.range_min, min(c.range_max, raw[m])) for m, c in bus.calibration.items() if m in motors}
     bus.sync_write("Goal_Position", goal, normalize=False)
-    if (got := bus.sync_read("Goal_Position", motors, normalize=False)) != goal:
+    if (got := bus.sync_read("Goal_Position", motors, normalize=False, num_retry=3)) != goal:
         raise RuntimeError(f"goals not taken, torque left off: wrote {goal}, read {got}")
-    bus.enable_torque(motors)
+    bus.enable_torque(motors, num_retry=3)
     return pose
 
 

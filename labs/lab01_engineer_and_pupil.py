@@ -58,6 +58,8 @@ def main(lab):
     taught = np.array([lab.teach(f"Rest the pen on the {name} cross, and hold it there.", lambda bus, p=p: bus.reach([*p, 1], wrist), limp=kit.ARM[:3])[:3]
                        for name, p in CROSSES.items()])
     W = fit(X, taught)
+    lab.hold()
+    lab.ready("Let go of the arm: it holds itself up now, and is about to move.", "Enter, and it moves.")
     lab.on()
 
     brains = {"engineer": lambda p: engineer(lab, p, pen, wrist), "pupil": lambda p: np.r_[features(p) @ W, wrist[3:]]}
@@ -84,6 +86,8 @@ def main(lab):
     q = lab.teach("Rest the pen on the centre cross.", lambda bus: bus.reach([210, SLIDE, 1], wrist), limp=kit.ARM[:3])
     told = (lab.kin.fk(q)[0] - lab.kin.fk(np.r_[taught[4], wrist[3:]])[0])[:2]
     lab.say(f"   That is ({told[0]:.0f}, {told[1]:.0f}) mm from where it was. Both add it to every target.")
+    lab.hold()
+    lab.ready("Let go again.", "Enter, and it moves.")
     lab.on()
     after = poke(INSIDE, told)
 
