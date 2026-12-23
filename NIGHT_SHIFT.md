@@ -55,8 +55,9 @@ viser
 - Added to the main project for the labs' 3D page. It moved `websockets` from 17.4 to 16.1.1, which nothing here uses
   directly.
 
-goto.py
-- One line changed, in its own commit (`a6c02d0`) so it's easy to drop: see [the bug](#a-bug-in-gotopy) below.
+Your own files
+- One line changed in `goto.py` (`a6c02d0`) and one in `arm.py` (`15c5059`), each in its own commit so it's easy to drop: see
+  [the bugs](#two-bugs-in-your-files) below.
 
 pyroki
 - A page to try it on, `around.py`, sits on its own branch, `pyroki-try`, so that this one doesn't need JAX.
@@ -95,12 +96,20 @@ touched each corner twice, and the two touches are 6 to 18 mm apart. Fitting mor
 left out of the fit, against 9.2 with your three). In simulation, 24 touches in place of 8 take the tip's real error from 3.9
 to 2.8 mm.
 
-## A bug in `goto.py`
+## Two bugs in your files
 
-If one move turns the base more than about 150 degrees, from far right to far left say, the IK sometimes found the point by
-folding the arm over backwards. The tip would have got there, with the rest of the arm going through the table: in the maths,
-10 of 38 such moves. Turns under 150 degrees were fine in 122 of 122. The IK starts from the joint angles the arm has now, so
-`plan()` now turns the base towards the point first, and then it's 0 of 38. Not tried on the real arm.
+Neither fix has been tried on the real arm.
+
+**`arm.move()` jerks after a stall.** If the PC stutters for 0.3 s in the middle of a move, the loop catches up by sending all
+the positions it missed at once: 11 degrees in one go at the normal speed. `keys.py` already guards against that ("a late tick
+isn't made up for"), so I gave `arm.move()` the same line. `goto.py` and `bringup.py` both move with it. My own lab kit had the
+same bug, fixed in `6a2fdba`.
+
+**`goto.py` can fold the arm through the table.** If one move turns the base more than about 150 degrees, from far right
+to far left say, the IK sometimes found the point by folding the arm over backwards. The tip would have got there, with
+the rest of the arm going through the table: in the maths, 10 of 38 such moves. Turns under 150 degrees were fine in 122
+of 122. The IK starts from the joint angles the arm has now, so `plan()` now turns the base towards the point first, and
+then it's 0 of 38.
 
 ## Log
 
