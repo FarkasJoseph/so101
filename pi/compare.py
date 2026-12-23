@@ -1,7 +1,8 @@
 """What is each part of pi1 worth? Trains every version from a few seeds, lets each drive the same tables, and draws the
 result: `uv run compare.py --steps 5000 --seeds 3`. It carries on where it stopped.
 
-Seeds matter: two runs of the same version can differ by more than two versions do, so every seed gets its own dot.
+Seeds matter: two runs of the same version can differ by more than two versions do. So every seed gets its own dot, and it
+prints how often luck alone would put a version this far from the full one.
 """
 import argparse
 import json
@@ -9,21 +10,22 @@ import subprocess
 import sys
 
 import numpy as np
+from scipy.stats import dunnett
 
 import evaluate as E
 from train import RUNS
 
-VERSIONS = {"full": "everything, together", "bolted": "actions bolted on later", "novideo": "never draws the future",
-            "noreason": "never says its step", "robot": "robot data only"}
-EXPERT = [2.8, 6.3, 9.4]  # s it takes for a list of one, two, three
+VERSIONS = {"full": "everything, together", "bolted": "the robot's data last", "novideo": "never draws the future",
+            "noreason": "never learns to say its step", "robot": "the robot's data only"}
 
 
 def run(steps, seeds):
     for seed in seeds:
         for v in VERSIONS:
             out = RUNS / f"{v}-{seed}"
-            if not (out / "score.json").exists():  # each in its own process, so the GPU's memory is given back
+            if not (out / "model.pt").exists():  # each in its own process, so the GPU's memory is given back
                 subprocess.run([sys.executable, "train.py", v, "--steps", str(steps), "--seed", str(seed)], check=True)
+            if not (out / "score.json").exists():
                 subprocess.run([sys.executable, "evaluate.py", str(out / "model.pt")], check=True)
 
 
@@ -35,16 +37,6 @@ def scores(seeds, what="success"):
         got = [json.loads(f.read_text())["tables"] for f in files if f.exists()]
         out[v] = np.array([[g[k][what] for k in E.KINDS] for g in got]).reshape(-1, len(E.KINDS))
     return out
-
-
-def horizon(progress):
-    """PI's task horizon in miniature: how long a list it still gets half done, in the seconds the expert needs for it.
-    progress: the share of steps done on lists of one, two and three."""
-    if progress[-1] >= .5:
-        return f"past {EXPERT[-1]} s"
-    if progress[0] < .5:
-        return f"under {EXPERT[0]} s"
-    return f"{np.interp(-.5, -np.minimum.accumulate(progress), EXPERT):.1f} s"
 
 
 def draw(table, file):
@@ -75,9 +67,13 @@ if __name__ == "__main__":
     ap.add_argument("--seeds", type=int, default=3)
     args = ap.parse_args()
     run(args.steps, range(args.seeds))
-    table = scores(range(args.seeds))
-    for v, t in table.items():
-        print(f"{v:9s}", "  ".join(f"{k} {100 * m:3.0f} ({100 * a:.0f} to {100 * b:.0f})" for k, m, a, b in zip(E.KINDS, t.mean(0), t.min(0), t.max(0))))
-    for v, t in scores(range(args.seeds), "steps done").items():
-        print(f"{v:9s} gets half of a list done up to: {horizon(t.mean(0)[[0, 3, 4]])}")
-    draw(table, RUNS.parent / "compare.png")
+    for what in ("success", "steps done"):
+        table = scores(range(args.seeds), what)
+        print(what)
+        for v, t in table.items():
+            print(f"  {v:9s}", "  ".join(f"{k} {100 * m:3.0f} ({100 * a:.0f} to {100 * b:.0f})" for k, m, a, b in zip(E.KINDS, t.mean(0), t.min(0), t.max(0))))
+        if args.seeds > 1:
+            means = [t.mean(1) for t in table.values()]  # over the five kinds of table, for each seed
+            for v, m, p in zip(list(VERSIONS)[1:], means[1:], dunnett(*means[1:], control=means[0]).pvalue):
+                print(f"  {v:9s} {100 * (m.mean() - means[0].mean()):+.0f} points against full; luck does that {p:.0%} of the time")
+    draw(scores(range(args.seeds)), RUNS.parent / "compare.png")

@@ -125,19 +125,23 @@ def score(tables):
 
 
 @torch.no_grad()
-def quiz(policy, n=512):
-    """Share of right answers to questions about recorded moments in new colours. "where" counts if it is within one square.
-    "on" and "holding" are the questions with something to name: the answer is "nothing" more often than not."""
-    b = next(D.Batches({"web": n}, seed=777, future=False))["web"]
-    with torch.autocast("cuda", torch.bfloat16):
-        got = policy.net.say(b["front"], b["ask"], length=D.ANSWER)
-    want, asks = b["answer"], lambda i, word: b["ask"][:, i] == D.ID[word]
-    exact = ((got == want) | (want == 0)).all(1)
-    near = ((got[:, :2] - want[:, :2]).abs() <= 1).all(1)
-    there = want[:, 0] != D.ID["nothing"]
-    share = lambda right, asked: right[asked].float().mean().item()
-    return {"where": share(near, asks(0, "where")), "on": share(exact, asks(2, "on") & there),
-            "holding": share(exact, asks(2, "hand") & there), "list": share(exact, asks(0, "list"))}
+def quiz(policy, n=512, batches=8):
+    """Share of right answers to questions about the recorded episodes in new colours, always with the hand in the picture.
+    "where" counts if it is within one square. "on" and "holding" are the questions with something to name: the answer is
+    "nothing" more often than not. "list" wants the exact order, a coin toss when a cube lies on the middle of a pad."""
+    data, right = D.Batches({"web": n}, seed=777, future=False), {}
+    for _ in range(batches):
+        b = next(data)["web"]
+        with torch.autocast("cuda", torch.bfloat16):
+            got = policy.net.say(b["front"], b["ask"], length=D.ANSWER)
+        want, asks = b["answer"], lambda i, word: b["ask"][:, i] == D.ID[word]
+        exact = ((got == want) | (want == 0)).all(1)
+        near = ((got[:, :2] - want[:, :2]).abs() <= 1).all(1)
+        there = want[:, 0] != D.ID["nothing"]
+        for k, ok, asked in (("where", near, asks(0, "where")), ("on", exact, asks(2, "on") & there),
+                             ("holding", exact, asks(2, "hand") & there), ("list", exact, asks(0, "list"))):
+            right.setdefault(k, []).append(ok[asked])
+    return {k: torch.cat(v).float().mean().item() for k, v in right.items()}
 
 
 def evaluate(file, n, execute=8, kinds=KINDS):
