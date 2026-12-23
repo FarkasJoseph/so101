@@ -51,7 +51,7 @@ def draw(table, file):
         for y, (v, t) in enumerate(table.items()):
             color = "#257de0" if v == "full" else "#9c9c9c"
             ax.barh(y, 100 * t[:, i].mean(), .5, color=color, alpha=.35)
-            ax.plot(100 * t[:, i], [y] * len(t), "o", color=color, ms=6, mec="white", mew=1)
+            ax.plot(100 * t[:, i], [y] * len(t), "o", color=color, ms=6, mec="white", mew=1, clip_on=False)
         ax.set(xlim=(0, 104), xticks=[0, 50, 100], xticklabels=["0", "50", "100%"], yticks=range(len(table)), yticklabels=VERSIONS.values())
         ax.set_title(TITLES[kind], loc="left", fontsize=10)
         ax.grid(axis="x", color="#ececec", lw=1)
