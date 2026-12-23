@@ -231,7 +231,7 @@ class Lab:
         out, tick = [], self.clock.perf_counter()
         for k, goal in enumerate(path):
             self.bus.sync_write("Goal_Position", dict(zip(ARM, goal)))
-            tick += 1 / hz
+            tick = max(tick + 1 / hz, self.clock.perf_counter())  # a late tick isn't made up for: that would jerk the arm
             self.clock.sleep(max(0.0, tick - self.clock.perf_counter()))
             out.append(arm.read_arm(self.bus))
             if k % 2 == 0:
