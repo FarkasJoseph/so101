@@ -2,6 +2,8 @@
 
 Type an instruction ("put red cube on blue pad then green cube on red pad") or a question ("where is red cube", "what is
 on blue pad", "list"). Drag the cubes and pads around, even while it works, and see if it copes.
+
+The blue lines are 20 guesses at where the fingertips go in the next 1.6 s, each from its own noise. It follows the orange one.
 """
 import argparse
 import time
@@ -18,6 +20,7 @@ import render
 import world as W
 
 QUESTIONS = ("where", "what", "list")
+GUESSES = 20
 
 
 class Page:
@@ -34,6 +37,9 @@ class Page:
                                          model.mesh_face[f:f + model.mesh_facenum[i]], flat_shading=True, position=model.geom_pos[g],
                                          wxyz=model.geom_quat[g], color=tuple(model.mat_rgba[model.geom_matid[g], :3].astype(float)))
         server.scene.add_grid("/table", .6, .6, cell_size=.05, section_size=.1, position=(.2, 0, 0))
+        self.look, self.tip = mujoco.MjData(model), model.site("grasp").id
+        self.guesses, self.follows = (server.scene.add_line_segments(f"/{name}", np.zeros((1, 2, 3), np.float32), color, thickness=wide)
+                                      for name, color, wide in (("guesses", (106, 171, 241), .0012), ("follows", (214, 84, 20), .0035)))
 
     def paint(self, cubes, pads):
         for name, colors, size in (("cube", cubes, [2 * W.CUBE] * 3), ("pad", pads, [2 * W.PAD, 2 * W.PAD, .001])):
@@ -43,6 +49,16 @@ class Page:
                     f"/{key}", scale=.05, active_axes=(True, True, False), disable_rotations=True, disable_sliders=name == "cube")
                 self.server.scene.add_box(f"/{key}/box", W.COLORS[W.NAMES[c]], size)
                 h.on_update(lambda _, h=h, key=key: self.moved.__setitem__(key, np.array(h.position)))
+
+    def fan(self, guesses):
+        """Draws where each guess (n, actions, 6) would take the fingertips."""
+        path = np.empty((*guesses.shape[:2], 3), np.float32)
+        for i in np.ndindex(path.shape[:2]):
+            self.look.qpos[:6] = guesses[i]
+            mujoco.mj_kinematics(self.m, self.look)
+            path[i] = self.look.site_xpos[self.tip]
+        lines = np.stack([path[:, :-1], path[:, 1:]], 2)
+        self.guesses.points, self.follows.points = lines[1:].reshape(-1, 2, 3), lines[0]
 
     def show(self, env):
         with self.server.atomic():
@@ -113,9 +129,11 @@ def main(file, execute, port):
                         cv2.circle(picture, (x, y), 6, (255, 255, 255), 1)
                     ask, status.content = None, f"It answers: **{' '.join(said)}**"
                 else:
-                    a, step = policy(front, hand, q[:, :6], ask)
-                    future = policy.net.imagine(front, ask, hand, q[:, :6], step, D.encode(a, q[:, :6], policy.stats))
+                    a, steps = policy(*(x.expand(GUESSES, *x.shape[1:]) for x in (front, hand, q[:, :6], ask)))
+                    step = None if steps is None else steps[:1]
+                    future = policy.net.imagine(front, ask, hand, q[:, :6], step, D.encode(a[:1], q[:, :6], policy.stats))
                     actions, dream.image = a[0].cpu().numpy(), large((future[0] * 255).byte().cpu().numpy(), 4)
+                    page.fan(a.cpu().numpy())
                     if step is not None:
                         now = " ".join(D.WORDS[i] for i in step[0].tolist() if i > 1)
                         status.content = f"It says: **{now}**"
