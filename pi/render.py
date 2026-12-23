@@ -4,7 +4,8 @@ renderer on the same card, so no image is ever stored. Training draws each frame
     see = Renderer(256)
     front, wrist = see(qpos, pads, cube_colors, pad_colors)   # torch uint8 on the GPU, (256, 96, 128, 3) and (256, 64, 64, 3)
 
-hand=True swaps the robot for a hand doing the same thing: the "human video" of the training mix.
+hand=True swaps the robot for a hand doing the same thing: the "human video" of the training mix. varied=True lets vary()
+give every table a look of its own, for a model that has to cope with a room it hasn't seen.
 """
 import mujoco
 import mujoco_warp as mjw
@@ -18,6 +19,7 @@ wp.config.quiet = True
 SLIM = W.ROOT / ".cache" / "meshes"
 RGB = torch.tensor([W.COLORS[n] for n in W.NAMES])
 SKIN = [.87, .66, .52, 1]
+TOPS = 48  # how many table tops vary() picks from
 
 
 def slim_meshes(cell=.003):
@@ -39,12 +41,17 @@ def slim_meshes(cell=.003):
     return SLIM
 
 
-def model(hand):
+def model(hand, tops=None):
     if not hand:
         spec = mujoco.MjSpec.from_file(str(W.MODEL))
         spec.meshdir = str(slim_meshes())
-        return W.build(spec).compile()
+        spec = W.build(spec)
+        if tops is not None:
+            add_tops(spec, tops)
+        return spec.compile()
     spec = W.build()
+    if tops is not None:
+        add_tops(spec, tops)
     spec.delete(spec.body("base"))
     for a in list(spec.actuators):
         spec.delete(a)
@@ -60,14 +67,27 @@ def model(hand):
     return spec.compile()
 
 
+def add_tops(spec, seed, size=128):
+    """Made-up patterns that darken a table top: noise, some of it drawn out into a grain, some cut into patches."""
+    rng, (fx, fy) = np.random.default_rng(seed), np.meshgrid(np.fft.fftfreq(size), np.fft.fftfreq(size))
+    for i in range(TOPS):
+        rough = (np.hypot(fx * rng.choice([1, 1, 8, 20]), fy) + 1 / size) ** -rng.uniform(.8, 2.5)
+        p = np.fft.ifft2(np.fft.fft2(rng.normal(size=(size, size))) * rough).real
+        p = (p - p.min()) / np.ptp(p)
+        p = p > .5 if i % 4 == 0 else p
+        rgb = 255 * (1 - p[..., None] * rng.uniform(.1, .7) * rng.uniform(.5, 1, 3))
+        spec.add_texture(name=f"top{i}", type=mujoco.mjtTexture.mjTEXTURE_2D, width=size, height=size, nchannel=3).data = rgb.astype(np.uint8).tobytes()
+        spec.add_material(name=f"top{i}", texrepeat=[rng.uniform(2, 10)] * 2).textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = f"top{i}"
+
+
 class Renderer:
-    def __init__(self, n, hand=False, front=(128, 96), wrist=(64, 64), smooth=1):
+    def __init__(self, n, hand=False, front=(128, 96), wrist=(64, 64), smooth=1, varied=False, tops=0):
         self.n, self.hand, self.res = n, hand, [front] if hand else [front, wrist]  # width, height
-        mj = model(hand)
+        mj = model(hand, tops if varied else None)
         self.m = mjw.put_model(mj)
         self.d = mjw.make_data(mj, nworld=n)
         self.rc = mjw.create_render_context(mj, nworld=n, cam_res=self.res, render_rgb=True, render_depth=False,
-                                            use_textures=False, use_shadows=True, samples_per_pixel=smooth)
+                                            use_textures=varied, use_shadows=True, samples_per_pixel=smooth)
         rgba = torch.tensor(mj.geom_rgba).repeat(n, 1, 1)
         for g in range(mj.ngeom):  # materials don't vary per world: their colours move onto the geoms
             if mj.geom_matid[g] >= 0:
@@ -84,7 +104,31 @@ class Renderer:
         self.m.cam_quat = wp.array(np.repeat(mj.cam_quat[None], n, 0), dtype=wp.quat)
         self.cam_pos, self.cam_quat = wp.to_torch(self.m.cam_pos), wp.to_torch(self.m.cam_quat)
         self.cam0 = mj.cam_pos[self.cam].copy(), mj.cam_quat[self.cam].copy()
-        self.palette = RGB.cuda()
+        self.palette, self.shade, self.gain, self.grain = RGB.cuda(), 0, None, None
+        if varied:
+            self.table, self.tops = mj.geom("table").id, [mj.material(f"top{i}").id for i in range(TOPS)]
+            self.plastic = [g for g in range(mj.ngeom) if mj.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH and rgba[0, g, 0] > .5]
+            self.m.geom_matid = wp.full((n, mj.ngeom), -1, dtype=int)
+            self.m.light_pos, self.m.light_dir, self.m.light_diffuse = (wp.zeros((n, 1), dtype=wp.vec3) for _ in range(3))
+            self.matid, self.lamp = wp.to_torch(self.m.geom_matid), [wp.to_torch(a) for a in (self.m.light_pos, self.m.light_dir, self.m.light_diffuse)]
+            self.wrist = 1 - self.cam
+            self.wrist0 = [torch.tensor(a[self.wrist], dtype=torch.float32).cuda() for a in (mj.cam_pos, mj.cam_quat)] if not hand else None
+
+    def vary(self, rng):
+        """Every table gets another table top, lamp, and shade of everything on it, its arm is printed in another colour, its wrist
+        camera sits a little off, and its pictures are brighter or darker, warmer or colder, and grainy."""
+        new = lambda lo, hi, *shape: torch.tensor(rng.uniform(lo, hi, (self.n, *shape)), dtype=torch.float32).cuda()
+        self.rgba[:, self.table, :3] = new(.1, 1, 1) * new(.4, 1, 3)
+        self.matid[:, self.table] = torch.tensor(rng.choice(self.tops, self.n), dtype=torch.int32).cuda()
+        self.rgba[:, self.plastic, :3] = (new(.1, 1, 1) * new(.2, 1, 3))[:, None]
+        self.shade, self.gain, self.grain = new(-.06, .06, 6, 3), new(.7, 1.6, 1, 1, 1) * new(.88, 1.12, 1, 1, 3), new(0, 10, 1, 1, 1)
+        pos, way, bright = self.lamp
+        pos[:, 0] = torch.stack([new(-.3, .8), new(-.6, .6), new(.7, 1.4)], 1)
+        way[:, 0] = torch.nn.functional.normalize(torch.tensor([.2, 0, 0]).cuda() + new(-.1, .1, 3) - pos[:, 0], dim=1)
+        bright[:, 0] = new(.5, 1, 1)
+        if self.wrist0:
+            self.cam_pos[:, self.wrist] = self.wrist0[0] + new(-.005, .005, 3)
+            self.cam_quat[:, self.wrist] = torch.nn.functional.normalize(self.wrist0[1] + new(-.045, .045, 4), dim=1)
 
     def __call__(self, qpos, pads, cubes, pad_colors, tip=None, camera=None):
         """qpos (n, 27), pads (n, 3, 2), cubes and pad_colors (n, 3) colour indices. tip (n, 5): the grasp point, its
@@ -92,8 +136,7 @@ class Renderer:
         qp, mp, mq = (wp.to_torch(a) for a in (self.d.qpos, self.d.mocap_pos, self.d.mocap_quat))
         qp.copy_(qpos[:, 6:] if self.hand else qpos)
         mp[:, self.pads, :2], mp[:, self.pads, 2] = pads, .0005
-        self.rgba[:, self.cube_geoms, :3] = self.palette[cubes]
-        self.rgba[:, self.pad_geoms, :3] = self.palette[pad_colors]
+        self.rgba[:, self.cube_geoms + self.pad_geoms, :3] = (self.palette[torch.cat([cubes, pad_colors], 1)] + self.shade).clamp(0, 1)
         if self.hand:
             c, s, gap = tip[:, 3].cos(), tip[:, 3].sin(), tip[:, 4]
             turn = torch.stack([(tip[:, 3] / 2).cos(), 0 * c, 0 * c, (tip[:, 3] / 2).sin()], 1)
@@ -111,6 +154,8 @@ class Renderer:
         for w, h in self.res:
             out.append(px[:, at:at + w * h].reshape(self.n, h, w, 3))
             at += w * h
+        if self.gain is not None:
+            out = [(p * self.gain + self.grain * torch.randn_like(p, dtype=torch.float32)).clamp(0, 255).byte() for p in out]
         return out
 
     def nudge(self, rng, size):

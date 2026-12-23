@@ -112,11 +112,12 @@ def paint(rng, todo, robot):
 class Batches:
     """Endless batches with n = {"robot": .., "hand": .., "web": ..} samples, drawn on the GPU as they are asked for. The
     robot's come from the first `robot` episodes only: robot time is what costs, hands and questions are everywhere. With
-    lessons (practice.py's), half of the robot's come from those."""
+    lessons (practice.py's), half of the robot's come from those. varied: every picture in another room, through cameras that
+    are up to a few cm off, with joints whose zeros are about a degree off."""
 
-    def __init__(self, n, seed=0, future=True, robot=None, jitter=.5, file=FILE, lessons=()):
+    def __init__(self, n, seed=0, future=True, robot=None, jitter=.5, file=FILE, lessons=(), varied=False):
         import render
-        self.n, self.rng, self.future, self.jitter = n, np.random.default_rng(seed), future, jitter
+        self.n, self.rng, self.future, self.jitter, self.varied = n, np.random.default_rng(seed), future, 2 if varied else jitter, varied
         z = np.load(file)
         self.z = {k: z[k] for k in z.files}
         self.stats, self.recorded, self.first = action_stats(self.z), len(z["q"]), len(z["start"])  # lessons come after
@@ -129,9 +130,9 @@ class Batches:
         self.robot = self.z["end"][robot - 1] if robot else self.recorded  # how many of the moments the robot gets
         self.see = {}
         if n.get("robot"):
-            self.see["robot"] = render.Renderer(n["robot"])
+            self.see["robot"] = render.Renderer(n["robot"], varied=varied)
         if n.get("hand", 0) + n.get("web", 0):
-            self.see["hand"] = render.Renderer(n.get("hand", 0) + n.get("web", 0), hand=True)
+            self.see["hand"] = render.Renderer(n.get("hand", 0) + n.get("web", 0), hand=True, varied=varied)
 
     def pick(self, n, robot):
         """n moments, each with its own colours: (step, episode, cube colours, pad colours)."""
@@ -150,6 +151,8 @@ class Batches:
             t, e, cubes, pads = self.pick(n, kind == "robot")
             args = [torch.tensor(x).cuda() for x in (z["pads"][e], cubes, pads)]
             ti = torch.tensor(t).cuda()
+            if self.varied:
+                see.vary(self.rng)
             camera = see.nudge(self.rng, self.jitter)
             pics = [p.clone() for p in see(self.q[ti], *args, tip=self.tip[ti], camera=camera)]
             b = {"front": pics[0]}
@@ -161,6 +164,8 @@ class Batches:
             if kind == "robot":
                 b |= {"wrist": pics[1], "ask": text, "step": step}
                 b["state"], b["action"], b["mask"] = self.actions(t, e)
+                if self.varied:
+                    b["state"] = b["state"] + torch.tensor(np.radians(self.rng.normal(0, 1, (n, 6)) * [1, 1, 1, 1, 1, 0]), dtype=torch.float32).cuda()
                 out["robot"] = b
             else:
                 m = self.n.get("hand", 0)

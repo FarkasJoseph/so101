@@ -30,8 +30,9 @@ def rate(x):
     return min(1, x / .02, .05 + .95 * (.5 + .5 * torch.cos(torch.tensor(max(0., x - .5) / .5 * torch.pi)).item()))
 
 
-def train(version, steps, seed=0, batch=192, robot=2000, pace=1., name=None, config=M.Config(), log_every=50, start=None, lessons=()):
-    """pace: multiplies the learning rates. start: a model.pt to carry on from. lessons: what practice.py collected."""
+def train(version, steps, seed=0, batch=192, robot=2000, pace=1., name=None, config=M.Config(), log_every=50, start=None, lessons=(), varied=False):
+    """pace: multiplies the learning rates. start: a model.pt to carry on from. lessons: what practice.py collected. varied:
+    every picture in another room (render.py's vary)."""
     out = RUNS / (name or f"{version}-{seed}")
     out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(seed)
@@ -48,7 +49,7 @@ def train(version, steps, seed=0, batch=192, robot=2000, pace=1., name=None, con
     print("step,samples_per_s,answers,steps,actions,frames", file=log)
     for stage, (share, *mix) in enumerate(MIX.get(version, MIX["full"])):
         batches = D.Batches({k: round(batch * x) for k, x in zip(("robot", "hand", "web"), mix)}, seed * 10 + stage,
-                            future=options["video"], robot=robot, lessons=lessons)
+                            future=options["video"], robot=robot, lessons=lessons, varied=varied)
         until = done + round(steps * share)
         total, since, t = {}, 0, time.time()
         while done < until:
@@ -86,4 +87,7 @@ if __name__ == "__main__":
     ap.add_argument("--batch", type=int, default=192, help="a multiple of 96")
     ap.add_argument("--robot", type=int, default=2000, help="how many of the robot's episodes to use (0: all)")
     ap.add_argument("--name", help="folder under runs/")
+    ap.add_argument("--start", help="a model.pt to carry on from")
+    ap.add_argument("--pace", type=float, default=1., help="of learning: less when carrying on")
+    ap.add_argument("--varied", action="store_true", help="every picture in another room, for a model that might meet a real one")
     train(**vars(ap.parse_args()))
