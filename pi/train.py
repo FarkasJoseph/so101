@@ -35,7 +35,7 @@ def train(version, steps, seed=0, batch=192, robot=2000, lr=5e-4, name=None, con
     torch.manual_seed(seed)
     net = M.MiniPi(config).cuda()
     ema = AveragedModel(net, multi_avg_fn=get_ema_multi_avg_fn(.999))  # the running average of the weights is what drives the arm
-    net.run, net.eyes.net = torch.compile(net.run), torch.compile(net.eyes.net)
+    net.run, net.eyes.net = (torch.compile(f, dynamic=False) for f in (net.run, net.eyes.net))  # 1.5x faster; dynamic shapes want MSVC
     opt = torch.optim.AdamW(net.parameters(), lr, weight_decay=.01, betas=(.9, .95), fused=True)
     options = {"video": version != "novideo", "reason": version != "noreason"}
     done, log, began = 0, open(out / "log.csv", "w"), time.time()
