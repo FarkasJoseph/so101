@@ -98,7 +98,7 @@ def main(file, execute, port):
         tick = time.time()
         if todo["new"]:
             cubes, pads = rng.permutation(len(W.NAMES))[:3], rng.permutation(D.KNOWN)[:3]
-            env.reset(rng, cubes, pads)
+            env.reset(rng)
             page.paint(cubes, pads)
             text.value = f"put {W.NAMES[cubes[0]]} cube on {W.NAMES[pads[0]]} pad then {W.NAMES[cubes[1]]} cube on {W.NAMES[pads[1]]} pad"
             ask, todo["new"], status.content = None, False, "Say something, then press go."
@@ -122,8 +122,7 @@ def main(file, execute, port):
             picture = front[0].cpu().numpy().copy()
             with torch.autocast("cuda", torch.bfloat16):
                 if known[0] in QUESTIONS:
-                    said = [D.WORDS[i] for i in policy.net.say(front, ask, length=D.ANSWER)[0].tolist()]
-                    said = said[:said.index("<end>")] if "<end>" in said else said
+                    said = D.words(policy.net.say(front, ask, length=D.ANSWER)[0]).split()
                     if known[0] == "where" and len(said) == 2 and said[0][1:].isdigit() and said[1][1:].isdigit():
                         x, y = (int((int(w[1:]) + .5) * 4) for w in said)
                         cv2.circle(picture, (x, y), 6, (255, 255, 255), 1)
@@ -135,7 +134,7 @@ def main(file, execute, port):
                     actions, dream.image = a[0].cpu().numpy(), large((future[0] * 255).byte().cpu().numpy(), 4)
                     page.fan(a.cpu().numpy())
                     if step is not None:
-                        now = " ".join(D.WORDS[i] for i in step[0].tolist() if i > 1)
+                        now = D.words(step[0])
                         status.content = f"It says: **{now}**"
                         ask = None if now == "nothing" and k > 0 else ask
             sees.image, wrist.image = large(picture, 2), large(hand[0].cpu().numpy(), 2)

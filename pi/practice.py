@@ -37,9 +37,7 @@ def show(moments):
         mujoco.mj_forward(e.m, e.d)
         expert, rows = W.Expert(e, todo), []
         for _ in range(SHOW):
-            job = expert.current()
-            q = e.state()[0]
-            rows.append((q, expert.act(), len(todo) if job is None else [tuple(t) for t in todo].index(tuple(job))))
+            rows.append((e.d.qpos.copy(), expert.act(), expert.current()))
             e.step(rows[-1][1])
         out.append([np.array(x) for x in zip(*rows)])
     return out
@@ -57,13 +55,10 @@ def collect(policy, n, seed):
     E.drive(policy, tables, render.Renderer(n), watch=watch)
     won = np.mean([all(tables.placed(i)) for i in range(n)])
     with ProcessPoolExecutor(8) as pool:
-        out = [x for part in pool.map(show, [seen[i::64] for i in range(64)]) for x in part]
-    seen = [x for i in range(64) for x in seen[i::64]]  # in the same order
+        out = [x for part in pool.map(show, [seen[i:i + 100] for i in range(0, len(seen), 100)]) for x in part]
     ends = SHOW * np.arange(1, len(out) + 1)
-    cut = np.zeros(ends[-1], bool)
-    cut[ends - 1] = True  # nothing is known after a lesson's last action: chunks that run past it don't count there
     return won, {"q": np.concatenate([x[0] for x in out]).astype(np.float32), "a": np.concatenate([x[1] for x in out]).astype(np.float32),
-                 "stage": np.concatenate([x[2] for x in out]).astype(np.int8), "pushed": cut, "tip": np.zeros((ends[-1], 5), np.float32),
+                 "stage": np.concatenate([x[2] for x in out]).astype(np.int8), "pushed": np.zeros(ends[-1], bool), "tip": np.zeros((ends[-1], 5), np.float32),
                  "start": ends - SHOW, "end": ends, "pads": np.array([x[3] for x in seen], np.float32),
                  "todo": np.array([np.pad(x[4], ((0, 3 - len(x[4])), (0, 0)), constant_values=-1) for x in seen])}
 

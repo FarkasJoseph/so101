@@ -63,7 +63,7 @@ class Tables:
         rng = np.random.default_rng(seed)
         self.kind = [k for k in kinds for _ in range(n)]
         self.colors = [make(rng, k) for k in self.kind]
-        self.env = [W.Env(model).reset(rng, c, p) for c, p, _ in self.colors]
+        self.env = [W.Env(model).reset(rng) for _ in self.colors]
         self.cubes, self.pads = (torch.tensor(np.array([c[i] for c in self.colors])).cuda() for i in (0, 1))
         self.spots = torch.tensor(np.array([e.d.mocap_pos[:, :2] for e in self.env]), dtype=torch.float32).cuda()
         self.ask = torch.tensor([D.say(D.instruction(t, c, p), D.ASK) for c, p, t in self.colors]).cuda()

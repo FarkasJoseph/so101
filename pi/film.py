@@ -18,18 +18,12 @@ import world as W
 BIG, SIDE = (512, 384), 176  # pixels: the table, and the column beside it
 
 
-def words(ids):
-    return " ".join(D.WORDS[i] for i in ids.tolist() if i > 1)
-
-
 def frame(big, front, wrist, dream, ask, says, done, font):
     """One table's frame: numpy pictures and two lines of text."""
     pic = Image.new("RGB", (BIG[0] + SIDE, BIG[1] + 54), "white")
     pic.paste(Image.fromarray(big), (0, 54))
     text, y = ImageDraw.Draw(pic), 54
-    for label, p in (("sees", front), ("sees, from the wrist", wrist), ("expects in 1.6 s", dream)):
-        h = 108 if label.startswith("sees,") else 132 * 3 // 4
-        w = h if label.startswith("sees,") else 132
+    for label, p, w, h in (("sees", front, 132, 99), ("sees, from the wrist", wrist, 108, 108), ("expects in 1.6 s", dream, 132, 99)):
         text.text((BIG[0] + 12, y + 2), label, "#666666", font[13])
         pic.paste(Image.fromarray(cv2.resize(p, (w, h), interpolation=cv2.INTER_NEAREST)), (BIG[0] + 12, y + 20))
         y += h + 26
@@ -44,7 +38,7 @@ def film(file, kinds, n, execute, seed, columns):
     small, big = render.Renderer(len(tables)), render.Renderer(len(tables), front=BIG, smooth=4)
     out = Path(file).parent / "film.mp4"
     size, pipe = None, None
-    asks, tail = [words(a) for a in tables.ask], 0
+    asks, tail = [D.words(a) for a in tables.ask], 0
     while tail < 8:
         q = tables.qpos()
         front, wrist = (p.clone() for p in small(q, tables.spots, tables.cubes, tables.pads))
@@ -56,7 +50,7 @@ def film(file, kinds, n, execute, seed, columns):
             pics = big(tables.qpos(), tables.spots, tables.cubes, tables.pads)[0].cpu().numpy()
             done = [all(tables.placed(i)) for i in range(len(tables))]
             cells = [frame(pics[i], front[i].cpu().numpy(), wrist[i].cpu().numpy(), dream[i], asks[i],
-                           "" if step is None else words(step[i]), done[i], font) for i in range(len(tables))]
+                           "" if step is None else D.words(step[i]), done[i], font) for i in range(len(tables))]
             cells += [np.full_like(cells[0], 255)] * (-len(cells) % columns)
             whole = np.concatenate([np.concatenate(cells[i:i + columns], 1) for i in range(0, len(cells), columns)])
             if pipe is None:

@@ -6,8 +6,6 @@ renderer on the same card, so no image is ever stored. Training draws each frame
 
 hand=True swaps the robot for a hand doing the same thing: the "human video" of the training mix.
 """
-from pathlib import Path
-
 import mujoco
 import mujoco_warp as mjw
 import numpy as np
@@ -113,7 +111,7 @@ class Renderer:
         for w, h in self.res:
             out.append(px[:, at:at + w * h].reshape(self.n, h, w, 3))
             at += w * h
-        return out if len(out) > 1 else out[0]
+        return out
 
     def nudge(self, rng, size):
         """A slightly different front camera for each table: size 1 is about 1 cm and 1 degree."""

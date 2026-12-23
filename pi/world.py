@@ -87,21 +87,21 @@ def make_model():
     return spec.compile()
 
 
-def layout(rng, cubes, pads):
+def layout(rng):
     """Random spots for the cubes and pads the arm can reach, none crowding another: (cube xy + yaw, pad xy)."""
     while True:
         spots = []
-        for i in range(len(cubes) + len(pads)):
+        for i in range(NCUBE + NPAD):
             for _ in range(60):
                 r, a = rng.uniform(.125, .235), rng.uniform(-.95, .95)
                 p = np.array([PAN_X + r * np.cos(a), r * np.sin(a)])
-                gap = .056 if i < len(cubes) else .052
+                gap = .056 if i < NCUBE else .052
                 if all(np.linalg.norm(p - s) > gap for s in spots):
                     spots.append(p)
                     break
-        if len(spots) == len(cubes) + len(pads):
-            yaw = rng.uniform(-np.pi / 4, np.pi / 4, len(cubes))
-            return np.c_[spots[:len(cubes)], yaw], np.array(spots[len(cubes):])
+        if len(spots) == NCUBE + NPAD:
+            yaw = rng.uniform(-np.pi / 4, np.pi / 4, NCUBE)
+            return np.c_[spots[:NCUBE], yaw], np.array(spots[NCUBE:])
 
 
 class Env:
@@ -115,10 +115,8 @@ class Env:
         self.lo, self.hi = model.actuator_ctrlrange.T
         self.arm = self._measure_arm()
 
-    def reset(self, rng, cubes, pads, spots=None):
-        """cubes, pads: colour indices, NCUBE and NPAD of them."""
-        self.rng, self.cubes, self.pads = rng, list(cubes), list(pads)
-        cube_xy, pad_xy = spots or layout(rng, cubes, pads)
+    def reset(self, rng):
+        cube_xy, pad_xy = layout(rng)
         mujoco.mj_resetData(self.m, self.d)
         q = self.solve(REST + rng.uniform(-1, 1, 3) * [.04, .12, .015], rng.uniform(-.6, .6))
         q[5] = rng.uniform(SHUT, OPEN)
@@ -138,9 +136,6 @@ class Env:
             self.d.ctrl[:] = self.goal + (action - self.goal) * k / 4
             mujoco.mj_step(self.m, self.d, n)
         self.goal = action
-
-    def state(self):
-        return self.d.qpos.copy(), self.d.mocap_pos[:, :2].copy()
 
     def cube(self, i):
         return self.d.qpos[self.cq[i]:self.cq[i] + 3]
@@ -198,8 +193,8 @@ class Expert:
         self.e, self.todo, self.speed, self.grip = env, list(todo), speed, env.goal[5]
 
     def current(self):
-        """The first placement not done yet, or None."""
-        return next(((i, j) for i, j in self.todo if not self.e.placed(i, j)), None)
+        """Which placement comes next: the first not done yet, or len(todo) when all are."""
+        return next((k for k, (i, j) in enumerate(self.todo) if not self.e.placed(i, j)), len(self.todo))
 
     def yaw(self, xy, want, now):
         """The turn of the jaws nearest `now` that lines up with a cube turned `want`: any quarter turn will do."""
@@ -212,12 +207,12 @@ class Expert:
         e, d = self.e, self.e.d
         tip, R = d.site_xpos[e.grasp].copy(), d.site_xmat[e.grasp].reshape(3, 3)
         now = np.arctan2(R[1, 0], R[0, 0])
-        job, grip, yaw = self.current(), OPEN, now
-        if job is None:  # nothing left to do: rise, then go home
+        k, grip, yaw = self.current(), OPEN, now
+        if k == len(self.todo):  # nothing left to do: rise, then go home
             goal = np.r_[tip[:2] if tip[2] < HOVER - .01 else REST[:2], REST[2]]
             yaw = now if tip[2] < HOVER - .01 else 0
         else:
-            i, j = job
+            i, j = self.todo[k]
             cube, pad = e.cube(i), d.mocap_pos[j]
             if e.held(i):
                 over = np.r_[pad[:2] + tip[:2] - cube[:2], HOVER]  # carried a little off centre, put down on centre

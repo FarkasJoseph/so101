@@ -40,19 +40,19 @@ def record(job):
     while len(out) < n:
         k = rng.choice([1, 2, 3], p=[.4, .3, .3])
         todo = np.stack([rng.permutation(W.NCUBE)[:k], rng.permutation(W.NPAD)[:k]], 1)
-        env.reset(rng, [0] * 3, [0] * 3)
+        env.reset(rng)
         expert, rough, push, left, extra = W.Expert(env, todo, rng.uniform(.17, .23)), rng.random() < .5, np.zeros(6), 0, 0
         Q, A, S, P = [], [], [], []
         for _ in range(90 * k):
-            job = expert.current()
-            extra += job is None
+            now = expert.current()
+            extra += now == k
             if extra > 14:  # home, and a moment of staying there
                 break
             if rough and not left and rng.random() < .05:
                 push, left = rng.normal(0, .05, 6), rng.integers(2, 7)
-            Q.append(env.state()[0])
+            Q.append(env.d.qpos.copy())
             A.append(expert.act())
-            S.append(k if job is None else [tuple(t) for t in todo].index(tuple(job)))
+            S.append(now)
             P.append(left > 0)
             env.step(A[-1] + push * (left > 0))
             left = max(0, left - 1)
@@ -85,6 +85,10 @@ def record_all(n, workers):
 def say(text, length):
     ids = [ID[w] for w in text.split()]
     return ids + [0] * (length - len(ids))
+
+
+def words(ids):
+    return " ".join(WORDS[i] for i in ids.tolist() if i > 1)
 
 
 def steps(todo, cubes, pads):
@@ -147,13 +151,11 @@ class Batches:
             args = [torch.tensor(x).cuda() for x in (z["pads"][e], cubes, pads)]
             ti = torch.tensor(t).cuda()
             camera = see.nudge(self.rng, self.jitter)
-            pics = see(self.q[ti], *args, tip=self.tip[ti], camera=camera)
-            pics = [p.clone() for p in (pics if isinstance(pics, list) else [pics])]
-            b = {"front": pics[0], "t": ti}
+            pics = [p.clone() for p in see(self.q[ti], *args, tip=self.tip[ti], camera=camera)]
+            b = {"front": pics[0]}
             if self.future:  # the same table through the same camera, CHUNK actions later
                 soon = torch.tensor(np.minimum(t + CHUNK, z["end"][e] - 1)).cuda()
-                pics2 = see(self.q[soon], *args, tip=self.tip[soon])
-                b["future"] = (pics2[0] if isinstance(pics2, list) else pics2).clone()
+                b["future"] = see(self.q[soon], *args, tip=self.tip[soon])[0].clone()
             text = [instruction(z["todo"][k], c, p) for k, c, p in zip(e, cubes, pads)]
             step = [steps(z["todo"][k], c, p)[z["stage"][i]] + " <end>" for i, k, c, p in zip(t, e, cubes, pads)]
             if kind == "robot":
