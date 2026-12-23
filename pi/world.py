@@ -58,7 +58,7 @@ def build(spec=None):
         b.add_freejoint(name=f"cube{i}")
         b.add_geom(name=f"cube{i}", type=box, size=[CUBE] * 3, mass=.012, friction=[1, .01, .001], condim=4, solref=[.01, 1])
     w.add_light(pos=[.35, .35, 1.1], dir=[-.15, -.3, -1], diffuse=[.7] * 3, castshadow=True)
-    w.add_camera(name="front", pos=[.46, 0, .48], fovy=43, quat=look_at([.46, 0, .48], [.195, 0, 0]))
+    w.add_camera(name="front", pos=[.46, 0, .48], fovy=32.9, quat=look_at([.46, 0, .48], [.195, 0, 0]))
     gripper.add_camera(name="wrist", pos=[.004, -.075, -.030], fovy=80, quat=look_at([.004, -.075, -.030], [.004, 0, -.105], up=[0, -1, 0]))
     return spec
 

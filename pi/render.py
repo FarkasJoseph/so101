@@ -2,7 +2,7 @@
 own renderer, so no image is ever stored. Training draws each frame from joint angles and object poses when it needs it.
 
     see = Renderer(256)
-    front, wrist = see(qpos, pads, cube_colors, pad_colors)   # torch uint8 on the GPU, (256, 128, 128, 3) and (256, 64, 64, 3)
+    front, wrist = see(qpos, pads, cube_colors, pad_colors)   # torch uint8 on the GPU, (256, 96, 128, 3) and (256, 64, 64, 3)
 
 hand=True swaps the robot for a hand doing the same thing: the "human video" of the training mix.
 """
@@ -63,12 +63,12 @@ def model(hand):
 
 
 class Renderer:
-    def __init__(self, n, hand=False, front=128, wrist=64, smooth=1):
-        self.n, self.hand, self.res = n, hand, [front] if hand else [front, wrist]
+    def __init__(self, n, hand=False, front=(128, 96), wrist=(64, 64), smooth=1):
+        self.n, self.hand, self.res = n, hand, [front] if hand else [front, wrist]  # width, height
         mj = model(hand)
         self.m = mjw.put_model(mj)
         self.d = mjw.make_data(mj, nworld=n)
-        self.rc = mjw.create_render_context(mj, nworld=n, cam_res=[(r, r) for r in self.res], render_rgb=True, render_depth=False,
+        self.rc = mjw.create_render_context(mj, nworld=n, cam_res=self.res, render_rgb=True, render_depth=False,
                                             use_textures=False, use_shadows=True, samples_per_pixel=smooth)
         rgba = torch.tensor(mj.geom_rgba).repeat(n, 1, 1)
         for g in range(mj.ngeom):  # materials don't vary per world: their colours move onto the geoms
@@ -81,16 +81,16 @@ class Renderer:
         self.pad_geoms = [mj.geom(f"pad{i}").id for i in range(W.NPAD)]
         self.pads = [mj.body(f"pad{i}").mocapid[0] for i in range(W.NPAD)]
         self.parts = [mj.body(b).mocapid[0] for b in ("palm", "thumb", "fingers")] if hand else []
-        self.cam = mj.camera("front").id
+        self.cam, self.fovy = mj.camera("front").id, mj.cam_fovy[mj.camera("front").id]
         self.m.cam_pos = wp.array(np.repeat(mj.cam_pos[None], n, 0), dtype=wp.vec3)
         self.m.cam_quat = wp.array(np.repeat(mj.cam_quat[None], n, 0), dtype=wp.quat)
         self.cam_pos, self.cam_quat = wp.to_torch(self.m.cam_pos), wp.to_torch(self.m.cam_quat)
-        self.cam0 = self.cam_pos[0, self.cam].clone(), self.cam_quat[0, self.cam].clone()
+        self.cam0 = mj.cam_pos[self.cam].copy(), mj.cam_quat[self.cam].copy()
         self.palette = RGB.cuda()
 
-    def __call__(self, qpos, pads, cubes, pad_colors, tip=None, jitter=0.):
+    def __call__(self, qpos, pads, cubes, pad_colors, tip=None, camera=None):
         """qpos (n, 27), pads (n, 3, 2), cubes and pad_colors (n, 3) colour indices. tip (n, 5): the grasp point, its
-        turn and how far apart the fingertips are, for the hand. jitter: how far to nudge the front camera, 1 is about 1 cm."""
+        turn and how far apart the fingertips are, for the hand. camera: the front camera's poses, from nudge()."""
         qp, mp, mq = (wp.to_torch(a) for a in (self.d.qpos, self.d.mocap_pos, self.d.mocap_quat))
         qp.copy_(qpos[:, 6:] if self.hand else qpos)
         mp[:, self.pads, :2], mp[:, self.pads, 2] = pads, .0005
@@ -102,19 +102,33 @@ class Renderer:
             for part, x in zip(self.parts, (0 * gap, -.0085 - W.CUBE + 0 * gap, gap - W.CUBE + .0085)):
                 mp[:, part] = tip[:, :3] + torch.stack([x * c, x * s, 0 * x], 1)
                 mq[:, part] = turn
-        self.cam_pos[:, self.cam] = self.cam0[0] + .01 * jitter * torch.randn(self.n, 3, device="cuda")
-        q = self.cam0[1] + .006 * jitter * torch.randn(self.n, 4, device="cuda")
-        self.cam_quat[:, self.cam] = q / q.norm(dim=1, keepdim=True)
+        if camera is not None:
+            self.cam_pos[:, self.cam], self.cam_quat[:, self.cam] = (torch.tensor(c, dtype=torch.float32).cuda() for c in camera)
         mjw.kinematics(self.m, self.d)
         mjw.camlight(self.m, self.d)
         mjw.refit_bvh(self.m, self.d, self.rc)
         mjw.render(self.m, self.d, self.rc)
         px = wp.to_torch(self.rc.rgb_data.view(wp.int32)).view(torch.uint8).reshape(self.n, -1, 4)[..., [2, 1, 0]]
         out, at = [], 0
-        for r in self.res:
-            out.append(px[:, at:at + r * r].reshape(self.n, r, r, 3))
-            at += r * r
+        for w, h in self.res:
+            out.append(px[:, at:at + w * h].reshape(self.n, h, w, 3))
+            at += w * h
         return out if len(out) > 1 else out[0]
+
+    def nudge(self, rng, size):
+        """A slightly different front camera for each table: size 1 is about 1 cm and 1 degree."""
+        q = self.cam0[1] + .006 * size * rng.normal(size=(self.n, 4))
+        return self.cam0[0] + .01 * size * rng.normal(size=(self.n, 3)), q / np.linalg.norm(q, axis=1, keepdims=True)
+
+    def pixel(self, camera, p):
+        """Where points p (n, k, 3) fall in the front pictures, as fractions of the width and height (n, k, 2)."""
+        w, h = self.res[0]
+        R = np.zeros((self.n, 9))
+        for r, q in zip(R, camera[1]):
+            mujoco.mju_quat2Mat(r, q)
+        x, y, z = np.moveaxis((p - camera[0][:, None]) @ R.reshape(-1, 3, 3), -1, 0)
+        f = .5 / np.tan(np.radians(self.fovy) / 2)
+        return np.stack([.5 - f * x / z * h / w, .5 + f * y / z], -1)
 
 
 def tips(qpos, env):
