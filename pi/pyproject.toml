@@ -10,6 +10,7 @@ dependencies = [
     "opencv-python-headless",
     "scipy>=1.18.1",
     "torch>=2.9",
+    "triton-windows==3.8.*",
 ]
 
 [tool.uv.sources]
