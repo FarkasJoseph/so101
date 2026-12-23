@@ -147,7 +147,9 @@ class Lab:
             want = worked(*case)
             same = got is not None and np.shape(got) == np.shape(want) and np.allclose(np.asarray(got, float), np.asarray(want, float), atol=close)
             if not same:
-                raise SystemExit(f"{mine.__name__}{case} gave\n{got}\nand should give\n{want}")
+                with np.printoptions(precision=4, suppress=True):
+                    case = ", ".join(x.__name__ if callable(x) else str(x) for x in case)
+                    raise SystemExit(f"{mine.__name__}({case}) gave\n{got}\nand should give\n{want}")
         print(f"{mine.__name__}() is right.")
         return mine
 
@@ -219,7 +221,8 @@ class Lab:
             raise ValueError(f"the path starts {jump:.0f} deg from where the arm is: go() there first")
         if len(path) > 1 and (speed := np.abs(np.diff(path, axis=0)).max() * hz) > fastest:
             raise ValueError(f"the path asks for {speed:.0f} deg/s, more than {fastest}")
-        apart, height = np.array([self.kin.clearance(q) for q in path[np.linspace(0, len(path) - 1, min(len(path), 15)).astype(int)]]).T
+        looks = 1 + math.ceil(np.abs(np.diff(path, axis=0)).sum(0).max() / 4)  # one for every 4 degrees of travel
+        apart, height = np.array([self.kin.clearance(q) for q in path[np.linspace(0, len(path) - 1, looks).astype(int)]]).T
         if height.min() < min(low, height[0] - 1):
             raise ValueError(f"the path comes {height.min():.0f} mm from the desk")
         if apart.min() < min(SELF_MM, apart[0] - 1):
@@ -327,9 +330,9 @@ class Lab:
                 print("   A number, please.")
 
     def ask(self, text, sim, choices=None):
-        """Anything else you type. sim: what is answered for you in --fast."""
+        """Anything else you type. sim: what is answered for you in --fast, or a function of the simulated arm that gives it."""
         while True:
-            typed = str(sim) if self.fast else input(f"\n?  {text} ").strip()
+            typed = str(sim(self.bus) if callable(sim) else sim) if self.fast else input(f"\n?  {text} ").strip()
             if not choices or typed in choices:
                 return typed
             print("   One of", ", ".join(choices))
