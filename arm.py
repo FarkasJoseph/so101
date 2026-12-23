@@ -101,7 +101,7 @@ def move(bus, target):
     for k in range(1, n + round(SETTLE_S * HZ) + 1):
         s = 0.5 - 0.5 * math.cos(math.pi * min(k / n, 1))
         bus.sync_write("Goal_Position", {m: start[m] + (target[m] - start[m]) * s for m in target})
-        tick += 1 / HZ
+        tick = max(tick + 1 / HZ, time.perf_counter())  # a late tick isn't made up for: that would jerk the arm
         time.sleep(max(0.0, tick - time.perf_counter()))
     end = bus.sync_read("Present_Position", list(target))
     return {m: end[m] - target[m] for m in target}
