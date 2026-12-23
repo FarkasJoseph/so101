@@ -5,7 +5,7 @@ vision-language model (one that can already talk about pictures) and bolt action
 only knew text, and taught it to see, talk and act in the same training run. They call that action-native.
 
 They published a [33-page paper](https://www.alphaxiv.org/abs/2612.action-native-robot-reasoning-control), but no
-weights, code or data. So every line here is marked:
+weights, code or data. So the claims about how it works are marked:
 
 - **[PI]** the paper or someone at PI says it
 - **[press]** a news site relays it from PI's blog, or the paper only implies it
@@ -28,15 +28,16 @@ weights, code or data. So every line here is marked:
 one run on internet data, first-person human video and robot data, bad demonstrations included [PI]. The backbone learns
 text, questions about pictures, and actions written as tokens, the way words are [PI].
 
-**Generation expert.** A second network with its own weights that reads the backbone's memory [PI]. It turns noise into
-two things at once, the next stretch of actions and the video of what happens next, in a few small steps (flow matching)
-[PI]. The video may look at the actions but the actions never look at the video, so the robot can skip the video when it
-runs [PI]. The expert's mistakes don't change the backbone: that protects what the language model already knew [PI].
+**Generation expert.** A second network with its own weights that reads what the backbone is thinking [PI]. It turns
+noise into two things at once, the next stretch of actions and a compressed video of what happens next, in a few small
+steps (flow matching) [PI]. The video may look at the actions but the actions never look at the video, so the robot can
+skip the video when it runs [PI]. The expert's mistakes don't change the backbone: that protects what the language model
+already knew [PI].
 
 **Value expert.** Learns how good a situation is and how good an action is, from the same data, during the same run [PI].
-That becomes a number q from 0 to 1 that goes into the policy as an input. In training q says how good each recorded
-action was. On the robot you ask for a high q and get the good ones [PI]. So a bad demonstration can teach something
-without being copied [guess]. How the scores turn into q isn't published.
+That becomes a number q from 0 to 1, one more input to the network that picks the actions. In training q says how good each
+recorded action was [PI]. On the robot you ask for a high q and get the good ones [press]. So a bad demonstration can teach
+something without being copied [PI]. How the scores turn into q isn't published.
 
 **Memory and reasoning.** It sees the pictures from now and from 1 to 5 seconds ago, and keeps a written plan and a list of
 objects that it rewrites as it goes [PI]. It writes down what it is doing every second or two, how the hand should move
@@ -49,13 +50,14 @@ PI's own tests, in successes per hour [PI]. Every version saw the same amount of
 | Version | Short tasks | Long tasks |
 |---|---|---|
 | everything | 49.9 | 9.8 |
-| q set to 0 | 44.8 | |
+| q set to 0 (only at run time) | 44.8 | |
 | no future video | 44.0 | |
-| no reasoning (only switched off at run time) | 41.7 | 6.5 |
+| no extended reasoning, though it still names its subtask (only at run time) | 41.7 | 6.5 |
 | starts from Qwen3-VL, a finished vision-language model | 36.4 | 3.4 |
 
 The last row is the big one: that is the "bolt it on later" recipe. The middle rows are weaker evidence, because their
-error bars overlap with the full model's on short tasks. Nobody outside PI has repeated any of this.
+error bars, as I measure them in the figure, overlap with the full model's on short tasks. Nobody outside PI has
+repeated any of this.
 
 ## What PI doesn't say
 
@@ -64,8 +66,8 @@ predicts at a time, how the losses are weighed against each other, and who or wh
 
 ## Three things the news got wrong
 
-- **"Works for seven minutes."** The 6 min 53 s is how long a person needs for a task on which π1 gets half the steps done.
-  It isn't how long the robot runs.
+- **"Works for seven minutes."** The 6 min 53 s is how long an expert needs to do a task by driving the robot by remote
+  control, for tasks where π1 gets half the steps done. It isn't how long the robot runs.
 - **"+188% from robot data."** That compares PI's own pre-training with a Qwen3-VL start. Both had the same robot data.
 - **"Trained from scratch."** The vision encoder and the generation expert were. The language model is Qwen3.
 
@@ -75,16 +77,17 @@ predicts at a time, how the losses are weighed against each other, and who or wh
 |---|---|---|
 | Text, human video and robot data in one run | Questions about pictures, a cartoon hand, and the arm, in one run | same idea |
 | Backbone plus generation expert | The same, 7.7 million parameters in all | about 1,000 times smaller |
-| Actions and future video by flow matching, one-way look | The same, with one future picture | same |
+| Actions and compressed future video by flow matching, one-way look | The same, with one small future picture in plain pixels | simpler |
 | Mostly heavy noise on the video | The same | same |
 | Says what it is doing before it acts | Says which placement it is on | much simpler |
 | Starts from a language model, and shields it from the expert | Starts from nothing, so nothing to shield | different |
+| The backbone also learns actions written as words | It doesn't: the expert's errors teach it directly | different |
 | Pictures from the last five seconds, written memory | Only the present | left out |
 | Value expert and q | None: every demonstration here is a good one | left out |
 
-The full trail, with 69 claims checked one by one, came from the paper, PI's earlier papers
+This page was put together with an automated reader, from the paper, PI's earlier papers
 ([π0](https://arxiv.org/abs/2410.24164), [π0.5](https://arxiv.org/abs/2504.16054),
 [knowledge insulation](https://arxiv.org/abs/2505.23705), [π\*0.6](https://arxiv.org/abs/2511.14759),
 [π0.7](https://arxiv.org/abs/2604.15483)), posts by PI's authors, and their open code for the older models
-([openpi](https://github.com/Physical-Intelligence/openpi)). I couldn't read PI's own blog post: their site turns away
-automated readers.
+([openpi](https://github.com/Physical-Intelligence/openpi)). PI's own blog post isn't used, because their site turns
+automated readers away.
