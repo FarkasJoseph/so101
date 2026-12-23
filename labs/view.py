@@ -1,8 +1,20 @@
 """The arm on a web page while a lab runs, real or simulated, on viser: turn it with the mouse. Labs can add marks, lines, a
-see-through second arm, a coloured light and plots. Everything is in the arm's work frame, in mm."""
+see-through second arm, a coloured light and plots. Everything is in the arm's work frame, in mm.
+
+On its own, `uv run labs/view.py` is the arm's maths to play with, no arm needed: sliders for the joints, a target to drag
+that a see-through arm follows with kinematics.py's ik, and the touches calibrate.py measured.
+"""
+import json
+import sys
+import time
+from pathlib import Path
+
 import mujoco
 import numpy as np
 import viser
+
+sys.path.insert(0, str(Path(__file__).parents[1]))
+from kinematics import ARM, Kinematics, calibration_path  # noqa: E402
 
 PORT = 8011
 
@@ -91,3 +103,37 @@ class View:
             self.others[name].data = data
         else:
             self.others[name] = self.server.gui.add_uplot(data, series, scales={"x": {"time": False}}, axes=({"label": xlabel}, {"label": ylabel}), title=name, aspect=1.5)
+
+
+def main(arm_id="makecu"):
+    kin = Kinematics.load(arm_id)
+    view, touches = View(kin), {}
+    if (file := calibration_path(arm_id)).exists():
+        cal = json.loads(file.read_text())
+        for n, t in enumerate(cal["touches"]):
+            q, corner = [t["q_deg"][j] for j in ARM], np.array(cal["sheet_corners_mm"][t["corner"]])
+            tip = kin.fk(q)[0]
+            touches[f"{t['corner']} {n % 2 + 1}, off by {np.linalg.norm(tip - corner):.0f} mm"] = q
+            view.dots(f"touch {n}", tip, size=5)
+            view.line(f"off {n}", [corner, tip], (230, 70, 60))
+        view.line("sheet", [cal["sheet_corners_mm"][c] for c in ("near left", "near right", "far right", "far left", "near left")], (90, 90, 90))
+    gui, start = view.server.gui, (0, -40, 45, 60, 0)
+    joints = [gui.add_slider(j, int(lo), int(hi), .5, v) for j, lo, hi, v in zip(ARM, kin.lo, kin.hi, start)]
+    pick = gui.add_dropdown("a touch", ["none", *touches])
+    pick.on_update(lambda _: [setattr(s, "value", v) for s, v in zip(joints, touches.get(pick.value, start))])
+    pitch, says = gui.add_slider("target: deg below level", 0, 90, 1, 90), gui.add_markdown("")
+    target = view.server.scene.add_transform_controls("/target", scale=.08, disable_rotations=True, depth_test=False, position=(.2, .1, .05))
+    print(f"Open {view.url}. Ctrl+C stops it.")
+    while True:
+        q, want = np.array([s.value for s in joints]), target.position * 1000
+        view.show(q)
+        there, off = kin.ik(want, pitch.value, q)
+        apart, height = kin.clearance(there)
+        view.ghost("ik", there)
+        says.content = (f"Tip: {', '.join(f'{x:.0f}' for x in kin.fk(q)[0])} mm  \nTarget: {', '.join(f'{x:.0f}' for x in want)} mm  \n"
+                        + (f"**Out of reach by {off:.0f} mm**" if off > 1 else f"The arm would be {height:.0f} mm off the desk and {apart:.0f} mm from itself"))
+        time.sleep(.03)
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])
