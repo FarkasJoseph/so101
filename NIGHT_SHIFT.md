@@ -94,7 +94,8 @@ folding the arm over backwards. The tip would have got there, with the rest of t
 ## Log
 
 - 06:10: the PC froze, and stayed that way until you restarted it at 11:45. Nothing was lost except the training run that was
-  going. There's no crash dump, so I can't say for sure what did it. Two things I know: ten minutes earlier free memory was
-  down to 0.9 of 32 GB, because my helpers were running too much at once, and this PC has done it before without me (blue
-  screens on 31 October, 6 and 8 December, and the graphics driver hanging on 6 and 30 November and 7 December). Since then I
-  run less at a time.
+  going. The likeliest cause is a mistake of mine: my simulator set aside 32 MB of memory for each table and used less than
+  1, so scoring a model on 500 tables claimed 16 GB for nothing, and the agents checking my work were running the same thing
+  side by side. Ten minutes before the freeze 0.9 of your 32 GB was free. Fixed in `e2e5b02`. There's no crash dump, so I can't
+  prove it, and this PC has also gone down without my help: blue screens on 31 October, 6 and 8 December, and the graphics
+  driver hanging on 6 and 30 November and 7 December.
