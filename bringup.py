@@ -108,7 +108,8 @@ def check_calibration(bus, path):
     if offsets:
         report("calib", "FAIL", f"homing offsets differ from {path.name} on {', '.join(offsets)}: wrong --id, or "
                                 f"run lerobot-calibrate --robot.type=so101_follower --robot.port={bus.port} "
-                                f"--robot.id={path.stem}")
+                                f"--robot.id={path.stem} and then switch the arm's power off and on, or a joint may run for "
+                                "its end stop (https://github.com/huggingface/lerobot/issues/5324)")
         return False
     for m in MOTORS:
         for reg, ours, theirs in (("Min_Position_Limit", bus.calibration[m].range_min, on_motors[m].range_min),
@@ -195,7 +196,8 @@ def main():
     path = calibration_file(args.id)
     if not path.exists():
         report("calib", "FAIL", f"no calibration file {path}: run lerobot-calibrate --robot.type=so101_follower "
-                                f"--robot.port={port} --robot.id={args.id}")
+                                f"--robot.port={port} --robot.id={args.id} and then switch the arm's power off and on, or a "
+                                "joint may run for its end stop (https://github.com/huggingface/lerobot/issues/5324)")
         return summary()
     bus = make_bus(port, args.id)  # no LeRobot handshake: check_motors does its checks, one motor at a time
     try:
