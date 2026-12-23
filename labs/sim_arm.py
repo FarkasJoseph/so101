@@ -19,7 +19,7 @@ from kinematics import MODEL, TIP, Kinematics
 
 STEP = 0.002  # s of physics at a time
 NM_PER_DEG = 0.5  # the servos' spring at P 160, measured on the real arm (skills/compliant.py)
-FRICTION, STALL = 0.35, 2.9  # N.m: the gearboxes', and the most a servo gives
+FRICTION, STALL = 0.35, 2.9  # N.m: what the gearboxes take, give or take 40%, and the most a servo gives
 GRIP_STALL = 1.5
 BUS_S = 0.001  # what a read or a write takes
 GAP0, GAP = 14.5, 73  # mm between the fingertips with the gripper joint at 0, and more per radian
@@ -71,6 +71,7 @@ class SimBus:
         self.clock.run = self._run
         self.kin = Kinematics.load(arm_id)  # what the lab thinks. The arm itself is off by true:
         self.true = self.kin.offsets + rng.normal(0, 1, 5) * [1, 1, 1, 1, .3]
+        self.friction = FRICTION * rng.uniform(.6, 1.4, 5)
         file = calibration_file(arm_id)
         if file.exists():
             self.calibration = {m: MotorCalibration(**c) for m, c in json.loads(file.read_text()).items()}
@@ -101,7 +102,7 @@ class SimBus:
             spec.body("gripper").add_geom(name="pen", type=mujoco.mjtGeom.mjGEOM_CAPSULE, size=[.001, 0, 0], mass=.01,
                                           fromto=np.r_[TIP + [0, 0, .03], self.pen / 1000 + [0, 0, .001]])
         for m in MOTORS:
-            spec.joint(m).frictionloss = FRICTION if m != "gripper" else .1
+            spec.joint(m).frictionloss = self.friction[ARM.index(m)] if m != "gripper" else .1
             spec.joint(m).damping = [.3, 0, 0]
             spec.actuator(m).ctrllimited, spec.actuator(m).forcerange = False, np.array([-1, 1]) * (GRIP_STALL if m == "gripper" else STALL)
         self.m = spec.compile()
