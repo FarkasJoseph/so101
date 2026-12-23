@@ -381,7 +381,7 @@ dependencies = [
     { name = "opencv-python-headless" },
     { name = "scipy" },
     { name = "torch" },
-    { name = "triton-windows" },
+    { name = "triton-windows", marker = "sys_platform == 'win32'" },
     { name = "viser" },
 ]
 
@@ -394,7 +394,7 @@ requires-dist = [
     { name = "opencv-python-headless" },
     { name = "scipy", specifier = ">=1.18.1" },
     { name = "torch", specifier = ">=2.9", index = "https://download.pytorch.org/whl/cu130" },
-    { name = "triton-windows", specifier = "==3.8.*" },
+    { name = "triton-windows", marker = "sys_platform == 'win32'", specifier = "==3.8.*" },
     { name = "viser", specifier = ">=1.1.1" },
 ]
 

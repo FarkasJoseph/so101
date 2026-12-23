@@ -11,7 +11,7 @@ dependencies = [
     "opencv-python-headless",
     "scipy>=1.18.1",
     "torch>=2.9",
-    "triton-windows==3.8.*",
+    "triton-windows==3.8.*; sys_platform == 'win32'",
     "viser>=1.1.1",
 ]
 
