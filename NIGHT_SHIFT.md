@@ -34,7 +34,7 @@ B2 goes first, because training needs the hours.
 ## Decisions I made for you
 
 Labs
-- One lab a lecture, picked from three ideas each. The other 22 are listed at the end of `labs/README.md`.
+- One lab a lecture, picked from three ideas each. The leftovers are listed at the end of `labs/README.md`.
 - Your bets and results go to `labs/notes/`, which git ignores, because this repo is public.
 - The ETH course repo has no licence, so I link to its homework and copied none of it. Its slide PDFs are password
   protected: I left them locked and read the slides off the videos.

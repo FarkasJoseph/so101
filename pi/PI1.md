@@ -51,9 +51,10 @@ PI's own tests, in successes per hour. Every version saw the same amount of robo
 | no extended reasoning, though it still names its subtask (only at run time) | 41.7 | 6.5 |
 | starts from Qwen3-VL, a finished vision-language model | 36.4 | 3.4 |
 
-The last row is the big one: that is the "bolt it on later" recipe. Reasoning is clear too, on the long tasks. The rows
-for q and future video are weaker evidence: they were only tried on short tasks, where their error bars, as I measure
-them in the figure, overlap with the full model's. Nobody outside PI has repeated any of this.
+The last row is the usual recipe, actions bolted on later, and it does a third as well on long tasks. Switching the
+reasoning off costs about a third there too. The rows for q and future video are weaker evidence: they were only tried
+on short tasks, where their error bars, as I measure them in the figure, overlap with the full model's. Nobody outside
+PI has repeated any of this.
 
 ## What PI doesn't say
 
