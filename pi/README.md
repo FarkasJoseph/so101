@@ -112,15 +112,55 @@ uv run practice.py runs/final/model.pt --rounds 4 --steps 2000           # optio
 | `train.py` | trains one version of it |
 | `evaluate.py` | lets it drive tables it never saw, and scores it |
 | `compare.py` | trains and scores every version from a few seeds, and draws the chart above |
+| `stress.py` | makes the simulation wrong in one way at a time, and scores it again |
 | `practice.py` | lets it drive, and has the expert show how it would carry on from wherever that got it |
 | `film.py`, `play.py` | films it, or lets you talk to it |
 
 ## Getting it onto the real arm
 
-Not done. My guess at what it needs, in this order:
+Not done. It needs a camera on the wrist, and mine has none yet.
 
-1. A camera on the wrist, and one fixed where the simulated one is. Those two views are all it has ever seen.
-2. Pictures that vary. The light, the desk and the background never change here, so a real photo would look like nothing it
-   knows. `render.py` would have to change them for every sample.
-3. Stickier joints in `world.py`, and pictures that arrive a little late.
-4. A few dozen real demonstrations, to learn from together with the simulated ones.
+What I could do is make the simulation wrong on purpose and count what that breaks. `stress.py` does it one thing at a time,
+on 200 tables of each kind. The first model is the best one from above, which only ever saw one tidy room. The second is
+the same one after 12,000 more steps in which every picture had another table top, another lamp, another arm colour, cameras
+a little out of place, and joint zeros about a degree off.
+
+| Finished, one placement / a list of three | One room | Varied rooms |
+|---|---|---|
+| as in training | 96% / 95% | 94% / 92% |
+| a brown table | 1% / 0% | 92% / 90% |
+| a table with a pattern neither has seen | 0% / 0% | 94% / 80% |
+| a dimmer room | 19% / 1% | 96% / 92% |
+| warm light | 82% / 74% | 92% / 88% |
+| fixed camera 3 cm and 3° off | 50% / 32% | 86% / 78% |
+| wrist camera 3 mm and 3° off | 70% / 48% | 96% / 84% |
+| joint zeros 2° off | 76% / 65% | 89% / 78% |
+| joints that stick 3 times as hard | 96% / 86% | 93% / 83% |
+| pictures that arrive 0.2 s late | 93% / 92% | 94% / 91% |
+| most of these at once, mildly | 0% / 0% | 80% / 59% |
+
+A new table or lamp was what broke it, and varied rooms fix most of that for a few points on the tidy table. To make that
+one, after `final`:
+
+```
+uv run train.py full --robot 0 --steps 12000 --start runs/final/model.pt --pace .7 --varied --name final-varied    # 50 minutes
+```
+
+I also put both in the simulator that [`agent/`](../agent/README.md) uses. It draws differently, its gears stick more, its
+joint zeros are off, and its camera picture is bent to look like the one they learned with. With one placement at each of 60
+desks, varied rooms finished 52. The 8 it missed all worked on a second go, since it draws its moves afresh every time. The
+first model finished 45, close enough that the gap could be luck. Through a laptop's own camera, low and in front, varied
+rooms finished 44.
+
+What I'd do next, in this order:
+
+1. Get two USB cameras, about $20 each: one on the wrist (TheRobotStudio has a mount to print), one on a stand where the
+   simulated one is.
+2. Measure where the wrist camera ends up and how wide it sees, put that in `world.py`, and train again in varied rooms.
+3. Let it drive through `agent/`, which has the stop button.
+4. When it misses, record some real demonstrations and train on both. One project got 17 of 20 on a real SO-101 from 50
+   simulated demonstrations and 10 real ones, and 5 of 20 from
+   [the 10 alone](https://huggingface.co/omiya239532/so101_act_cotrain).
+
+[Someone else](https://github.com/mintaeshkim/pick_and_place) trained in MuJoCo only, with varied pictures and the same two
+cameras, and their real SO-101 placed a cube 7 times out of 10.
