@@ -80,8 +80,8 @@ POLICY = """
 
 There is also a small model on this computer that has learned to move the arm by itself:
 
-policy(ask)              It takes over for a while, looking through both cameras. It can be wrong about being done, so look afterwards. It only
-                         knows """
+policy(ask)              It takes over for a while, looking through both cameras. It can be wrong about being done, so look afterwards. Left and
+                         right in its sentences are the arm's: its left is the picture's right. It only knows """
 DEMO = """
 
 There is a camera on the wrist too, so the arm can record examples for a model to learn from:
@@ -289,8 +289,12 @@ class Robot:
 
     def run_fresh(self, program):
         """run(), but not on an old picture: somebody may have moved something since, or be reaching in."""
+        if self.halted:
+            self.safely(lambda: None)  # waits for Go on first: until then somebody may clear the way
+            if self.halted:  # stopped again, or it ran into something
+                return self.answer("run", program)
         if where := self.changed():
-            self.said = [f"Nothing has moved yet: the desk has changed since your last picture, around {', '.join(map(str, where))}. This is how it is now."]
+            self.said = [f"Your program hasn't started: the desk has changed since your last picture, around {', '.join(map(str, where))}. This is how it is now."]
             return self.answer("run", program)
         return self.run(program)
 
