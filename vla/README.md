@@ -31,6 +31,10 @@ uv run agent/server.py --real --camera USB --wrist Innomaker --no-ask
 Then ask Claude: `let the arm play with the pink eraser and the note for an hour, like agent/programs/play.py`. It makes about three films
 a minute, in `vla/recordings/play`, on this PC only. You can watch them: they are plain videos. STOP on its page and F1 in any window stop it.
 
+Besides on the note it puts things left of it, right of it, in front of it and behind it, or far left of it and so on, wherever there is room. That is
+all as the arm sees it: in front of the note is further away from the arm. The model learns those words too, and later goes to about the
+middle of each such place.
+
 **2. Train.** Stop the arm's server first, and leave the laptop plugged in:
 
 ```

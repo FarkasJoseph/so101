@@ -1,14 +1,14 @@
-# Lets the arm play by itself, and records all of it for a model to learn from (../../vla): it puts one of the things on a note, then back on
-# the desk, again and again. Some of the picks begin with a miss, so that a model learns how to go on after one. It ends by itself after
+# Lets the arm play by itself, and records all of it for a model to learn from (../../vla): it puts one of the things on a note, then left or
+# right of it, and so on. Some of the picks begin with a miss, so that a model learns how to go on after one. It ends by itself after
 # MINUTES, or when too much goes wrong.
 THINGS = {"pink eraser": ((633, 633), 12),     # the middle of each of them, as they lie now, and how tall they are (mm). They can't be white, grey
           "blue cap": ((480, 560), 10)}        # or black, or have the colour of the desk, of a note or of each other
 NOTES = {"green note": (760, 560)}             # taped to the desk, on all their sides, and nothing lies on them yet
 MINUTES, MISS = 15, .3                         # and how many of the picks begin with a miss
-SIDES = {"left": ((140, 230), (-75, -47)),     # the other places to put things: mm from the base, and deg to the arm's left. Their names are as
-         "middle": ((140, 230), (-47, -18)),   # the picture has them. Not where the folded arm hides them
-         "right": ((140, 230), (-18, 10))}
-WRIST = (-100, 30)                             # deg: how it may be turned as it takes things. Much further, and a camera on it pulls its cable out
+DESK = (118, 270), (-80, 35)                   # where things may lie: mm from the base, and deg to the arm's left. Not where people sit
+AROUND = {"in front of": 0, "left of": 90, "behind": 180, "right of": -90}     # deg, all as the arm sees it: in front of a note is further away from it
+NEXT, FAR = (70, 100), (125, 200)              # mm from the middle of a note: left of it, and far left of it
+WRIST = (-100, 25)                             # deg: how it may be turned as it takes things. Much further, and a camera on it pulls its cable out
 ROOM, APART = 8, 70                            # mm: more on each side of a thing for the fingers, and between the middles of things
 BASE = np.array([100, 300])                    # the program works on a map of the desk, 1 pixel per mm, with the arm's base here
 import time
@@ -30,6 +30,11 @@ def there(ab, at):
     return np.median(ab[y - 4:y + 5, x - 4:x + 5], axis=(0, 1))
 
 
+def deg(p):
+    "The way from the base to map point p."
+    return np.degrees(np.arctan2(*(p - BASE)[::-1]))
+
+
 def find(picture, name):
     "Where that thing lies: its middle, its sides and how they are turned, on the map."
     corners = np.float32([[100, 100], [100, 500], [400, 500], [400, 100]])
@@ -38,20 +43,19 @@ def find(picture, name):
     known = [*looks.values(), np.median(ab, axis=(0, 1)), (0, 0)]         # the things and notes, the desk, and whatever is grey
     nearest = np.argmin([np.linalg.norm(ab - c, axis=2) for c in known], axis=0)
     mask = np.uint8(nearest == list(looks).index(name))
-    mask[240:360, :177] = mask[380:] = 0                                  # the folded arm, and the arm's left: things don't go there, but people do
+    y, x = np.mgrid[:600, :450] - BASE[::-1, None, None]
+    r, angle = np.hypot(x, y), np.degrees(np.arctan2(y, x))
+    mask[(r < DESK[0][0] - 25) | (r > DESK[0][1] + 40) | (angle < DESK[1][0] - 15) | (angle > DESK[1][1] + 10)] = 0     # the arm and people
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((7, 7), np.uint8))
-    blobs = [b for b in cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0] if cv2.contourArea(b) > 100]
+    blobs = [b for b in cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0] if 100 < cv2.contourArea(b) < 2 * area.get(name, 1e5)]
     if not blobs:
         raise ValueError(f"I can't find the {name}")
-    middle, sizes, turned = cv2.minAreaRect(max(blobs, key=cv2.contourArea))
+    blob = max(blobs, key=cv2.contourArea)
+    area.setdefault(name, cv2.contourArea(blob))                          # later something twice as big is a hand
+    middle, sizes, turned = cv2.minAreaRect(blob)
     at, angle = spot(middle), np.radians(turned)
     lean = mm(at) - mm(at, THINGS[name][1])                               # its side shows too, on the side of the camera
     return middle, np.array(sizes) - np.abs([lean @ [np.cos(angle), np.sin(angle)], lean @ [-np.sin(angle), np.cos(angle)]]), turned
-
-
-def deg(p):
-    "The way from the base to map point p."
-    return np.degrees(np.arctan2(*(p - BASE)[::-1]))
 
 
 def wrist(rect):
@@ -72,13 +76,23 @@ def free(p, name, lie):
     return all(np.linalg.norm(p - q) > APART for other, q in lie.items() if other != name)
 
 
-def somewhere(lie, side):
-    "A spot on the bare desk."
-    for _ in range(300):
-        r, angle = rng.uniform(*SIDES[side][0]), np.radians(rng.uniform(*SIDES[side][1]))
-        p = BASE + [r * np.cos(angle), r * np.sin(angle)]
-        if all(np.linalg.norm(p - q) > APART for q in [*lie.values(), *notes.values()]):
-            return p
+def fits(p, lie):
+    "Is that a free place on the desk, that the arm can get to and the camera can see?"
+    u, v = spot(p)
+    return (DESK[0][0] < np.linalg.norm(p - BASE) < DESK[0][1] and DESK[1][0] < deg(p) < DESK[1][1] and 50 < u < picture.shape[1] - 50
+            and 50 < v < picture.shape[0] - 50 and all(np.linalg.norm(p - q) > APART for q in [*lie.values(), *notes.values()]))
+
+
+def around(lie):
+    "A place for each of `left of the note`, `far left of the note` and so on, if there is one."
+    goals = {}
+    for note, at in notes.items():
+        for way, angle in AROUND.items():
+            for far, by in ("", NEXT), ("far ", FAR):
+                for w in np.radians(angle + rng.uniform(-20, 20, 100)):
+                    if fits(p := at + rng.uniform(*by) * np.array([np.cos(w), np.sin(w)]), lie):
+                        goals[f"{far}{way} the {note}"] = p
+    return goals
 
 
 def beside(a, b, sizes, others):
@@ -91,7 +105,7 @@ def beside(a, b, sizes, others):
         return [pixel(*(x + off)) for x in (p, q)]
 
 
-picture = look()
+picture, area = look(), {}
 looks = {name: there(colours(picture), at) for name, at in {**{n: at for n, (at, _) in THINGS.items()}, **NOTES}.items()}
 notes = {name: BASE + mm(at) for name, at in NOTES.items()}
 for name, (at, high) in THINGS.items():
@@ -117,10 +131,10 @@ while time.monotonic() < end and wrong < 8:           # in a row
         example = None
         name = str(rng.choice(list(lie)))
         high = THINGS[name][1]
-        sides = {side: p for side in SIDES if (p := somewhere(lie, side)) is not None}
-        goals = {note: at for note, at in notes.items() if free(at, name, lie)}
+        bare = around(lie)
+        goals = {f"on the {note}": at for note, at in notes.items() if free(at, name, lie)}
         if not goals or min(np.linalg.norm(lie[name] - at) for at in notes.values()) < 40 or rng.random() < .25:      # it lies on a note, or for a change
-            goals = sides
+            goals = bare
         to = str(rng.choice(list(goals)))
         rect = find(picture, name)
         where = ends(rect, high)
@@ -128,9 +142,9 @@ while time.monotonic() < end and wrong < 8:           # in a row
         if off:
             miss(*off, spot(goals[to]) if rng.random() < .5 else None)        # half of them go on to there with nothing
         turn = deg(goals[to]) - deg(lie[name])        # the wrist stays as it is: that is less to learn
-        if to in SIDES:
+        if to in bare:
             turn += rng.uniform(*WRIST) - wrist(rect)
-        example = demo(f"put the {name} on the {to}", "play", fresh=not off)
+        example = demo(f"put the {name} {to}", "play", fresh=not off)
         with example:
             if off:
                 drop()                                # opens the jaws and goes up
@@ -147,7 +161,7 @@ while time.monotonic() < end and wrong < 8:           # in a row
         if example:
             example.forget()
         try:
-            p = next(iter(sides.values()))            # it may still hold it
+            p = next(iter(bare.values()))             # it may still hold it
             place(spot(p), turn=float(deg(p) - deg(lie[name])))
         except Exception:
             drop()
