@@ -26,6 +26,8 @@ from skills.compliant import SERVO_NM, compliant
 from skills.gripper import Gripper, setup
 
 SPEED = 40  # deg/s on average, for the joint that moves most
+PULL = 200  # deg/s2 at most, so that a joint that sticks doesn't spring far past where it should be
+LATE = .2  # s that a reading can be behind the goals: a servo lags a little, and one that has dozed off looks where it is ten times a second
 DOWN = 60  # mm/s
 PARK = np.array([0, -75, 60, 60, 0.])  # folded back over its own base
 OVER, LOW = 80, 12  # mm over the desk: where the tip travels, and where it stops to correct itself before the last bit
@@ -192,11 +194,11 @@ class Hands:
     def go(self, q, seconds=None, blocked=None, speed=SPEED, keep=False):
         """Smoothly to q, or through several of them. blocked: on the way down, stop once the tip hangs this many mm above where
         it should be by now. Returns whether it did. keep: what settle() found also holds where this goes."""
-        was, extra, sent = self.at(), self.extra, deque(maxlen=HZ // 10)
+        was, extra, sent = self.at(), self.extra, deque(maxlen=round(LATE * HZ))
         slack = np.abs(was - read_arm(self.bus))  # friction, or what the jaws' squeeze has pushed it aside
         rows = np.vstack([was, q])
         far = np.r_[0, np.cumsum(np.abs(np.diff(rows, axis=0)).max(1))]  # deg
-        n = max(2, round((seconds or far[-1] / speed) * HZ))
+        n = max(2, round((seconds or max(far[-1] / speed, np.pi * np.sqrt(far[-1] / 2 / PULL))) * HZ))
         for s in np.linspace(0, 1, n)[1:]:
             want = np.array([np.interp(far[-1] * (.5 - .5 * np.cos(np.pi * s)), far, joint) for joint in rows.T])
             if not keep:
@@ -204,10 +206,11 @@ class Hands:
             sent.append(want)
             yield self.goals(want)
             now = read_arm(self.bus)
-            if blocked and self.kin.fk(now)[0][2] - self.kin.fk(want + self.extra)[0][2] > blocked:
+            if blocked and self.kin.fk(now)[0][2] - max(self.kin.fk(w + self.extra)[0][2] for w in sent) > blocked:
                 yield self.goals(now)  # stop pushing
                 return True
-            if not blocked and min((np.abs(w - now) - slack).max() for w in sent) > BUMP:  # it runs a little late even in the free
+            off, way = np.array(sent) - now, np.sign(sent[-1] - sent[0])  # ahead is fine: a joint that has stood still starts with a jump
+            if not blocked and (np.where(way, off * way, np.abs(off)).min(0) - slack).max() > BUMP:
                 yield self.goals(now)
                 raise Bumped("the arm ran into something on its way, and holds there")
         return False

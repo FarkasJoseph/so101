@@ -24,7 +24,7 @@ PLAIN = {*SHIFTED.values(), " "}  # the keys that Backspace can take back
 SHOW = "1-z/ "  # the keys to show it: the corners, and the space bar
 ARROW = 0x27  # Windows' number for the right arrow key
 UP, PRESS = 12, 10  # mm over a key on the way from one to the next, and how far below it the arm aims to push it down: about 4 N
-FAST = 60  # deg/s
+FAST = 30  # deg/s. On the real arm that is 1.3 s a key
 TRIES = 10  # presses for one character, before it gives up
 STICKY = "write: Windows' Sticky Keys is off, and with one finger it needs that for capitals and signs like ? ! @ : . Press Shift five times and say yes"
 
@@ -39,6 +39,10 @@ def typed(text, shift, key):
     elif key in KEYS:
         text += {k: c for c, k in SHIFTED.items()}.get(key, key) if shift else key
     return text, 2 * (shift == 2)
+
+
+def name(key):
+    return "the space bar" if key == " " else key.upper()
 
 
 def apart(key, other):
@@ -58,8 +62,8 @@ class Keyboard:
         """Which keys have gone down since the last time this was asked. One that isn't in KEYS goes by Windows' number for it.
         `down` has the ones that still are."""
         now, was = {n: self.ask.GetAsyncKeyState(n) for n in range(8, 255) if n != 0x10}, self.down  # 0x10 is either Shift once more
-        self.down = {n for n, state in now.items() if state & 0x8000}
-        return {self.names.get(n, n) for n in now if now[n] & 1 or n in self.down - was}  # another program can use up the 1, by asking too
+        self.down = {self.names.get(n, n) for n, state in now.items() if state & 0x8000}
+        return {self.names.get(n, n) for n in now if now[n] & 1} | self.down - was  # another program can use up the 1, by asking too
 
     def window(self):
         """The one in front, that gets what is typed."""
@@ -110,10 +114,15 @@ class Typist:
         self.keyboard.pressed()  # what went down before this doesn't count
         for goals in compliant(h.bus, h.kin):
             yield goals
-            for key in self.keyboard.pressed() & set(SHOW):
-                if key not in tips:
-                    say(f"write: got {'the space bar' if key == ' ' else key.upper()}")
-                tips[key] = h.tip()
+            new, tip = self.keyboard.pressed() & set(SHOW), h.tip()
+            for key in new - set(tips):
+                if tip[2] - h.high(*tip[:2]) > 90:  # no keyboard is that high
+                    say(f"write: {name(key)} went down, but the arm's tip was up in the air. Press it with the tip")
+                    continue
+                tips[key] = tip
+                say(f"write: got {name(key)}. " + (f"Now {', '.join(name(k) for k in SHOW if k not in tips)}" if len(tips) < len(SHOW) else ""))
+            for key in self.keyboard.down & set(tips):
+                tips[key] = tip  # held down, it is surely there: what the arm reads comes a tenth of a second late
             if len(tips) == len(SHOW) and not self.keyboard.down:
                 break
         say("write: that's all of them. Let go of it now")

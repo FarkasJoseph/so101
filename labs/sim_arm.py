@@ -22,6 +22,9 @@ NM_PER_DEG = 0.5  # the servos' spring at P 160, measured on the real arm (skill
 FRICTION, STALL = 0.35, 2.9  # N.m: what the gearboxes take, give or take 40%, and the most a servo gives
 GRIP_STALL = 1.5
 BUS_S = 0.001  # what a read or a write takes
+# A real servo that has stood still for DOZE_S only looks where it is every BLIND_S. So its next move starts blind: it pushes on
+# until it sees that it has moved, and jumps up to 5 deg past its goal. Then it is awake
+DOZE_S, BLIND_S = 20, .1
 GAP0, GAP = 14.5, 73  # mm between the fingertips with the gripper joint at 0, and more per radian
 
 
@@ -88,6 +91,7 @@ class SimBus:
         self.d.qpos[:6] = np.radians(np.r_[np.array(start, float) + self.true, 20])
         mujoco.mj_forward(self.m, self.d)
         self.goal = {m: self._raw(m) for m in MOTORS}
+        self.seen, self.looks, self.moved = np.degrees(self.d.qpos[:6]), rng.uniform(0, BLIND_S, 6), np.full(6, -DOZE_S)
         self.rest = self._deg()  # where a person holds the joints that are limp
 
     def _build(self, boxes):
@@ -123,8 +127,13 @@ class SimBus:
             self.owed, self.t = self.owed - STEP, self.t + STEP
             for i, j in enumerate(MOTORS):
                 k = NM_PER_DEG * 57.3 * self.P[j] / 160 * self.on[j]
-                m.actuator_gainprm[i, 0], m.actuator_biasprm[i, 1], m.actuator_biasprm[i, 2] = k, -k, -.03 * k
-                d.ctrl[i] = self._model(j, self.goal[j])
+                awake, now = self.t - self.moved[i] < DOZE_S, np.degrees(d.qpos[i])
+                if awake or self.t >= self.looks[i]:
+                    if abs(now - self.seen[i]) > (.02 if awake else .3):
+                        self.moved[i] = self.t
+                    self.seen[i], self.looks[i] = now, self.t + BLIND_S
+                m.actuator_gainprm[i, 0], m.actuator_biasprm[i, 1], m.actuator_biasprm[i, 2] = k, 0, -.03 * k * awake
+                d.ctrl[i] = self._model(j, self.goal[j]) - np.radians(self.seen[i])
             q = self._deg()
             limp = np.array([not self.on[j] for j in ARM])
             hold = np.clip(1.0 * (self.rest - q), -3, 3) * limp  # someone holds a limp arm up
@@ -188,8 +197,8 @@ class SimBus:
 
     # --- LeRobot's units: steps of the encoder, degrees from mid-range, % open ---
 
-    def _raw(self, m):
-        c, q = self.calibration[m], np.degrees(self.d.qpos[list(MOTORS).index(m)])
+    def _raw(self, m, q=None):
+        c, q = self.calibration[m], np.degrees(self.d.qpos[list(MOTORS).index(m)]) if q is None else q
         if m == "gripper":
             return round(c.range_min + (q + 10) * 4096 / 360)
         return round((c.range_min + c.range_max) / 2 + (q - self.true[ARM.index(m)]) * 4095 / 360)
@@ -219,7 +228,7 @@ class SimBus:
 
     def _get(self, reg, m):
         if reg == "Present_Position":
-            return self._raw(m)
+            return self._raw(m, self.seen[list(MOTORS).index(m)])
         if reg == "Goal_Position":
             return self.goal[m]
         if reg == "Torque_Enable":
