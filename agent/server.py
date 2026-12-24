@@ -37,7 +37,7 @@ from kinematics import Kinematics  # noqa: E402
 from sim_arm import SimClock  # noqa: E402
 from table import HEIGHT, WIDTH, Table  # noqa: E402
 from tasks import TASKS, desk  # noqa: E402
-from typist import SHOW, Keyboard, Typist  # noqa: E402
+from typist import PLAIN, SHIFTED, SHOW, Keyboard, Typist  # noqa: E402
 from view import View  # noqa: E402
 
 PORT = 8013
@@ -63,7 +63,8 @@ watch(name, toward, note)  For what these can't do, like pulling open, turning o
                          the thing first. Then the arm goes soft, they lead it by hand and press Done, and the move is kept. toward:
                          a pixel on the desk that says which way it goes, like the foot of the cup that is poured into. note: for
                          whoever repeats it: what to take hold of and how, and what toward was
-again(name, toward)      That move, from where you hold such a thing now, with `toward` for the new place
+again(name, toward)      A move that it has been shown (the look tool lists them), from where you hold such a thing now, with `toward`
+                         for the new place
 wait(seconds)            Keep still, with what it holds. Not time.sleep(): the gripper would overheat, and Stop wouldn't work
 look()                   A new picture, as cv2 has them: (720, 1280, 3), BGR. For a program that finds things itself
 mm(pixel, high=0)        Where that pixel is on the desk, or `high` mm over it: (x, y) in mm from the arm's base, x straight
@@ -88,13 +89,13 @@ TYPING = """
 There is a keyboard in front of the arm, this computer's own:
 
 write(text)              Types that on it with a fingertip, about a second for each character. \\n is Enter and \\t is Tab. It goes to wherever
-                         the cursor is: the arm waits until the person has clicked there and pressed the right arrow key, so tell them to do that
-                         before you start. The first time they also have to show the arm five keys. Its page says how. moved=True asks for
-                         that again, for when the keyboard has moved. It only has what is on a US keyboard, and for capitals and signs like
-                         ? ! @ : somebody has to switch on Windows' Sticky Keys: press Shift five times, and say yes. Sending it is up to the
-                         person"""
+                         the cursor is. The arm's page asks the person for what it needs, when it needs it: to show it five keys the first
+                         time, to click where the text should go, and to press the right arrow key there. So before you start, tell them to
+                         look at the page. The arrow moves the cursor too: what the text should replace has to be gone by then. moved=True
+                         has the keys shown again, for when the keyboard has moved. It has only what is on a US keyboard, and can't delete.
+                         Sending it is up to the person"""
 
-STOPPED = "Somebody stopped the arm. It holds where it is. Ask them before you go on: they also have to press Go on, on its page."
+STOPPED = "Somebody stopped the arm. It holds where it is. Ask them before you go on. The next program then waits until they press Go on, on its page: that button only shows up then."
 
 
 def jpeg(im):
@@ -164,14 +165,15 @@ class Robot:
     def __init__(self, args, bus=None):
         """bus: the real arm's. Without one it is a simulated arm, at one of tasks.py's desks."""
         self.args, self.sim, clock = args, bus is None, time
+        self.blind = not self.sim and args.camera is None
         if self.sim:
             self.ask, things, self.check = desk(args.task, args.seed)
             clock = skills.gripper.time = SimClock(args.fast)
             bus = Table(things, args.view, clock=clock)
             self.camera = bus.picture
         else:
-            self.camera = Webcam(args.camera).picture if args.camera is not None else lambda: cv2.putText(
-                np.zeros((HEIGHT, WIDTH, 3), np.uint8), "No camera: start this with --camera 1", (250, 380), cv2.FONT_HERSHEY_SIMPLEX, 1.3, (255, 255, 255), 2)
+            self.camera = Webcam(args.camera).picture if not self.blind else lambda: cv2.putText(
+                np.zeros((HEIGHT, WIDTH, 3), np.uint8), "No camera, so it can only type", (300, 380), cv2.FONT_HERSHEY_SIMPLEX, 1.3, (255, 255, 255), 2)
         self.bus, kin = bus, bus.kin if self.sim else Kinematics.load(args.id)
         self.page = None if args.fast else Page(kin, self.stop)
         self.hands = Hands(bus, kin, clock, self.show if self.page else None)
@@ -200,8 +202,8 @@ class Robot:
         """By somebody's hand. Then nothing moves until that somebody presses Go on."""
         self.hands.stopped = self.halted = True
 
-    def interrupt(self):
-        self.say("write: somebody else pressed a key")
+    def interrupt(self, key):
+        self.say(f"write: the key {key!r} went down, and not by the finger. So somebody pressed it, or the keyboard has moved: then use moved=True")
         self.stop()
 
     def show(self, q):
@@ -233,9 +235,13 @@ class Robot:
     # --- the tools ---
 
     def look(self):
-        self.said = []
-        if self.eye is None:
+        self.said = ["This is a simulation: a person can lead the arm in watch(), but can't touch anything else."] * self.sim
+        if self.blind:
+            self.say("There is no camera, so the arm can only type.")
+        elif self.eye is None:
             self.say("The camera isn't calibrated yet: calibrate() first.")
+        for f in self.moves.glob("*.json"):
+            self.say(f"It has been shown {f.stem}: {json.loads(f.read_text())['note']}")
         return self.answer("look")
 
     def run(self, program):
@@ -258,8 +264,8 @@ class Robot:
         except Refused as e:
             self.say(f"{e}.")
         except Bumped as e:
-            self.stuck += 1
-            self.say(f"{e}. The next program starts by folding it back.")
+            self.stuck, self.halted = self.stuck + 1, self.halted or not self.sim  # somebody may be reaching in
+            self.say(f"{e}. The next program first works it loose and folds it back" + ", once somebody has looked and pressed Go on, on its page" * (not self.sim) + ".")
         except Stopped:
             self.say(STOPPED)
         except ConnectionError as e:
@@ -284,7 +290,7 @@ class Robot:
             self.say(f"The arm still holds what is about {self.hands.held.wide:.0f} mm wide.")
 
     def calibrate(self):
-        if not self.sim and self.args.camera is None:
+        if self.blind:
             return "There is no camera: somebody has to start the server with --camera 1, or whichever number it has."
         first = f"The arm will go to {len(eyes.SHOWN)} places in front of it, and touch the desk." if self.args.ask else ""
         shown = self.safely(lambda: eyes.show(self.hands, self.camera), first)
@@ -395,6 +401,8 @@ class Robot:
         return self.pick(a, b, high, max(on, 3), lift=False)  # clear of the desk: it will be pulled along
 
     def drop(self):
+        if self.args.ask:
+            self.click("Let it let go")
         self.hands.run(self.hands.drop())
 
     def way(self, toward):
@@ -413,6 +421,8 @@ class Robot:
             self.page.mouse(self.bus)
         try:
             move = self.hands.run(self.hands.led(way, self.page.button("Done")))
+            self.say("watch: let go of it now")
+            self.hands.run(self.hands.wait(2))
         finally:
             self.page.go.visible = False
             if self.sim:
@@ -442,6 +452,9 @@ class Robot:
         t = self.typist
         if self.hands.holding():
             raise Refused("it is holding something: put that down first")
+        if odd := set(text) - {*PLAIN, *SHIFTED, "\t", "\n"}:
+            raise Refused(f"write: it can't type {' '.join(map(repr, sorted(odd)))}, so it hasn't typed anything")
+        asked = len(self.said)
         if t.map is None or moved:
             self.say("write: show it where the keys are. It comes forward and goes soft. Take it by the gripper, and with its tip press 1, -, Z, / and the space "
                      "bar, each in the middle")
@@ -451,9 +464,17 @@ class Robot:
             if self.sim:
                 self.bus.shows(SHOW)
             self.hands.run(t.learn(self.say))
-        if not self.sim:
-            self.say(f"write: click where this should go, then press the right arrow key there:\n```\n{text}\n```")
-            self.hands.run(t.ready())
+        if not t.at:
+            t.plan()  # takes seconds: not once somebody has said go and waits for it
+        if self.sim:
+            self.bus.shift = 0  # the right arrow key would do that
+        else:
+            sticky = "press Shift five times and say yes to Sticky Keys. Then " * bool(t.shiftless(text))
+            self.say(f"write: {sticky}click where this should go, press the right arrow key there, and stay in that window and that tab until it's done:"
+                     f"\n```\n{text}\n```")
+            self.hands.run(t.ready(text, self.say))
+        del self.said[asked:]  # the person has done all that
+        self.say("write: typing now")
         t.there = ""
         try:
             self.hands.run(t.type(text, self.cool))
@@ -488,11 +509,9 @@ def serve(robot, pool):
         """A picture of the desk now. Nothing moves."""
         return await on_arm(robot.look)
 
-    shown = "\n".join(f"{f.stem}: {json.loads(f.read_text())['note']}" for f in robot.moves.glob("*.json"))
-
     typing = (TYPING + ". In this simulation somebody does all that for you" * robot.sim) * bool(robot.typist)
 
-    @mcp.tool(description=RUN + f"\n\nMoves it has been shown so far:\n{shown or 'none'}" + POLICY * bool(robot.small) + typing)
+    @mcp.tool(description=RUN + POLICY * bool(robot.small) + typing)
     async def run(program: str):
         return await on_arm(robot.run, program)
 
@@ -518,7 +537,7 @@ def serve(robot, pool):
 def stop_keys(stop):
     """Any of keys.py's keys stops the arm here too, whatever window you are in."""
     import keys
-    if not all(keys.user32.RegisterHotKey(None, k, keys.MOD_NOREPEAT, k) for k in (keys.F1, keys.F2, keys.F3, keys.F4, keys.F6)):
+    if not all([keys.user32.RegisterHotKey(None, k, keys.MOD_NOREPEAT, k) for k in (keys.F1, keys.F2, keys.F3, keys.F4, keys.F6)]):  # every one of them
         print("Some of the keys F1, F2, F3, F4 and F6 don't stop the arm: another program has them. The page's button does.")
     while True:
         if keys.pressed():
@@ -577,7 +596,8 @@ def main():
                 pool.submit(robot.tick).result()
         threading.Thread(target=idle, daemon=True).start()
         if robot.page:
-            print(f"The arm is on {robot.page.view.url} (reload it if you had it open). In another terminal:  claude --mcp-config agent/mcp.json")
+            print(f"The arm is on {robot.page.view.url}. In another terminal:  claude --mcp-config agent/mcp.json\n"
+                  "If you had them open already, reload the page and start Claude again")
             if robot.sim:
                 print(f"Something to ask it: {robot.ask}")
             print("Ctrl+C ends this." + " The arm goes on holding: let it go with  uv run keys.py --release  before you start this again." * args.real)

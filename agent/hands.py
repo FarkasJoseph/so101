@@ -212,13 +212,18 @@ class Hands:
                 raise Bumped("the arm ran into something on its way, and holds there")
         return False
 
-    def settle(self, q):
-        """Gets the arm nearer q than friction leaves it: asks for more by what the encoders say is missing."""
-        for _ in range(4):
-            yield from self.wait(.1)
-            self.extra = np.clip(self.extra + q - read_arm(self.bus), -3, 3)
+    def settle(self, q, blocked=None):
+        """Gets the arm nearer q than friction leaves it: asks for more by what the encoders say is missing. blocked: if the tip is still that
+        many mm too high after the first time, something is under it. Then it stops pushing, and returns True."""
+        for i in range(5):
+            now = read_arm(self.bus)
+            if blocked and i and self.kin.fk(now)[0][2] - self.kin.fk(q)[0][2] > blocked:
+                self.extra = np.zeros(5)
+                yield self.goals(now)
+                return True
+            self.extra = np.clip(self.extra + q - now, -3, 3)
             yield self.goals(q)
-        yield from self.wait(.1)
+            yield from self.wait(.1)
 
     def wait(self, seconds):
         for _ in range(round(seconds * HZ)):
@@ -230,7 +235,8 @@ class Hands:
         yield from self.settle(rows[0])
         blocked = yield from self.go(rows[1], (OVER - LOW) / DOWN, BLOCKED)
         if not blocked:
-            yield from self.settle(rows[1])
+            blocked = yield from self.settle(rows[1], 3)
+        if not blocked:
             blocked = yield from self.go(rows[2], .4, BLOCKED - 3, keep=True)  # or it wouldn't notice thin things
         x, y, z = self.tip()
         return z - self.high(x, y), blocked

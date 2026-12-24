@@ -19,6 +19,8 @@ The arm is on http://localhost:8011. In a second terminal, in this folder:
 claude --mcp-config agent/mcp.json
 ```
 
+Each time you start the server again, start this again too: Claude only asks once what the arm can do.
+
 Claude Code asks whether you trust this folder. In auto mode that's all it asks. Otherwise it also asks before it first uses each
 of the arm's tools. Then tell it what you want, like `tidy the desk up a bit`. `--task stack --seed 4` starts at another desk,
 and `tasks.py` has them all.
@@ -126,14 +128,17 @@ On your own keyboard it needs no camera. It hasn't touched a real one yet, only 
 
 1. Put the keyboard in front of the arm, where it would be if the arm were the one sitting at it, with 13 cm between the arm's
    base and the space bar. 10 to 16 worked in simulation.
-2. Press Shift five times and say yes to Sticky Keys. Windows then keeps Shift for the next key. The arm has only one finger, so
-   without that it can't type capitals or signs like `?` and `!`.
-3. Start it as [below](#on-the-real-arm), but with `uv run agent/server.py --real`.
-4. Ask Claude for the email. The page tells you when to show it the five keys, and when to click where the text should go. Then
-   press the right arrow key, and it starts.
+2. Start it as [below](#on-the-real-arm), but with `uv run agent/server.py --real`.
+3. Ask Claude for the email. The page tells you when to show it the five keys.
+4. For capitals and signs like `?` and `!` the page then asks for Sticky Keys: press Shift five times and say yes. Windows
+   keeps Shift for the next key from then on, and the arm has only one finger. Wait until the page asks, because Windows
+   switches it off again when you press Shift together with another key.
+5. Click where the text should go and press the right arrow key, and it starts. The one on the laptop will do, so that your
+   hand is out of the way.
 
-Any key you press yourself stops it, and it won't type on when another window comes to the front. It doesn't send the email:
-that is up to you.
+Esc stops it, and so does nearly any other key you press yourself. It won't type on when another window comes to the front,
+but it can't tell the tabs of one browser window apart, so stay in the one with your email. It doesn't send the email: that
+is up to you.
 
 ## On the real arm
 
@@ -156,12 +161,13 @@ that moves spoils the calibration, and nothing would tell you.
 4. Put a block or a pen on the desk and ask for it.
 
 Before every move the page shows what Claude is aiming at, and waits for you to press the green button, **Let it pick** for
-example. Only folding itself away it does without asking. When you trust it, start it with `--no-ask`.
+example. Only folding itself away it does without asking, unless it has just run into something. When you trust it, start it
+with `--no-ask`.
 
 **To stop it:** the red button on the page, F1, F2, F3, F4 or F6 (not F5) in any window, or Ctrl+C in the server's. The arm
-holds where it is, with what it carries. If it was just picking something up, the jaws open. It moves again once you have pressed
-**Go on** on the page and told Claude to carry on. Esc in Claude Code stops it too, but only in a program's first two minutes:
-after that Claude Code lets it run on in the background.
+holds where it is, with what it carries. If it was just picking something up, the jaws open. To go on, tell Claude to carry
+on, and press **Go on** on the page when that shows up. Esc in Claude Code stops the arm too, but only in a program's first
+two minutes: after that Claude Code lets it run on in the background.
 
 If the jaws have hold of something they shouldn't, like a finger, pull the arm's 12 V plug with a hand under the arm.
 Otherwise let it go with Ctrl+C in the server's window, then `uv run keys.py --release`.

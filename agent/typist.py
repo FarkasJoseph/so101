@@ -5,6 +5,7 @@ The computer also says when a key goes down. So the arm knows what is there so f
 """
 import ctypes
 import json
+from itertools import chain
 from os.path import commonprefix
 
 import numpy as np
@@ -25,16 +26,25 @@ ARROW = 0x27  # Windows' number for the right arrow key
 UP, PRESS = 12, 10  # mm over a key on the way from one to the next, and how far below it the arm aims to push it down: about 4 N
 FAST = 60  # deg/s
 TRIES = 10  # presses for one character, before it gives up
+STICKY = "write: Windows' Sticky Keys is off, and with one finger it needs that for capitals and signs like ? ! @ : . Press Shift five times and say yes"
 
 
 def typed(text, shift, key):
-    """What a computer makes of a key that goes down: its text after that, and whether Shift now waits for the next key."""
+    """What a computer with Sticky Keys on makes of a key that goes down: its text after that, and Shift. That is 1 while it waits for the
+    next key, and 2 once it has been tapped twice: then it stays, until it is tapped again."""
     if key == SHIFT:
-        return text, True
+        return text, (shift + 1) % 3
     if key == "\b":
-        return text[:-1], False
-    c = {k: c for c, k in SHIFTED.items()}.get(key, key) if shift else key
-    return text + (c if key in KEYS else ""), False
+        text = text[:-1]
+    elif key in KEYS:
+        text += {k: c for c, k in SHIFTED.items()}.get(key, key) if shift else key
+    return text, 2 * (shift == 2)
+
+
+def apart(key, other):
+    """How far another key is from the middle of this one: across and down, in keys. Of a wide one its nearest part counts."""
+    (x, y, _), (x2, y2, wide) = KEYS[key], KEYS[other]
+    return np.array([x2 - x - np.clip(x2 - x, (1 - wide) / 2, (wide - 1) / 2), y2 - y])
 
 
 class Keyboard:
@@ -42,12 +52,12 @@ class Keyboard:
 
     def __init__(self):
         self.ask, self.down = ctypes.windll.user32, set()
-        self.names = {self.ask.VkKeyScanW(ord(key)) & 255: key for key in KEYS if key != SHIFT} | dict.fromkeys((0x10, 0xA0, 0xA1), SHIFT)
+        self.names = {self.ask.VkKeyScanW(ord(key)) & 255: key for key in KEYS if key != SHIFT} | {0xA0: SHIFT, 0xA1: SHIFT}
 
     def pressed(self):
         """Which keys have gone down since the last time this was asked. One that isn't in KEYS goes by Windows' number for it.
         `down` has the ones that still are."""
-        now, was = {n: self.ask.GetAsyncKeyState(n) for n in range(8, 255)}, self.down
+        now, was = {n: self.ask.GetAsyncKeyState(n) for n in range(8, 255) if n != 0x10}, self.down  # 0x10 is either Shift once more
         self.down = {n for n, state in now.items() if state & 0x8000}
         return {self.names.get(n, n) for n in now if now[n] & 1 or n in self.down - was}  # another program can use up the 1, by asking too
 
@@ -64,7 +74,8 @@ class Keyboard:
 
 class Typist:
     def __init__(self, hands, keyboard, file, stop):
-        """keyboard: a Keyboard, or the simulated one of table.py. file: where to keep what it has been shown. stop(): stops the arm."""
+        """keyboard: a Keyboard, or the simulated one of table.py. file: where to keep what it has been shown. stop(key): stops the arm,
+        since that key went down and it can't have been the arm."""
         self.hands, self.keyboard, self.file, self.stop = hands, keyboard, file, stop
         self.map, self.at, self.slip = None, None, np.zeros(2)
         if file.exists():
@@ -76,15 +87,14 @@ class Typist:
 
     def plan(self):
         """The arm at every key. That takes a few seconds, so press() only moves a little from there."""
-        h, places = self.hands, [*map(self.place, KEYS)]
-        tips = [(x, y, z - h.high(x, y)) for x, y, z in places]
+        h = self.hands
+        tips = [(x, y, z - h.high(x, y)) for x, y, z in map(self.place, KEYS)]
         rows, _ = h.either(lambda _: tips, np.degrees(np.arctan2(self.map[1, 1], self.map[0, 1])))  # the fingertips' thin side across
-        self.at = dict(zip(KEYS, zip(rows, places)))
+        self.at = dict(zip(KEYS, rows))
 
-    def beside(self, q, mm):
-        """The arm with its tip a few mm from where q has it."""
+    def beside(self, q, to):
+        """The arm with its tip at `to` (mm), a little way from where q has it."""
         fk = lambda q: self.hands.kin.fk(q)[0]
-        to = fk(q) + mm
         for _ in range(2):
             q = q + np.linalg.pinv(np.array([fk(q + d) - fk(q) for d in np.eye(5)]).T) @ (to - fk(q))
         return q
@@ -109,36 +119,39 @@ class Typist:
         say("write: that's all of them. Let go of it now")
         yield from h.wait(2)
         keys, tips = np.array([[1, *KEYS[key][:2]] for key in tips]), np.array([*tips.values()])
-        self.map, self.at = np.linalg.lstsq(keys, tips, rcond=None)[0].T, None
-        off = np.linalg.norm(keys @ self.map.T - tips, axis=1).max()
-        yield from h.park()
-        if off > 6:
-            self.map = None
-            raise Refused(f"write: those five don't lie like the keys of a US keyboard, one is {off:.0f} mm off. Try again, with the fingertip in the middle of each")
+        here = np.linalg.lstsq(keys, tips, rcond=None)[0].T
+        off, pitch = np.linalg.norm(keys @ here.T - tips, axis=1).max(), np.linalg.norm(here[:, 1:], axis=0)
+        if off > 6 or abs(pitch - 19).max() > 4:
+            raise Refused(f"write: those five don't lie like the keys of a US keyboard. One is {off:.0f} mm off, and from key to key it is {pitch[0]:.0f} mm across and "
+                          f"{pitch[1]:.0f} down, where 19 is usual. Press them again, each in the middle, with the arm's fingertip")
+        self.map, self.at = here, None
         self.keep()
+        yield from h.park()
 
     def keep(self):
         self.file.parent.mkdir(exist_ok=True)
         self.file.write_text(json.dumps(self.map.tolist()))
 
-    def ready(self):
+    def ready(self, text, say):
         """Waits until somebody has clicked where the text should go, and pressed the right arrow key there."""
         self.keyboard.pressed()
-        while ARROW not in self.keyboard.pressed():
+        while True:
             yield {}
-        yield from self.hands.wait(1)
+            if ARROW in self.keyboard.pressed():
+                if not self.shiftless(text):
+                    break
+                say(f"{STICKY}, then press the right arrow key again")
+
+    def shiftless(self, text):
+        """Does that need Shift, with Sticky Keys off?"""
+        return set(text) & set(SHIFTED) and not self.keyboard.sticky()
 
     def type(self, text, check):
         """check() is called before each key, and can end it. `there` is what the computer has of the text, however this ends."""
-        self.there, self.shift = "", False
-        self.keyboard.pressed()
-        if odd := set(text) - {*KEYS, *SHIFTED}:
-            raise Refused(f"write: a US keyboard has no key for {' '.join(sorted(odd))}")
-        self.shiftable(text)
-        if not self.at:
-            self.plan()
+        self.there, self.shift, window, best, tries = "", 0, self.keyboard.window(), 0, 0
         yield from self.hands.jaw(0)
-        window, best, tries = self.keyboard.window(), 0, 0
+        yield from self.hands.wait(1)
+        self.keyboard.pressed()  # until here somebody's hand could still be on the keys
         while self.there != text:
             check()
             if self.keyboard.window() != window:
@@ -150,41 +163,33 @@ class Typist:
             if tries >= TRIES:
                 self.file.unlink()
                 self.map = None
-                raise Refused(f"write: it can't find the key for {c!r} any more. The keyboard has moved: next time it will ask to be shown")
-            self.shiftable(c)  # again, since Windows switches it off when Shift goes down together with another key
-            went = yield from self.press(SHIFT if c in SHIFTED and not self.shift else SHIFTED.get(c, c))
+                raise Refused(f"write: it can't find the key for {c!r} any more. The keyboard has moved, or its cable is out. Next time it will ask to be shown")
+            if self.shiftless(c):  # Windows switches it off by itself when Shift goes down together with another key
+                raise Refused(STICKY)
+            went = yield from self.press(SHIFT if (c in SHIFTED) != bool(self.shift) else SHIFTED.get(c, c))
             tries += 1 if went else 3  # it pushes harder every time that nothing goes down
 
-    def shiftable(self, text):
-        if set(text) & set(SHIFTED) and not self.keyboard.sticky():
-            raise Refused("write: capitals and signs like ? ! @ : need Shift held down, and it has one finger. Somebody has to press Shift five times and say "
-                          "yes to Sticky Keys: Windows then keeps Shift for the next key. Or leave those out")
-
-    def heard(self, key):
-        """The keys that have gone down since the last time. key: the one it is after."""
+    def heard(self, key, down=True):
+        """The keys that have gone down since the last time. key: the one it is after. down: the finger is down there."""
         new = sorted(self.keyboard.pressed(), key=lambda k: k == key)  # of two at once count the wrong one as the first: then both get taken back
         for k in new:
             self.there, self.shift = typed(self.there, self.shift, k)
+            if not down or k not in KEYS or abs(apart(key, k)).max() > 1.7:  # that is past the keys around it
+                self.stop(k)
         return new
 
     def press(self, key):
         """Down until the computer says that a key has gone down, and up. If that was another one, or none, it corrects its map.
         Returns what went down."""
-        h, (q, was), went = self.hands, self.at[key], []
-        off = self.place(key) - was - [*self.slip, 0]
-        over, low = (self.beside(q, off + [0, 0, z]) for z in (UP, -PRESS))
-        for skill in (h.go(over, speed=FAST, keep=True), h.wait(.05)):
-            for goals in skill:
-                yield goals
-                if self.heard(key):  # not from the arm: it is over the keys
-                    self.stop()
+        h, went = self.hands, []
+        over, low = (self.beside(self.at[key], self.place(key) - [*self.slip, 0] + [0, 0, z]) for z in (UP, -PRESS))
+        for goals in chain(h.go(over, speed=FAST, keep=True), h.wait(.05)):
+            yield goals
+            self.heard(key, down=False)
         try:
-            for skill in (h.go(low, .25, keep=True), h.wait(.2)):
-                for goals in skill:
-                    yield goals
-                    if went := self.heard(key):
-                        break
-                if went:
+            for goals in chain(h.go(low, .25, keep=True), h.wait(.2)):
+                yield goals
+                if went := self.heard(key):
                     break
             self.slip += .2 * (h.tip() - self.place(key))[:2]  # pushing, the tip slides a little: so aim that much to the other side
             for goals in h.go(over, .15, keep=True):
@@ -192,14 +197,15 @@ class Typist:
                 went += self.heard(key)  # one beside it can follow a little later
         finally:
             h.bus.sync_write("Goal_Position", h.goals(over))  # also on a stop, or the key would repeat
+            went += self.heard(key)
         if went == [key]:
             return went
-        if set(went) - PLAIN - {SHIFT, "\b"}:
-            raise Refused(f"write: it hit {' and '.join(map(repr, went))} for {key!r}, and Backspace can't take that back. See what it did")
         wrong = set(went) - {key}
-        for other in wrong:  # away from it, by a quarter of a key
-            self.map[:2, 0] += (self.place(key) - self.place(other))[:2] / 4 / len(wrong)
+        for other in wrong:  # away from it, by a quarter of the way to it
+            self.map[:, 0] -= self.map[:, 1:] @ apart(key, other) / 4 / len(wrong)
         if not went:  # it didn't get down there
             self.map[2, 0] -= 3
         self.keep()
+        if wrong & {"\t", "\n"}:
+            raise Refused(f"write: it hit {' and '.join(map(repr, went))} for {key!r}, and Backspace can't take that back. See what it did. If it goes on like that, use moved=True")
         return went
