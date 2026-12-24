@@ -1,7 +1,7 @@
 // Puts what live.py sends on the page. It sends back nothing.
 import { Twin } from "./twin.js";
 
-const $ = (what, where = document) => where.querySelector(what), JOINTS = { shoulder_pan: "Base", shoulder_lift: "Shoulder", elbow_flex: "Elbow", wrist_flex: "Wrist, up and down", wrist_roll: "Wrist, turning", gripper: "Jaws" };
+const $ = (what, where = document) => where.querySelector(what), JOINTS = { shoulder_pan: "Base", shoulder_lift: "Shoulder", elbow_flex: "Elbow", wrist_flex: "Wrist tilt", wrist_roll: "Wrist turn", gripper: "Jaws" };
 const NAMES = { " ": "space", "\b": "⌫", "\n": "↵", "\t": "⇥", shift: "⇧" }, name = key => NAMES[key] ?? key.toUpperCase();
 const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 const make = (tag, props = {}, ...inside) => { const el = Object.assign(document.createElement(tag), props); el.append(...inside); return el; };
@@ -113,18 +113,18 @@ function map(m) {
   if (!caps) {
     caps = {};
     for (const [key, [x, y, wide]] of Object.entries(t.keys)) {
-      caps[key] = svg("g", {}, svg("rect", { x: x - wide / 2 + .05, y: y - .45, width: wide - .1, height: .9, rx: .12 }), svg("text", { x, y }, name(key)));
+      caps[key] = svg("rect", { x: x - wide / 2 + .05, y: y - .45, width: wide - .1, height: .9, rx: .12 });
       caps[key].classList.toggle("side", ["\b", "\t", "\n", "shift"].includes(key));
     }
     $("#map svg").setAttribute("viewBox", "-.65 -.6 15.3 5.2");
-    $("#map svg").append(...Object.values(caps), spots, tip);
+    $("#map svg").append(...Object.values(caps), spots, ...Object.entries(t.keys).map(([key, [x, y]]) => svg("text", { x, y }, name(key))), tip);
   }
   const got = new Set(m.state.said.flatMap(s => s.match(/^write: got (.*)/)?.[1].replace("the space bar", " ").toLowerCase() ?? [])), learning = !t.map;
   for (const [key, cap] of Object.entries(caps)) {
     cap.classList.toggle("to", key === m.key || learning && got.has(key));
     cap.classList.toggle("show", learning && "1-z/ ".includes(key));
   }
-  put($("#map small"), learning ? `somebody has to show it the five outlined keys: ${got.size} so far` : m.off ? `since it was shown them it has moved ${m.off}` : "worked out from the five it was shown");
+  put($("#map small"), learning ? `somebody has to show it the five outlined keys: ${got.size} so far` : m.off ? `moved since it was shown them: ${m.off}` : "worked out from the five it was shown");
   if (keys !== JSON.stringify(m.spots)) {
     keys = JSON.stringify(m.spots);
     spots.replaceChildren(...m.spots.map(([cx, cy, right], i, all) => svg("circle", { cx, cy, r: .1, class: right ? "" : "no", opacity: .35 + .65 * i / all.length })));
@@ -169,11 +169,12 @@ function events(news) {
   const list = $("#story ol"), low = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
   for (const e of news) {
     if (!story.has(e.id)) {
-      story.set(e.id, make("li", { className: e.kind }, make("span")));
+      story.set(e.id, make("li", { className: e.kind }, make("span", {}, make("b"), make("span"))));
       story.get(e.id).dataset.at = e.at;
       list.append(story.get(e.id));
     }
-    put(story.get(e.id).firstChild, e.text.replace(/^write: /, ""));
+    const [head, rest] = story.get(e.id).firstChild.children, cut = e.kind === "wrong" ? e.text.indexOf(". ") + 1 : 0;
+    put(head, e.text.slice(0, cut)), put(rest, e.text.slice(cut).replace(/^write: /, ""));
   }
   if (low) list.scrollTop = list.scrollHeight;
 }

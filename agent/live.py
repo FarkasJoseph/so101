@@ -99,14 +99,14 @@ def went(was, now):
 
 
 def call(key):
-    return {" ": "space", "\b": "Backspace", "\n": "Enter", "\t": "Tab", "shift": "Shift"}.get(key, key.upper())
+    return {" ": "space", "\b": "Backspace", "\n": "Enter", "\t": "Tab", "shift": "Shift"}.get(key, key.upper() if key.isalnum() else f"“{key}”")
 
 
 def moved(d, m):
     """How the map moved by d (mm), for somebody who sits at the keyboard."""
     across, down = (d[:2] @ m[:2, i] / np.linalg.norm(m[:2, i]) for i in (1, 2))
     ways = (across, "right", "left"), (down, "towards the space bar", "towards the numbers"), (d[2], "higher", "lower")
-    return " and ".join(f"{abs(v):.1f} mm {more if v > 0 else less}" for v, more, less in ways if abs(v) > .15) or "less than 0.2 mm"
+    return ", ".join(f"{abs(v):.1f} mm {more if v > 0 else less}" for v, more, less in ways if abs(v) > .15) or "less than 0.2 mm"
 
 
 class Story:
@@ -114,7 +114,7 @@ class Story:
 
     def __init__(self):
         self.events, self.ids, self.n, self.message = [], count(1), 0, ""
-        self.sender, self.at, self.was, self.status = None, 0, None, ("off", "Nothing is running", "Start agent/server.py")
+        self.sender, self.layout, self.at, self.was, self.status = None, None, 0, None, ("off", "Nothing is running", "Start agent/server.py")
         self.picture, self.pictures = b"", 0  # what the robot's own camera saw last
         self.spots, self.first, self.off = [], None, ""  # where the tip landed, in keys. The map as it was at first, and how far it has moved since
         self.begin()
@@ -142,18 +142,11 @@ class Story:
                 data, sender = inbox.recvfrom(1 << 16)
             except TimeoutError:
                 data = None
-            if data and data[:2] != b"\xff\xd8":
-                s = json.loads(data)
-                if sender == self.sender or time.monotonic() - self.at > LATE or s["real"] and not self.was["real"]:  # of two servers it follows the real arm's
-                    if sender != self.sender:
-                        self.sender, self.was, self.spots, self.first = sender, None, [], None
-                        self.begin()
-                        self.add("state", "The real arm is on" if s["real"] else "A simulated arm is on")
-                    self.at = time.monotonic()
-                    self.see(s)
-                    self.was = s
-            elif data and sender == self.sender:
-                self.picture, self.pictures = data, self.pictures + 1
+            if data and data[:2] == b"\xff\xd8":
+                if sender == self.sender:
+                    self.picture, self.pictures = data, self.pictures + 1
+            elif data:
+                self.hear(sender, json.loads(data))
             status = self.where()
             if status[0] != self.status[0] and status[0] not in ("ready", "moving", "typing"):
                 self.add("state", f"{status[1]}. {status[2]}")
@@ -161,6 +154,22 @@ class Story:
             self.message = json.dumps(dict(status=status, state=self.was, spots=self.spots[-80:], keys=self.keys, wrong=self.wrong, off=self.off, key=status[0] == "typing" and wanted(self.was["typing"]),
                                            seconds=self.began and (self.ended or time.monotonic()) - self.began))
             self.n += 1
+
+    def hear(self, sender, s):
+        if sender != self.sender:
+            if time.monotonic() - self.at < LATE and (self.layout["real"] or not s["real"]):
+                return  # of two servers it follows the first, or the real arm's
+            self.sender, self.layout, self.was, self.spots, self.first = sender, None, None, [], None
+            self.begin()
+            self.add("state", "The real arm is on" if s["real"] else "A simulated arm is on")
+        if "keys" in s:
+            self.layout = s
+        elif self.layout:
+            self.at, s = time.monotonic(), self.layout | s
+            if "typing" in s:
+                s["typing"] |= {k: s[k] for k in ("keys", "signs", "at")}
+            self.see(s)
+            self.was = s
 
     def where(self):
         """The arm's state now: (which, in a few words, what to do about it)."""
@@ -181,7 +190,7 @@ class Story:
         if s["bumped"] and not s["busy"]:
             return "bumped", "It ran into something", "It holds there. The next program first works it loose"
         if s["busy"]:
-            return ("typing", "Typing", "") if s["said"] and s["said"][-1] == "write: typing now" else ("moving", "At work", "")
+            return ("typing", "Typing", f"Going for {call(wanted(s['typing']) or ' ')}") if s["said"] and s["said"][-1] == "write: typing now" else ("moving", "At work", "")
         return "ready", "Ready", "It holds still until Claude sends a program"
 
     def see(self, s):
@@ -216,7 +225,7 @@ class Story:
             if not self.right:
                 self.miss, self.row, self.wrong = self.add("wrong", f"Wanted {call(key)}, got {' and '.join(map(call, keys))}"), None, self.wrong + 1
             elif key == "\b" and self.miss:
-                self.change(self.miss, self.miss["text"] + ". Took it back with Backspace")
+                self.change(self.miss, self.miss["text"] + (", Backspace" if self.miss["text"].endswith("Backspace") else ". Backspace"))
             elif key not in ("\b", "shift"):
                 self.row = self.row or self.add("typed", "")
                 self.change(self.row, self.row["text"] + t["there"][-1])
@@ -229,7 +238,7 @@ class Story:
                 self.spots.append([*(off + t["keys"][at][:2]), down and self.right])
         if t["map"] != was["map"]:
             if self.miss:
-                self.change(self.miss, f"{self.miss['text']}. Its map goes {moved(m[:, 0] - np.array(was['map'])[:, 0], m)}")
+                self.change(self.miss, f"{self.miss['text']}. So it moves its map {moved(m[:, 0] - np.array(was['map'])[:, 0], m)}")
             self.off = moved(m[:, 0] - self.first[:, 0], m)
 
 

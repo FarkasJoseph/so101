@@ -46,15 +46,20 @@ def at_line(thread):
     return busy, line
 
 
+def layout(robot):
+    """What hardly ever changes."""
+    t, kin = robot.typist, robot.hands.kin
+    return dict(real=not robot.sim, blind=robot.blind, url=robot.page.view.url, program=robot.program[:20000], offsets=kin.offsets, origin=kin.origin,
+                keys=KEYS, signs=SHIFTED, at=t and t.at)
+
+
 def state(robot, heard, thread):
     h, t, page = robot.hands, robot.typist, robot.page
     busy, line = at_line(thread)
-    s = dict(real=not robot.sim, blind=robot.blind, url=page.view.url, up=robot.bus.is_connected, busy=busy, line=line, program=robot.program,
-             stopped=h.stopped, halted=robot.halted, bumped=robot.stuck > 0, button=page.go.label if page.go.visible else "", said=robot.said[-40:],
-             heard=heard, offsets=h.kin.offsets, origin=h.kin.origin)
+    s = dict(real=not robot.sim, up=robot.bus.is_connected, busy=busy, line=line, stopped=h.stopped, bumped=robot.stuck > 0,
+             button=page.go.label if page.go.visible else "", said=[line[:500] for line in robot.said[-40:]], heard=heard)
     if t:
-        s["typing"] = dict(text=getattr(t, "text", ""), there=getattr(t, "there", ""), shift=getattr(t, "shift", 0), map=t.map, slip=t.slip, at=t.at,
-                           keys=KEYS, signs=SHIFTED)
+        s["typing"] = dict(text=getattr(t, "text", ""), there=getattr(t, "there", ""), shift=getattr(t, "shift", 0), map=t.map, slip=t.slip)
     if not robot.blind:
         s["points"] = [[*p, *(robot.eye.place(p) if robot.eye else ())] for p in page.aimed[1]]
     return s
@@ -63,18 +68,24 @@ def state(robot, heard, thread):
 def tell(robot, thread):
     """thread: the arm's."""
     heard, out = overhear(robot.bus), socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    short = lambda v: np.round(v, 4).tolist()
 
-    def go_on():
-        picture, due = None, 0
+    def send(what):
+        data = what if isinstance(what, bytes) else json.dumps(what, default=lambda v: np.round(v, 4).tolist()).encode()
+        out.sendto(data, ("127.0.0.1", PORT))
+
+    def look():
+        picture, program, due = None, None, 0
         while True:
             time.sleep(1 / HZ)
             try:
-                out.sendto(json.dumps(state(robot, heard, thread), default=short).encode(), ("127.0.0.1", PORT))
-                if not robot.blind and (robot.page.aimed[0] is not picture or time.monotonic() > due):  # now and then again, for a page that came later
-                    picture, due = robot.page.aimed[0], time.monotonic() + 2
-                    small = cv2.imencode(".jpg", cv2.resize(picture, (640, 360), interpolation=cv2.INTER_AREA))[1]
-                    out.sendto(small.tobytes(), ("127.0.0.1", PORT))
+                again = time.monotonic() > due  # now and then all of it, for a page that came later
+                if again or robot.program is not program:
+                    send(layout(robot))
+                send(state(robot, heard, thread))
+                if not robot.blind and (again or robot.page.aimed[0] is not picture):
+                    picture = robot.page.aimed[0]
+                    send(cv2.imencode(".jpg", cv2.resize(picture, (640, 360), interpolation=cv2.INTER_AREA))[1].tobytes())
+                program, due = robot.program, time.monotonic() + 1 if again else due
             except Exception:  # too much for one packet, say. The arm has nothing to do with that
                 pass
-    threading.Thread(target=go_on, daemon=True).start()
+    threading.Thread(target=look, daemon=True).start()

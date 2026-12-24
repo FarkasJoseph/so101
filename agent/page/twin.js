@@ -81,10 +81,11 @@ class Keyboard {  // its frame: x to the right for whoever types, y towards the 
       for (let i = 0; i < at.count; i++) if (at.getZ(i) > 0) at.setXY(i, at.getX(i) - Math.sign(at.getX(i)) * .002, at.getY(i) - Math.sign(at.getY(i)) * .0022);
       box.computeVertexNormals();
       const side = ["\b", "\t", "\n", "shift"].includes(key);
-      const cap = new THREE.Mesh(box, new THREE.MeshStandardMaterial({ color: side ? 0x2fa39a : 0x2a3238, roughness: .55, emissive: TO, emissiveIntensity: 0 }));
+      const color = side ? 0x2fa39a : 0x2c363d, cap = new THREE.Mesh(box, new THREE.MeshStandardMaterial({ color, roughness: .55 }));
+      cap.userData.color = color;
       cap.position.set(x * pitch, -y * row, 0);
       cap.castShadow = cap.receiveShadow = true;
-      const label = new THREE.Mesh(new THREE.PlaneGeometry(.012, .012), new THREE.MeshBasicMaterial({ map: glyph(this.name(key)), transparent: true, depthWrite: false }));
+      const label = new THREE.Mesh(new THREE.PlaneGeometry(.014, .014), new THREE.MeshBasicMaterial({ map: glyph(this.name(key)), transparent: true, depthWrite: false }));
       label.position.z = .0042;
       this.root.add(cap.add(label));
       this.caps[key] = cap;
@@ -117,7 +118,7 @@ class Keyboard {  // its frame: x to the right for whoever types, y towards the 
     return [p.x / this.pitch, -p.y / this.row, p.z * 1000];
   }
 
-  aim(key) { for (const [k, cap] of Object.entries(this.caps)) cap.material.emissiveIntensity = k === key ? .75 : 0; }
+  aim(key) { for (const [k, cap] of Object.entries(this.caps)) cap.material.color.set(k === key ? TO : cap.userData.color); }
 }
 
 export class Twin {
@@ -133,13 +134,13 @@ export class Twin {
     s.fog = new THREE.Fog(back, .9, 1.8);
     this.camera = new THREE.PerspectiveCamera(32, 1, .02, 5);
     this.camera.up.set(0, 0, 1);
-    this.camera.position.set(.52, -.62, .47);
+    this.camera.position.set(-.29, .43, .38);
     this.orbit = new OrbitControls(this.camera, this.renderer.domElement);
-    this.orbit.target.set(.13, 0, .075);
+    this.orbit.target.set(.14, .01, .08);
     this.orbit.addEventListener("change", () => { this.stale = true; });
     this.orbit.update();
-    const sun = new THREE.DirectionalLight(0xffffff, 3);
-    sun.position.set(.25, .35, .8);
+    const sun = new THREE.DirectionalLight(0xffffff, 2.4);
+    sun.position.set(-.1, .5, .8);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
     Object.assign(sun.shadow.camera, { left: -.4, right: .4, top: .4, bottom: -.4, near: .1, far: 1.6 });
@@ -148,7 +149,7 @@ export class Twin {
     desk.receiveShadow = true;
     const grid = new THREE.GridHelper(2, 40, 0x35424a, 0x222c31);
     grid.rotation.x = Math.PI / 2, grid.position.z = .0004;
-    s.add(sun, new THREE.HemisphereLight(0xdfeef2, 0x4a5a63, 2.2), desk, grid);
+    s.add(sun, new THREE.HemisphereLight(0xdfeef2, 0x4a5a63, 1.5), desk, grid);
 
     const dots = new THREE.BufferGeometry();
     dots.setAttribute("position", new THREE.BufferAttribute(new Float32Array(3 * TRAIL), 3));
@@ -166,10 +167,11 @@ export class Twin {
   async load() {
     const xml = new DOMParser().parseFromString(await (await fetch("/model/so101_new_calib.xml")).text(), "text/xml"), known = {};
     const shapes = name => known[name] ??= stl(name).then(shape => { this.stale = true; return shape; });
-    const white = new THREE.MeshStandardMaterial({ color: 0xe4e2da, roughness: .6, flatShading: true }), black = new THREE.MeshStandardMaterial({ color: 0x16191b, roughness: .5, flatShading: true });
-    const amber = new THREE.MeshBasicMaterial({ color: TO, transparent: true, opacity: .1, depthWrite: false });
+    const white = new THREE.MeshStandardMaterial({ color: 0xd8d5ca, roughness: .6, flatShading: true }), black = new THREE.MeshStandardMaterial({ color: 0x16191b, roughness: .5, flatShading: true });
+    const amber = new THREE.MeshBasicMaterial({ color: TO, transparent: true, opacity: .3 });
     this.arm = new Arm(xml, shapes, name => name.startsWith("sts3215") ? black : white);
     this.ghost = new Arm(xml, shapes, () => amber);
+    for (const part of ["shoulder_pan", "shoulder_lift", "elbow_flex"].flatMap(j => this.ghost.joints[j].children).concat(this.ghost.root.children[0].children[0].children)) if (part.isMesh) part.material = new THREE.MeshBasicMaterial({ visible: false });  // the whole of it would hide the arm
     this.ghost.root.visible = false;
     this.scene.add(this.arm.root, this.ghost.root);
     this.arm.pose([0, -75, 60, 60, 0, 5], [0, 0, 0, 0, 0]);
