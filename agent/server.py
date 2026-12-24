@@ -100,8 +100,8 @@ write(text)              Types that on it with a fingertip, about a second for e
 STOPPED = "Somebody stopped the arm. It holds where it is. Ask them before you go on. The next program then waits until they press Go on, on its page: that button only shows up then."
 
 
-def jpeg(im):
-    return Image(data=cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes(), format="jpeg")
+def jpeg(im, quality=90):
+    return Image(data=cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, quality])[1].tobytes(), format="jpeg")
 
 
 class Webcam:
@@ -110,7 +110,8 @@ class Webcam:
         for what, v in ((cv2.CAP_PROP_FRAME_WIDTH, WIDTH), (cv2.CAP_PROP_FRAME_HEIGHT, HEIGHT), (cv2.CAP_PROP_AUTOFOCUS, 0)):
             self.cap.set(what, v)  # focusing zooms a little, and eyes.py can't know
         try:
-            self.picture()
+            for _ in range(4):  # it starts out dark
+                self.picture()
         except OSError as e:
             raise SystemExit(f"{e}. Try another --camera number.")
 
@@ -294,7 +295,10 @@ class Robot:
             return "\n".join(self.said)
         self.say("Now Claude looks for the fingertip in the pictures")
         pictures, self.places = shown
-        return [part for i, im in enumerate(pictures) for part in (f"{i + 1}:", jpeg(im))]
+        for i, im in enumerate(pictures):
+            cv2.imwrite(str(self.log / f"place{i + 1}.jpg"), im)
+        # a webcam's noise makes big files, and an MCP client may refuse an answer over 1 MB
+        return [part for i, im in enumerate(pictures) for part in (f"{i + 1}:", jpeg(cv2.GaussianBlur(im, (5, 5), 0), 30))]
 
     def calibrated(self, tips):
         """Fits the camera to where the agent saw the tip in calibrate()'s pictures, and keeps it."""
@@ -515,12 +519,12 @@ def serve(robot, pool):
         """Teaches the arm what the camera sees. For when that has never been done, or the camera has moved. The desk has to be clear:
         say so first, and that the arm waits for somebody to press Go on, on its page.
         The arm holds its shut jaws in 14 places and you get a picture of each, the two fingers side by side. Find the end of the
-        left finger in every one: the middle of its rounded tip. Then call calibrated()."""
+        right finger in every one, the one that doesn't move: the middle of its rounded tip. Then call calibrated()."""
         return await on_arm(robot.calibrate)
 
     @mcp.tool()
     async def calibrated(tips: list[tuple[float, float] | None]):
-        """tips: the pixel (x, y) of the left finger's tip in each of calibrate()'s pictures, in order. null where you can't see it."""
+        """tips: the pixel (x, y) of the right finger's tip in each of calibrate()'s pictures, in order. null where you can't see it."""
         return await on_arm(robot.calibrated, tips)
 
     web = uvicorn.Server(uvicorn.Config(mcp.streamable_http_app(), host="127.0.0.1", port=robot.args.port, log_level="warning", timeout_graceful_shutdown=1))

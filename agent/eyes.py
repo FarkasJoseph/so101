@@ -11,7 +11,7 @@ from scipy.spatial.transform import Rotation
 
 SHOWN = [(130, -50, 0), (130, 0, 0), (130, 50, 0), (190, -30, 0), (190, 30, 0), (250, -45, 0), (250, 0, 0), (250, 45, 0),  # touching the desk
          (150, -25, 70), (150, 35, 70), (220, -40, 70), (220, 0, 70), (220, 40, 70), (180, 0, 110)]  # mm from the base, deg to the left, mm up
-TURN = 90  # deg: the jaws side by side for a camera that faces the arm, the finger with the tip on the picture's left
+TURN = -90  # deg: the jaws side by side for a camera that faces the arm, the fixed finger on the picture's right. At 90 a wrist camera's plate hits the shoulder
 
 
 class Eye:
