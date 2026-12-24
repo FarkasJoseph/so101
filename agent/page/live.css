@@ -70,7 +70,8 @@ li.to::before { background: var(--to); }
 li.no::before { background: var(--no); }
 li.tip::before { background: none; box-shadow: inset 0 0 0 2px var(--ink); }
 
-#map, #sees { height: 31vh; }
+#below { height: 31vh; flex: none; display: flex; gap: 1px; }
+#below section { flex: 1; }
 #map svg { position: absolute; inset: 34px 14px 34px; width: calc(100% - 28px); height: calc(100% - 68px); }
 #map ul { position: absolute; left: 14px; bottom: 10px; }
 #map rect { fill: #1d262a; stroke: #35424a; stroke-width: .025; transition: fill .5s, stroke .5s; }
@@ -87,6 +88,7 @@ li.tip::before { background: none; box-shadow: inset 0 0 0 2px var(--ink); }
 #sees canvas { position: absolute; inset: 34px 14px 12px; height: calc(100% - 46px); max-width: calc(100% - 28px); object-fit: contain; }
 
 #program { max-height: 45%; display: flex; flex-direction: column; }
+#program h2 { flex: none; }
 #program ol { overflow: auto; font: 12.5px/1.55 var(--mono); padding-bottom: 10px; scrollbar-width: thin; counter-reset: line; }
 #program li { display: flex; padding: 0 14px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; color: #c9d3d8; }
 #program li::before { counter-increment: line; content: counter(line); flex: none; width: 38px; height: auto; margin: 0 12px 0 0; border-radius: 0; background: none; text-align: right; color: var(--dim); }

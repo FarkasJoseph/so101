@@ -224,8 +224,10 @@ export class Twin {
       this.over = this.keyboard.under(tip);
     }
     if (this.keyboard) this.keyboard.root.visible = !!typing?.map;
-    const there = this.key && typing?.at?.[this.key];
-    this.ghost.root.visible = this.beam.visible = !!there;
+    const there = this.key && typing?.at?.[this.key], aimed = this.state.points?.at(-1);
+    this.ghost.root.visible = !!there;
+    this.beam.visible = !!there || aimed?.length > 2;
+    if (aimed?.length > 2) this.beam.position.set(aimed[2] / 1000, aimed[3] / 1000, 0);
     if (there) {
       this.ghost.pose([...there, 5], this.state.offsets);
       const [x, y] = typing.keys[this.key];

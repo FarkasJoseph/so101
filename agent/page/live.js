@@ -18,7 +18,7 @@ async function picture(data) {
   busy[i] = true;
   try {
     const im = await createImageBitmap(new Blob([new Uint8Array(data, 1)], { type: "image/jpeg" }));
-    canvas.getContext("2d").drawImage(im, 0, 0, canvas.width, canvas.height);
+    canvas.getContext("2d", { willReadFrequently: true }).drawImage(im, 0, 0, canvas.width, canvas.height);  // drawn by the CPU: 300 MB less than by the GPU
     im.close();
     if (i === 2) aims(canvas.getContext("2d"));
   } catch { /* half a picture: the next one is on its way */ }
@@ -27,13 +27,17 @@ async function picture(data) {
 
 function aims(g) {  // the points the next move is about, in the robot's own picture
   const points = last?.state?.points ?? [];
-  g.strokeStyle = g.fillStyle = "#ffb224", g.lineWidth = 2, g.font = '600 13px "Segoe UI"';
+  const close = points.length === 2 && Math.hypot(points[0][0] - points[1][0], points[0][1] - points[1][1]) < 200;  // two sides of one thing
+  g.strokeStyle = g.fillStyle = "#ffb224", g.lineWidth = 2, g.font = '600 17px "Segoe UI"';
   g.beginPath();
   points.forEach(([x, y]) => g.lineTo(x / 2, y / 2));
   g.stroke();
-  for (const [x, y, ahead, left] of points) {
-    g.beginPath(), g.arc(x / 2, y / 2, 5, 0, 7), g.stroke();
-    if (ahead !== undefined) g.fillText(`${ahead.toFixed(0)} mm ahead, ${Math.abs(left).toFixed(0)} ${left > 0 ? "left" : "right"}`, x / 2 + 10, y / 2 - 8);
+  for (const [x, y] of points) g.beginPath(), g.arc(x / 2, y / 2, 5, 0, 7), g.stroke();
+  g.strokeStyle = "#12181b", g.lineWidth = 5, g.lineJoin = "round";
+  for (const [x, y, ahead, left] of close ? [points[0].map((v, i) => (v + points[1][i]) / 2)] : points) {
+    if (ahead === undefined) continue;
+    const text = [`${ahead.toFixed(0)} mm ahead, ${Math.abs(left).toFixed(0)} ${left > 0 ? "left" : "right"}`, Math.min(x / 2 + 18, 440), Math.max(y / 2 - 14, 20)];
+    g.strokeText(...text), g.fillText(...text);
   }
 }
 
@@ -76,7 +80,7 @@ function header({ status: [which, label, detail], state: s }) {
   put($("#stop a"), s.url.replace("http://", ""));
   $("#stop a").href = s.url;
   const why = !s.real ? "Your real desk. The simulated arm isn't on it" : s.blind ? "For you: the arm types by feel, and by what the computer hears" : "For you: the arm uses only the picture under “What Claude sees”";
-  for (const id of ["#high", "#low"]) put($(`${id} p`), why + (id === "#high" && outline ? ". The outlines were found in this picture" : ""));
+  for (const id of ["#high", "#low"]) put($(`${id} p`), why + (id === "#high" && outline && s.typing ? ". The outlines were found in this picture" : ""));
 }
 
 const rows = Object.entries(JOINTS).map(([joint, label]) => {
@@ -115,7 +119,7 @@ function text(m) {
     line.dataset.sum = sum;
     line.replaceChildren(make("b", { textContent: signs(asked.slice(0, good)) }), make("s", { textContent: signs(wrong) }),
       make(on ? "u" : "span", { textContent: signs(rest.slice(0, 1)) }), signs(rest.slice(1)));
-    if (!asked) line.textContent = t ? "Nothing to type yet" : "This arm has no keyboard in front of it";
+    if (!asked) line.textContent = "Nothing to type yet";
     const at = line.children[2];
     if (at) line.scrollTop = at.offsetTop - line.offsetTop - line.clientHeight / 2;
   }
@@ -127,8 +131,10 @@ function text(m) {
 let caps = null, keys = null;
 const spots = svg("g", {}), tip = svg("circle", { id: "tip", r: .2 });
 function map(m) {
-  const t = m.state?.typing, blind = !t || !t.text && !t.map && !m.state.blind;
-  $("#map").hidden = blind, $("#sees").hidden = !blind;
+  const s = m.state, t = s?.typing;
+  $("#text").hidden = s && !t;
+  $("#map").hidden = !t || !t.text && !t.map && !s.blind;
+  $("#sees").hidden = s?.blind || !s?.real && !s?.points?.length && !$("#map").hidden;
   if (!t) return;
   if (!caps) {
     caps = {};
