@@ -47,7 +47,7 @@ def follow(hands, goals, each, shut, fastest, sent):
     for *to, jaws in goals:
         to = np.clip(now + np.clip(to - now, -fastest * each, fastest * each), hands.kin.lo, hands.kin.hi)
         x, y, z = hands.kin.fk(to)[0]
-        if z < hands.high(x, y) - 15:
+        if z < hands.high(x, y) - 25:
             yield dict(zip(ARM, read_arm(hands.bus)))  # or it would go on pressing
             raise Bumped("policy: the model wanted to go through the desk, so the arm holds there")
         if jaws < shut and not grip.closed:

@@ -58,7 +58,3 @@ class Policy:
                 yield from hands.jaw(START)  # but it never held anything: once more, from the start
         else:
             say(f"policy: it hadn't finished after {LONGEST} s")
-        hands.extra = np.zeros(5)
-        if hands.grip.closed:
-            yield from hands.jaw(START)
-            hands.held = None
