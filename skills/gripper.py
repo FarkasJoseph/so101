@@ -35,6 +35,7 @@ class Gripper:
     def __init__(self, bus):
         self.bus, self.cal = bus, bus.calibration["gripper"]
         self.closed = self.read("Goal_Position") < self.read("Present_Position") - DEPTH[0] // 2
+        self.least = self.cal.range_min - OVERDRIVE  # the furthest it asks for
         self.squeezed = None  # when the full squeeze began, None once it is over
         self.depth, self.last, self.due = DEPTH[0], 0, 0
 
@@ -52,7 +53,7 @@ class Gripper:
         self.closed = not self.closed
         if self.closed:
             self.bus.enable_torque(["gripper"], num_retry=3)  # in case it overheated and let go
-            self.goal(self.cal.range_min - OVERDRIVE)
+            self.goal(self.least)
             self.squeezed = time.monotonic()
         else:
             self.goal(min(self.cal.range_max, self.read("Present_Position") + OPEN))
@@ -73,4 +74,4 @@ class Gripper:
             elif temp <= COOL_C:
                 self.depth = min(DEPTH[1], self.depth + 1)
             self.last = temp
-            self.goal(self.read("Present_Position") - self.depth)
+            self.goal(max(self.least, self.read("Present_Position") - self.depth))

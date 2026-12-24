@@ -35,8 +35,7 @@ class Eye:
 def show(hands, picture):
     """Takes the tip to each of SHOWN. Returns a picture from each, and the arm's idea of where its tip was."""
     hands.run(hands.park())
-    hands.run(hands.clamp())
-    hands.shut, hands.desk = hands.shut + hands.width(), np.zeros(3)
+    hands.shut, hands.desk = hands.run(hands.meet()), np.zeros(3)
     hands.run(hands.jaw(60))  # so that the other finger isn't in front of the tip, nor on the desk before it
     pictures, places = [], []
     for r, angle, z in SHOWN:

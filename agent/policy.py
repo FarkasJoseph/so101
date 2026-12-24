@@ -51,7 +51,7 @@ def follow(hands, goals, each, shut, fastest, sent):
             yield dict(zip(ARM, read_arm(hands.bus)))  # or it would go on pressing
             raise Bumped("policy: the model wanted to go through the desk, so the arm holds there")
         if jaws < shut and not grip.closed:
-            grip.toggle()  # a real clamp, which looks after its own heat
+            hands.squeeze()  # a real clamp, which looks after its own heat
         elif jaws > shut + 11:
             grip.closed, grip.squeezed, hands.held = False, None, None
             grip.goal(steps(jaws, grip.cal))

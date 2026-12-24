@@ -1,5 +1,6 @@
 """What the agent's hands can do. Each skill is a generator of goals, like the ones in skills/, so it can be stopped after any
-tick. One that can't do its move raises Refused before anything has moved. pick() also does when it comes back up with nothing.
+tick. One that can't do its move raises Refused before anything has moved. pick() also does when it comes back up with nothing, and
+all of them when the jaws are stuck.
 
     pick(a, b)     come down with a finger just outside each of the points a and b, close, lift
     place(at)      take what it holds there, lower it, let go
@@ -35,6 +36,7 @@ PRESS = 3  # mm below the desk that it aims for, so that it surely gets there. T
 NEAR, FAR = 5, 12  # mm between a thing and the finger that stays, and the one that closes, as they come down around it
 FINGER = 1.5  # mm from the tip, the middle of the fixed finger's end, to the side that touches things
 WIDEST, LEAST = 50, 3  # mm: what fits between the jaws, and what counts as holding something
+STUCK = 12  # mm the jaws are behind when they won't open. The motor's own lag makes that up to 8
 BLOCKED = 15  # mm the tip hangs behind on its way down when it has landed on something. Friction alone makes that up to 9
 BUMP = 3  # deg more than at its start that a joint is behind when the arm has run into something, about 7 N at 25 cm
 
@@ -254,11 +256,19 @@ class Hands:
         for s in np.linspace(0, 1, HZ // 2)[1:]:
             self.grip.goal(round(now + (steps(mm, cal) - now) * s))
             yield {}
+        if mm - gap(now := self.grip.read("Present_Position"), cal) > STUCK:
+            self.grip.goal(now)  # or it would push on, and burn
+            raise Refused("the jaws are stuck: somebody has to pull them apart")
+
+    def squeeze(self):
+        """Lets the jaws shut hard on what is between them. On nothing they only just press: shut too far, the finger has jammed in its socket."""
+        self.grip.least = steps(self.shut - 1, self.grip.cal)
+        self.grip.toggle()
 
     def clamp(self):
-        """Shuts the jaws hard, until they stop."""
+        """squeeze(), until they stop."""
         if not self.grip.closed:
-            self.grip.toggle()
+            self.squeeze()
         was = np.inf
         for _ in range(10):
             yield from self.wait(.2)
@@ -266,6 +276,16 @@ class Hands:
             if abs(now - was) < 3:
                 break
             was = now
+
+    def meet(self):
+        """Shuts the jaws on nothing, a mm at a time, until they only just press on each other. Returns what they read there."""
+        for mm in range(8, -15, -1):
+            yield from self.jaw(mm)
+            yield from self.wait(.1)
+            now = gap(self.grip.read("Present_Position"), self.grip.cal)
+            if now > mm + 2:
+                break
+        return now
 
     def width(self):
         """How wide the thing in the jaws is (mm)."""
