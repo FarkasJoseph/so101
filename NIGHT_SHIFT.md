@@ -1,8 +1,8 @@
 # Night shift, 2026-12-23
 
 Five things: labs for the ETH lectures, a DIY mini π1 in sim, a look at viser and pyroki, Claude on the arm (your message at
-14:45), and the arm typing an email on your keyboard (19:46). Branch `night-shift`, nothing pushed. The real arm stays
-untouched: no script here opens COM11 until you run it.
+14:45), and the arm typing an email on your keyboard (19:46). At 22:43 you offered the real arm, your keyboard and two webcams
+for that last one. Branch `night-shift`, nothing pushed. The real arm doesn't move and COM11 stays shut until you say go.
 
 ## Plan
 
@@ -45,7 +45,8 @@ untouched: no script here opens COM11 until you run it.
 - [x] D5. Let you show it a move by hand. Same commit: after one showing of how a drawer opens, it did the whole job at 13
       other desks of 13
 - [x] D6. Type an email on your keyboard. `7f0405f`: 40 simulated arms of 40 typed 64 characters without a mistake left in
-- [ ] D7. A second review of the finished thing, by people who hadn't seen it
+- [x] D7. A second review of the finished thing, by people who hadn't seen it. `4c8a206`: the worst they found was that somebody
+      else's hand on the keys, or a bump, didn't always stop it for good. Both do now
 
 B2 goes first, because training needs the hours.
 
@@ -91,7 +92,12 @@ Claude on the arm
   unless you said otherwise. Now you say it.
 - The arm types and never sends. It starts when you click where the text goes and press the right arrow key, because clicking a
   button on the page would have put the page in front.
-- For capitals you switch on Sticky Keys, a Windows setting. I read it and didn't touch it.
+- For capitals you switch on Sticky Keys, a Windows setting. I read it and didn't touch it. The page asks for it when a text
+  needs it.
+- After the real arm has bumped into something, nothing moves until somebody presses **Go on**, also with `--no-ask`: you could
+  be reaching in to free it.
+- While it types, a key that goes down two or more away from its finger counts as a person's, and stops it. One right beside
+  its finger counts as the arm's own mistake.
 - `keys.py` and this server both leave the gripper's limits changed, and then `arm.py` refuses to start. I left `arm.py` alone:
   the message now says to run `uv run keys.py --release` first.
 
