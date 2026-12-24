@@ -5,12 +5,14 @@ lens also bends straight lines: leaving that out costs about half a millimetre.
 The places are the arm's own idea of where its tip was. That is up to a centimetre off, but much the same way each time it goes
 back to a place, so a camera that has learnt the arm's idea of the desk sends it back to what it saw.
 """
+import cv2
 import numpy as np
 from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
 
 SHOWN = [(130, -50, 0), (130, 0, 0), (130, 50, 0), (170, -30, 0), (170, 30, 0), (210, -50, 0), (210, 0, 0), (210, 50, 0), (250, -25, 0), (250, 25, 0),  # on the desk
          (150, -25, 70), (150, 35, 70), (220, -40, 70), (220, 0, 70), (220, 40, 70), (180, 0, 110)]  # mm from the base, deg to the left, mm up
+CHANGED = 12  # how different two colours are: the eraser and the desk are 24 apart
 TURN = -90  # deg: the jaws side by side for a camera that faces the arm, the fixed finger on the picture's right. At 90 a wrist camera's plate hits the shoulder
 
 
@@ -26,10 +28,28 @@ class Eye:
         c = (np.asarray(p, float) - self.at) @ self.R  # right, down, ahead
         return c[..., :2] / c[..., 2:] * self.f + np.array(self.size) / 2
 
+    def reach(self):
+        """The part of the picture that shows the desk in the arm's reach, as 0 and 1."""
+        ring = [(r * np.cos(a), r * np.sin(a)) for r, way in ((110, 1), (330, -1)) for a in np.radians(np.arange(-90, 91, 5))[::way]]
+        ring = self.pixel([(x, y, self.desk @ [1, x, y]) for x, y in ring])
+        return cv2.fillPoly(np.zeros(self.size[::-1], np.uint8), [np.int32(ring)], 1)
+
     def place(self, pixel, high=0.):
         """The place (x, y) that a pixel shows, `high` mm over the desk."""
         ray, tilt = self.R @ np.r_[(np.asarray(pixel, float) - np.array(self.size) / 2) / self.f, 1], np.r_[-self.desk[1:], 1]
         return (self.at + ray * (self.desk[0] + high - self.at @ tilt) / (ray @ tilt))[:2]
+
+
+def changes(before, now, where):
+    """The pixels around which the desk has another colour than before, only `where` that is 1. Shadows and the webcam's exposure change how bright
+    it is, and that doesn't count."""
+    colours = []
+    for im in (before, now):
+        lab = cv2.cvtColor(cv2.GaussianBlur(im[::2, ::2], (5, 5), 0), cv2.COLOR_BGR2LAB).astype(np.float32)
+        colours.append((lab[..., 1:] - 128) * 100 / (lab[..., :1] + 30))
+    off = np.uint8(np.linalg.norm(colours[0] - colours[1], axis=2) > CHANGED) * where[::2, ::2]
+    _, _, blobs, middles = cv2.connectedComponentsWithStats(cv2.morphologyEx(off, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8)))
+    return [tuple(int(2 * v) for v in at) for at, blob in zip(middles[1:], blobs[1:]) if blob[4] > 75]
 
 
 def show(hands, picture):

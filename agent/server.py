@@ -280,6 +280,32 @@ class Robot:
             self.say(f"It has been shown {f.stem}: {json.loads(f.read_text())['note']}")
         return self.answer("look")
 
+    def changed(self):
+        """Where the desk has changed since the picture that Claude saw last. The arm was folded away in that one, as it is now."""
+        return eyes.changes(self.last, self.camera(), self.eye.reach()) if self.eye else []
+
+    def run_fresh(self, program):
+        """run(), but not on an old picture: somebody may have moved something since, or be reaching in."""
+        if where := self.changed():
+            self.said = [f"Nothing has moved yet: the desk has changed since your last picture, around {', '.join(map(str, where))}. This is how it is now."]
+            return self.answer("run", program)
+        return self.run(program)
+
+    def wait_for_change(self, seconds):
+        end, self.hands.stopped, self.said = time.monotonic() + seconds, False, ["Nothing has changed."]
+        while time.monotonic() < end and not self.hands.stopped:
+            self.hands.grip.tick()
+            if self.changed():
+                before = None
+                while before is None or eyes.changes(before, now, self.eye.reach()):  # until whoever does that is done
+                    before = self.camera()
+                    time.sleep(1)
+                    now = self.camera()
+                if where := self.changed():  # and not just a hand that came and went
+                    self.said = [f"Something has changed, around {', '.join(map(str, where))}."]
+                    break
+        return self.answer("wait_for_change")
+
     def run(self, program):
         self.program = program  # for the live page
         self.safely(lambda: self.follow(program))
@@ -570,7 +596,14 @@ def serve(robot, pool):
 
     @mcp.tool(description=RUN + (POLICY + robot.small.knows if robot.small else "") + DEMO * bool(robot.wrist) + typing)
     async def run(program: str):
-        return await on_arm(robot.run, program)
+        return await on_arm(robot.run_fresh, program)
+
+    if not robot.sim and not robot.blind:
+        @mcp.tool()
+        async def wait_for_change(seconds: float = 120):
+            """Watches the desk, without moving, until something on it has changed and it is quiet again. For when the person wants you to wait for
+            something, like `when I put the pen down, ...`. You get the new picture then, or after that many seconds."""
+            return await on_arm(robot.wait_for_change, seconds)
 
     @mcp.tool(description=CALIBRATE + WRIST * bool(robot.small and robot.small.fingers))
     async def calibrate():
