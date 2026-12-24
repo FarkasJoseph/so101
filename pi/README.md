@@ -47,26 +47,26 @@ that only ever had the robot's data shows what the hand and the questions taught
 
 ## What each part is worth
 
-Five versions, each trained twice for 5,000 steps (about 25 minutes). Then each drove the same 2,000 tables, 400 of each
-kind, none of which it had seen. A list counts if every cube ends up on its pad, meaning the cube's middle is over it, and
-stays there.
+Five versions, each trained three times for 5,000 steps (about 25 minutes). Then each drove the same 2,000 tables, 400 of
+each kind, none of which it had seen. A list counts if every cube ends up on its pad, meaning the cube's middle is over it,
+and stays there.
 
 ![Lists finished by each version](compare.png)
 
-- **The hand and the questions are worth the most.** With only the robot's data it finished 30% of all lists, against 77%
-  with everything. The gap is widest for the cube colours the robot's data doesn't have: 3% against 80%. It learned what
-  purple looks like from the hand and the questions, and how to pick up a cube from the other colours.
-- **Saying its step is what got it looking.** The version that never learned to say it finished 3%. It lifted a cube on
-  66% of the single placements, but the right one only one time in three, which is chance with three cubes on the table. It
-  couldn't answer the questions either ("where is" within one square: 28%, against 89%). After 5,000 steps I can't say
-  whether that part is late or never comes. A longer run will tell.
-- **Together from the start, or the robot's data last?** This is the idea behind "action-native". Together did better, 77%
-  against 67%, but luck alone would put them that far apart two times in three.
-- **Drawing the future.** 77% with it, 59% without. One of the two runs without it never got the new cube colours: 8%,
-  against 77% in the other. Luck would do that one time in four.
+- **The hand and the questions are worth the most.** With only the robot's data its three runs finished 40, 21 and 2% of
+  all lists, against 79% on average with everything. None of the three got the cube colours that the robot's data doesn't
+  have: 3%, against 80%. The full version learned what purple looks like from the hand and the questions, and how to pick
+  up a cube from the other colours.
+- **Saying its step gets it looking sooner.** Two of the three runs that never learned to say it finished 3 and 4%. They
+  lifted cubes, but the right one only one time in three, which is chance with three cubes on the table. The third
+  finished 62%, and one that I trained for 12,000 steps finished 94%. So it also learns to look without that, only later.
+- **Drawing the future.** 44% without it, from runs of 69, 48 and 13%. Two of those three never got the new cube colours.
+  Luck alone would put one of the four versions this far behind one time in five.
+- **Together from the start, or the robot's data last?** This is the idea behind "action-native". Together did better, 79%
+  against 69%, but luck alone would do that 19 times in 20.
 
-Two runs of the same version ended up as much as 21 points apart, so only the first two of these are big enough to believe.
-`compare.py --seeds 3` trains a third of each.
+Runs of the same version ended up as much as 59 points apart, because after 5,000 steps some could tell the cubes apart and
+some couldn't yet. So only the first two gaps are big enough to believe. Luck would do those 3 times in 100.
 
 ### The best one
 
@@ -83,6 +83,9 @@ of which it had seen, it finished:
 
 The expert, which is told where everything is, takes 2.8, 6.2 and 9.5 s for lists of one, two and three.
 
+Letting it practise added nothing. `practice.py` has it drive, and the expert shows how to carry on from wherever that got
+it. After 8,000 steps of that it finished 96%, and after 8,000 more ordinary steps 98%.
+
 ### Does it do what it says?
 
 Every time it looks, it says which placement it is on before it moves. On 60 lists of three the best model said the right
@@ -90,11 +93,11 @@ one at 99% of its looks. Then I swapped its words for another placement at the s
 It finished 58 lists with its own words, 59 with the wrong ones and 55 with none, so its words describe what it is doing
 and don't steer it.
 
-Most of the smaller versions do need theirs. With everything together, one run finished 46 of the 60 with its own words and
-none with the wrong ones, and the other didn't care (35 and 30). The versions that get the robot's data last or never draw
-the future finished none with the wrong words, in all four runs, after 23 to 36 with their own. Nothing in the training
-asks for one or the other, so I wouldn't trust what such a model says as an account of why it moves. `words.py` does this
-test.
+Most of the smaller versions do need theirs. I tried the first two runs of each. With everything together, one finished
+46 of the 60 with its own words and none with the wrong ones, and the other didn't care (35 and 30). The versions that
+get the robot's data last or never draw the future finished none with the wrong words, in all four runs, after 23 to 36
+with their own. Nothing in the training asks for one or the other, so I wouldn't trust what such a model says as an
+account of why it moves. `words.py` does this test.
 
 ## From nothing
 
@@ -103,7 +106,6 @@ Needs an NVIDIA GPU. I've only run it on Windows. `film.py` also needs ffmpeg an
 ```
 uv run data.py                                                           # 8 minutes, 250 MB
 uv run train.py full --robot 0 --steps 12000 --name final                # about 50 minutes
-uv run practice.py runs/final/model.pt --rounds 4 --steps 2000           # optional: it learns from its own mistakes
 ```
 
 | | |
@@ -122,7 +124,7 @@ uv run practice.py runs/final/model.pt --rounds 4 --steps 2000           # optio
 
 ## Getting it onto the real arm
 
-Not done. It needs a camera on the wrist, and mine has none yet.
+Not done. It needs a camera on the wrist, and mine isn't mounted yet.
 
 What I could do is make the simulation wrong on purpose and count what that breaks. `stress.py` does it one thing at a time,
 on 200 tables of each kind. The first model is the best one from above, which only ever saw one tidy room. The second is
@@ -158,8 +160,8 @@ rooms finished 44.
 
 What I'd do next, in this order:
 
-1. Get two USB cameras, about $20 each: one on the wrist (TheRobotStudio has a mount to print), one on a stand where the
-   simulated one is.
+1. Mount the wrist camera (TheRobotStudio has a mount to print), and put a second one on a stand where the simulated one
+   is.
 2. Measure where the wrist camera ends up and how wide it sees, put that in `world.py`, and train again in varied rooms.
 3. Let it drive through `agent/`, which has the stop button.
 4. When it misses, record some real demonstrations and train on both. One project got 17 of 20 on a real SO-101 from 50

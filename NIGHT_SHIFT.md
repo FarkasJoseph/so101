@@ -1,8 +1,8 @@
 # Night shift, 2026-12-23
 
-Four things: labs for the ETH lectures, a DIY mini π1 in sim, a look at viser and pyroki, and (from your message at 14:45)
-Claude on the arm. Branch `night-shift`, nothing pushed. The real arm stays untouched: no script here opens COM11 until you
-run it.
+Five things: labs for the ETH lectures, a DIY mini π1 in sim, a look at viser and pyroki, Claude on the arm (your message at
+14:45), and the arm typing an email on your keyboard (19:46). Branch `night-shift`, nothing pushed. The real arm stays
+untouched: no script here opens COM11 until you run it.
 
 ## Plan
 
@@ -22,9 +22,9 @@ run it.
       `ba3e249`, `eaec27a`: 20,000 episodes, the expert finishes 93 to 100% of its lists
 - [x] B3. One small transformer that learns text, images, future frames and actions. `adce8d4`: 7.7M parameters
 - [x] B4. The experiment: the arm's actions from the first step, against the arm's data last. Same model and same samples,
-      plus three versions with one part taken out. `09e0999`: together finished 77% of its lists and the arm's data last 67%,
-      which is too close to call from two training runs each. What did matter: the recordings without a robot (77% against
-      30%), and learning to say its step (77% against 3%)
+      plus three versions with one part taken out, each trained three times. Together finished 79% of its lists and the arm's
+      data last 69%, which luck alone would do. What did matter: the recordings without a robot (79% against 21%), and learning
+      to say its step (79% against 23%). The second only saves time: one trained for longer finished 94% without it
 - [x] B5. Score them all on tables they never saw, and film the best. `ec31c3a`: the best one finishes 94 to 98%, on 2,000
       tables it never saw. [Film](pi/film.gif)
 
@@ -40,7 +40,12 @@ run it.
       version is [below](#what-to-run-on-your-arm), the six long notes are in `agent/logs/research/`, on this PC only
 - [x] D2. Build it in simulation, on top of your own code. `7dbd6af`, [agent/README.md](agent/README.md)
 - [x] D3. Put a small model of your own under it: Claude hands the mini π1 its jobs. Same commit
-- [ ] D4. Have others try to break it, and fix what they find
+- [x] D4. Have others try to break it, and fix what they find. `45b6ea3`: four reviewers. The worst they found was that a Stop
+      only lasted until Claude's next program. Now nothing moves until you press **Go on**
+- [x] D5. Let you show it a move by hand. Same commit: after one showing of how a drawer opens, it did the whole job at 13
+      other desks of 13
+- [x] D6. Type an email on your keyboard. `7f0405f`: 40 simulated arms of 40 typed 64 characters without a mistake left in
+- [ ] D7. A second review of the finished thing, by people who hadn't seen it
 
 B2 goes first, because training needs the hours.
 
@@ -58,7 +63,7 @@ Mini π1
 - The model starts from nothing, not from someone's vision-language model. That is the point of "action-native". So the
   half that acts may change the half that sees and reads, which PI forbids to protect its language model.
 - The robot gets 2,000 of the 20,000 episodes in the comparison: robot time is what costs in real life.
-- The comparison is 5 versions, 2 seeds and 5,000 steps each, about 25 minutes a run. That is enough to see a big gap and too
+- The comparison is 5 versions, 3 seeds and 5,000 steps each, about 25 minutes a run. That is enough to see a big gap and too
   little for a small one.
 - A list only counts as finished if it stays finished for the next 8 actions, most of a second. Before that a cube that was
   about to roll off counted too.
@@ -82,6 +87,11 @@ Claude on the arm
   it already carries, it keeps.
 - A servo that reaches 55 C gets a rest. The gripper lets go at 60.
 - What you show it by hand stays in `agent/moves/`, which git ignores.
+- The server starts the real arm without a camera now, and then it can only type. `--camera` used to mean 0, the laptop's own,
+  unless you said otherwise. Now you say it.
+- The arm types and never sends. It starts when you click where the text goes and press the right arrow key, because clicking a
+  button on the page would have put the page in front.
+- For capitals you switch on Sticky Keys, a Windows setting. I read it and didn't touch it.
 - `keys.py` and this server both leave the gripper's limits changed, and then `arm.py` refuses to start. I left `arm.py` alone:
   the message now says to run `uv run keys.py --release` first.
 
@@ -97,7 +107,7 @@ pyroki
 
 ## What to run on your arm
 
-**Can the mini π1 go on it? Not this one, but its recipe can.** It needs a camera on the wrist, which your arm doesn't have.
+**Can the mini π1 go on it? Not this one, but its recipe can.** It needs a camera on the wrist, and yours isn't mounted yet.
 And the first one had only ever seen one tidy room: give the simulated table a brown top and it finished 1% of its jobs. So I
 trained it further in rooms that change all the time, and now it finishes 92% on that brown table and 94% on the tidy one.
 [pi/README.md](pi/README.md#getting-it-onto-the-real-arm) has the whole table and the next steps. Somebody else trained in
@@ -117,7 +127,7 @@ The first number in a cell is from [one paper](https://arxiv.org/abs/2610.37170)
 [another owner](https://github.com/Yufeng1216/Lerobot_so101), and the last column from
 [RoboColosseum](https://arxiv.org/abs/2611.02497), a big test that came out in November.
 
-**The plan I'd follow:** buy the two cameras below, record one job 50 times, and train two models on the same recordings:
+**The plan I'd follow:** mount the wrist camera, record one job 50 times, and train two models on the same recordings:
 SmolVLA overnight on your laptop and π0.5 on a rented card for about $18. I can run both while you watch. If neither is good
 enough, record 50 more, and ACT joins in.
 
@@ -160,10 +170,9 @@ A trained model can later take over what Claude can't do. One test put an agent 
 from [46% to 71%](https://arxiv.org/abs/2610.10498). Most of that came from understanding the request, and the most careful
 grasp didn't get any better.
 
-**To buy, about $40 to $60:** a webcam on a stand first (it finds things), then a small camera for the wrist (it lines up the
-grasp). TheRobotStudio has a [wrist mount](https://github.com/TheRobotStudio/SO-ARM100) to print, for a 32 x 32 mm camera
-board, about $19. Ask the seller how big the board is, because some that are sold as 32 x 32 are 26 x 26 and don't fit. You
-also need two M3 x 8 mm screws with nuts, and the gripper's motor has to come out once.
+**Cameras.** You have what it takes: a webcam on a stand finds things, and the wrist camera lines up the grasp. If yours is a
+bare board of 32 x 32 mm, TheRobotStudio has a [wrist mount](https://github.com/TheRobotStudio/SO-ARM100) to print. That takes
+two M3 x 8 mm screws with nuts, and the gripper's motor has to come out once.
 
 **Two traps with LeRobot.**
 - Its own record and run commands set your servos back to P 16 each time they connect, and your arm runs on P 160, so it would
