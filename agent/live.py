@@ -11,24 +11,28 @@ import argparse
 import asyncio
 import json
 import mimetypes
+import os
 import re
 import socket
 import subprocess
 import threading
 import time
 from itertools import count
-from os.path import commonprefix
 from pathlib import Path
 from urllib.parse import urlsplit
 
-import numpy as np
-import uvicorn
-from starlette.applications import Starlette
-from starlette.requests import HTTPConnection
-from starlette.responses import PlainTextResponse, Response
-from starlette.routing import Mount, Route, WebSocketRoute
-from starlette.staticfiles import StaticFiles
-from starlette.websockets import WebSocketDisconnect
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # or numpy sets 700 MB aside
+import cv2  # noqa: E402
+import numpy as np  # noqa: E402
+import uvicorn  # noqa: E402
+from starlette.applications import Starlette  # noqa: E402
+from starlette.requests import HTTPConnection  # noqa: E402
+from starlette.responses import PlainTextResponse, Response  # noqa: E402
+from starlette.routing import Mount, Route, WebSocketRoute  # noqa: E402
+from starlette.staticfiles import StaticFiles  # noqa: E402
+from starlette.websockets import WebSocketDisconnect  # noqa: E402
+
+import overlay  # noqa: E402
 
 HERE = Path(__file__).parent
 PORT, TOLD = 8020, 8021  # the page, and tell.py's
@@ -44,7 +48,7 @@ class Webcam:
 
     def __init__(self, name, ask, make):
         self.name, self.ask, self.make = name, ask, make
-        self.frame, self.n, self.at, self.wrong, self.ffmpeg = b"", 0, 0, "is being opened", None
+        self.frame, self.n, self.at, self.wrong, self.ffmpeg, self.keys = b"", 0, 0, "is being opened", None, None
         threading.Thread(target=self.run, daemon=True).start()
 
     def source(self):
@@ -59,7 +63,7 @@ class Webcam:
         while True:
             if source := self.source():
                 self.at = time.monotonic()
-                self.ffmpeg = subprocess.Popen(["ffmpeg", "-loglevel", "quiet", *source, "-f", "mpjpeg", "-"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+                self.ffmpeg = subprocess.Popen(["ffmpeg", "-loglevel", "quiet", "-threads", "1", *source, "-threads", "1", "-f", "mpjpeg", "-"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
                 self.film(self.ffmpeg.stdout)
                 self.ffmpeg.kill()
             self.wrong = "gives no picture. Does another program have it open?" if source else "isn't plugged in"
@@ -80,10 +84,22 @@ class Webcam:
         if late > 6 and self.ffmpeg:
             self.ffmpeg.kill()
 
+    def outline(self):
+        """Keeps up with where the keyboard is in the picture. An arm in front of it for a while doesn't matter."""
+        missed = 0
+        while True:
+            time.sleep(1 if self.wrong else 3 if self.keys else 15 * min(1, missed))
+            if self.wrong:
+                continue
+            now = overlay.find(cv2.imdecode(np.frombuffer(self.frame, np.uint8), cv2.IMREAD_COLOR), self.keys)
+            missed = 0 if now else missed + 1
+            if now or missed > 5:
+                self.keys = now
+
 
 def wanted(t):
     """The key that typist.py goes for next."""
-    good = len(commonprefix([t["there"], t["text"]]))
+    good = len(os.path.commonprefix([t["there"], t["text"]]))
     if t["there"] == t["text"]:
         return None
     c = t["text"][good] if good == len(t["there"]) else "\b"
@@ -93,7 +109,7 @@ def wanted(t):
 def went(was, now):
     """The keys that went down between those two."""
     a, b = was["there"], now["there"]
-    same = len(commonprefix([a, b]))
+    same = len(os.path.commonprefix([a, b]))
     keys = ["\b"] * (len(a) - same) + [now["signs"].get(c, c) for c in b[same:]]
     return keys or ["shift"] * (was["shift"] != now["shift"])
 
@@ -122,7 +138,7 @@ class Story:
     def begin(self):
         """Another text to type."""
         self.keys, self.wrong, self.began, self.ended = 0, 0, None, None
-        self.pressed, self.pressed_at, self.right, self.row, self.miss = None, 0, True, None, None
+        self.pressed, self.pressed_at, self.down, self.right, self.row, self.miss = None, 0, [], True, None, None
 
     def add(self, kind, text):
         event = dict(id=next(self.ids), at=time.strftime("%H:%M:%S"), kind=kind)
@@ -151,7 +167,8 @@ class Story:
             if status[0] != self.status[0] and status[0] not in ("ready", "moving", "typing"):
                 self.add("state", f"{status[1]}. {status[2]}")
             self.status = status
-            self.message = json.dumps(dict(status=status, state=self.was, spots=self.spots[-80:], keys=self.keys, wrong=self.wrong, off=self.off, key=status[0] == "typing" and wanted(self.was["typing"]),
+            down = self.down if time.monotonic() - self.pressed_at < .3 else []
+            self.message = json.dumps(dict(status=status, down=down, right=self.right, state=self.was, spots=self.spots[-80:], keys=self.keys, wrong=self.wrong, off=self.off, key=status[0] == "typing" and wanted(self.was["typing"]),
                                            seconds=self.began and (self.ended or time.monotonic()) - self.began))
             self.n += 1
 
@@ -198,7 +215,7 @@ class Story:
         was = self.was or dict(program="", said=[], typing=None, points=[])
         if s["program"] != was["program"]:
             self.add("program", "Claude sent a program")
-        same = len(commonprefix([s["said"], was["said"]]))
+        same = len(os.path.commonprefix([s["said"], was["said"]]))
         for line in s["said"][same:]:
             self.add("said", line)
         if s.get("points") and s["points"] != was.get("points"):
@@ -221,7 +238,7 @@ class Story:
         key, keys = wanted(was), went(was, t)
         if keys and key:
             self.pressed, self.pressed_at, self.began, self.ended, self.keys = key, now, self.began or now, now, self.keys + 1
-            self.right = keys == [key]
+            self.down, self.right = keys, keys == [key]
             if not self.right:
                 self.miss, self.row, self.wrong = self.add("wrong", f"Wanted {call(key)}, got {' and '.join(map(call, keys))}"), None, self.wrong + 1
             elif key == "\b" and self.miss:
@@ -252,12 +269,12 @@ def ours(scope):
 def site(webcams, story):
     async def feed(ws):
         await ws.accept()
-        seen, sent, told, wrong = 0, {}, 0, None
+        seen, sent, told, was = 0, {}, 0, None
         try:
             while True:
-                if (now := [w.wrong for w in webcams.values()]) != wrong:
-                    wrong = now
-                    await ws.send_json(dict(webcams=wrong))
+                if (now := [(w.wrong, w.keys) for w in webcams.values()]) != was:
+                    was = now
+                    await ws.send_json(dict(webcams=[dict(wrong=wrong, keys=keys) for wrong, keys in now]))
                 if story.n != seen:
                     seen = story.n
                     await ws.send_text(story.message)
@@ -308,7 +325,8 @@ def main():
             time.sleep(1)
             for w in webcams.values():
                 w.check()
-    for f in (check, story.listen):
+    cv2.setNumThreads(1)  # the other cores are for the arm
+    for f in (check, story.listen, webcams["high"].outline):
         threading.Thread(target=f, daemon=True).start()
     print(f"Open http://localhost:{PORT}. Ctrl+C ends this, and lets go of the webcams.")
     try:

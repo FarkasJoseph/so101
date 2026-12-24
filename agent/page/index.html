@@ -10,12 +10,12 @@
 <header id="top" class="off">
   <b id="which"></b>
   <div id="status"><strong></strong><span></span></div>
-  <div id="stop">To stop it: <span id="stopkeys"><kbd>F1</kbd> <kbd>Esc</kbd> or </span>the red button on <a target="_blank"></a></div>
+  <div id="stop">To stop it: <span id="stopkeys"><kbd>F1</kbd> <kbd id="esc">Esc</kbd> or </span>the red button on <a target="_blank"></a></div>
 </header>
 
 <main>
   <div>
-    <section class="feed" id="high"><canvas width="1280" height="720"></canvas><h2>From above</h2><p></p><i></i></section>
+    <section class="feed" id="high"><canvas width="1280" height="720"></canvas><canvas class="over" width="1280" height="720"></canvas><h2>From above</h2><p></p><i></i></section>
     <section class="feed" id="low"><canvas width="1280" height="720"></canvas><h2>From the side</h2><p></p><i></i></section>
     <section id="joints"><h2>Joints <small>how far each is behind its goal, last 20 s</small></h2><div></div></section>
   </div>

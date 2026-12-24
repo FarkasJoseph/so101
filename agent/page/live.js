@@ -37,8 +37,27 @@ function aims(g) {  // the points the next move is about, in the robot's own pic
   }
 }
 
-function webcams(wrong) {
-  [["#high", "from above"], ["#low", "from the side"]].forEach(([id, which], i) => put($(`${id} i`), wrong[i] && `The webcam ${which} ${wrong[i]}`));
+let outline = null;
+function webcams(all) {
+  [["#high", "from above"], ["#low", "from the side"]].forEach(([id, which], i) => put($(`${id} i`), all[i].wrong && `The webcam ${which} ${all[i].wrong}`));
+  outline = all[0].keys;
+}
+
+function overlay({ state: s, key, down, right }) {  // overlay.py found the keyboard in the picture: this draws the keys there
+  const g = $("#high .over").getContext("2d"), H = outline;
+  g.clearRect(0, 0, 1280, 720);
+  if (!H || !s?.typing) return;
+  const at = (x, y) => { const w = H[2][0] * x + H[2][1] * y + H[2][2]; return [0, 1].map(i => (H[i][0] * x + H[i][1] * y + H[i][2]) / w); };
+  for (const [k, [x, y, wide]] of Object.entries(s.typing.keys)) {
+    const a = x - wide / 2 + .07, b = x + wide / 2 - .07;
+    g.beginPath();
+    for (const p of [[a, y - .43], [b, y - .43], [b, y + .43], [a, y + .43]]) g.lineTo(...at(...p));
+    g.closePath();
+    const [fill, line] = down.includes(k) ? right ? ["#35d0bab0", "#35d0ba"] : ["#ff6257b0", "#ff6257"] : k === key ? ["#ffb22470", "#ffb224"] : [null, "#ffffff70"];
+    g.strokeStyle = line, g.lineWidth = fill ? 4 : 1.5;
+    if (fill) g.fillStyle = fill, g.fill();
+    g.stroke();
+  }
 }
 
 // --- the state ---
@@ -53,10 +72,11 @@ function header({ status: [which, label, detail], state: s }) {
   $("#stop").style.display = s ? "" : "none";
   if (!s) return;
   $("#stopkeys").hidden = !s.real;  // a simulated one doesn't listen to them
+  $("#esc").hidden = which !== "typing";
   put($("#stop a"), s.url.replace("http://", ""));
   $("#stop a").href = s.url;
   const why = !s.real ? "Your real desk. The simulated arm isn't on it" : s.blind ? "For you: the arm types by feel, and by what the computer hears" : "For you: the arm uses only the picture under “What Claude sees”";
-  for (const id of ["#high", "#low"]) put($(`${id} p`), why);
+  for (const id of ["#high", "#low"]) put($(`${id} p`), why + (id === "#high" && outline ? ". The outlines were found in this picture" : ""));
 }
 
 const rows = Object.entries(JOINTS).map(([joint, label]) => {
@@ -122,6 +142,8 @@ function map(m) {
   const got = new Set(m.state.said.flatMap(s => s.match(/^write: got (.*)/)?.[1].replace("the space bar", " ").toLowerCase() ?? [])), learning = !t.map;
   for (const [key, cap] of Object.entries(caps)) {
     cap.classList.toggle("to", key === m.key || learning && got.has(key));
+    cap.classList.toggle("hit", m.down.includes(key) && m.right);
+    cap.classList.toggle("miss", m.down.includes(key) && !m.right);
     cap.classList.toggle("show", learning && "1-z/ ".includes(key));
   }
   put($("#map small"), learning ? `somebody has to show it the five outlined keys: ${got.size} so far` : m.off ? `moved since it was shown them: ${m.off}` : "worked out from the five it was shown");
@@ -174,7 +196,7 @@ function events(news) {
       list.append(story.get(e.id));
     }
     const [head, rest] = story.get(e.id).firstChild.children, cut = e.kind === "wrong" ? e.text.indexOf(". ") + 1 : 0;
-    put(head, e.text.slice(0, cut)), put(rest, e.text.slice(cut).replace(/^write: /, ""));
+    put(head, e.text.slice(0, cut)), put(rest, e.text.slice(cut).replace(/^write: |\n?```/g, ""));
   }
   if (low) list.scrollTop = list.scrollHeight;
 }
@@ -194,6 +216,7 @@ function connect() {
     header(m);
     text(m);
     map(m);
+    overlay(m);
     if (!m.state) return;
     joints(m.state.heard);
     program(m.state);
@@ -202,7 +225,7 @@ function connect() {
   };
   line.onclose = () => {
     header({ status: ["off", "This page has lost live.py", "It carries on by itself once that runs again"], state: last?.state });
-    webcams(["is not to be had: live.py has stopped", "is not to be had: live.py has stopped"]);
+    webcams([{ wrong: "has no live.py to come through" }, { wrong: "has no live.py to come through" }]);
     setTimeout(connect, 1000);
   };
 }
