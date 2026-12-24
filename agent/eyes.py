@@ -9,7 +9,7 @@ import numpy as np
 from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
 
-SHOWN = [(130, -50, 0), (130, 0, 0), (130, 50, 0), (190, -30, 0), (190, 30, 0), (250, -45, 0), (250, 0, 0), (250, 45, 0),  # touching the desk
+SHOWN = [(130, -50, 0), (130, 0, 0), (130, 50, 0), (170, -30, 0), (170, 30, 0), (210, -50, 0), (210, 0, 0), (210, 50, 0), (250, -25, 0), (250, 25, 0),  # on the desk
          (150, -25, 70), (150, 35, 70), (220, -40, 70), (220, 0, 70), (220, 40, 70), (180, 0, 110)]  # mm from the base, deg to the left, mm up
 TURN = -90  # deg: the jaws side by side for a camera that faces the arm, the fixed finger on the picture's right. At 90 a wrist camera's plate hits the shoulder
 
@@ -33,10 +33,11 @@ class Eye:
 
 
 def show(hands, picture):
-    """Takes the shut jaws' tip to each of SHOWN. Returns a picture from each, and the arm's idea of where its tip was."""
+    """Takes the tip to each of SHOWN. Returns a picture from each, and the arm's idea of where its tip was."""
     hands.run(hands.park())
     hands.run(hands.clamp())
     hands.shut, hands.desk = hands.shut + hands.width(), np.zeros(3)
+    hands.run(hands.jaw(60))  # so that the other finger isn't in front of the tip, nor on the desk before it
     pictures, places = [], []
     for r, angle, z in SHOWN:
         at = r * np.cos(np.radians(angle)), r * np.sin(np.radians(angle))
@@ -55,9 +56,11 @@ def show(hands, picture):
 
 
 def fit(pixels, places, size):
-    """The Eye that best explains seeing places (n, 3) at pixels (n, 2). A few bad ones among them do little harm."""
+    """The Eye that best explains seeing places (n, 3) at pixels (n, 2). A few bad ones among them do little harm. The ones on the
+    desk count most: that is where the arm picks things up, and in the air its own weight pulls it elsewhere."""
     pixels, places = np.asarray(pixels, float), np.asarray(places, float)
     low = places[[z == 0 for *_, z in SHOWN]] if len(places) == len(SHOWN) else places[places[:, 2] < 30]
+    weight = np.where(places[:, 2:] < 30, 1, .3)
     desk = np.linalg.lstsq(np.c_[np.ones(len(low)), low[:, :2]], low[:, 2], rcond=None)[0]
     middle, ends = places.mean(0), []
     for turn in np.radians(range(0, 360, 45)):  # it looks at the middle of the places, from one side or another
@@ -65,6 +68,6 @@ def fit(pixels, places, size):
             z = -np.array([np.cos(turn) * np.cos(up), np.sin(turn) * np.cos(up), np.sin(up)])
             x = np.cross(z, [0, 0, 1]) / np.cos(up)
             start = np.r_[Rotation.from_matrix(np.c_[x, np.cross(z, x), z]).as_rotvec(), middle - 550 * z, np.log(1.3 * size[0])]
-            ends.append(least_squares(lambda c: (Eye(c, desk, size).pixel(places) - pixels).ravel(), start, x_scale=[.1, .1, .1, 100, 100, 100, .1],
+            ends.append(least_squares(lambda c: ((Eye(c, desk, size).pixel(places) - pixels) * weight).ravel(), start, x_scale=[.1, .1, .1, 100, 100, 100, .1],
                                       loss="soft_l1", f_scale=3, max_nfev=200))
     return Eye(min(ends, key=lambda e: e.cost).x, desk, size)

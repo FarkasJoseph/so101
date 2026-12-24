@@ -4,7 +4,7 @@ tick. One that can't do its move raises Refused before anything has moved. pick(
     pick(a, b)     come down with a finger just outside each of the points a and b, close, lift
     place(at)      take what it holds there, lower it, let go
     push(a, b)     shut the jaws and slide them along the desk from a to b
-    touch(at)      lower the shut jaws onto the desk, to find out how high it is there
+    touch(at)      lower a finger onto the desk, to find out how high it is there
     led(way, done) give way to a person's hands, and remember where they took what it holds. like() says how to do it again
     drop()         let go right there, and go straight up
     loose()        the jaws the other way, after it ran into something
@@ -91,6 +91,7 @@ class Hands:
         setup(bus)
         torque_on(bus)
         self.bus, self.kin, self.clock, self.watch = bus, kin, clock, watch
+        self.tape = None  # called after every tick, while vla/demo.py records
         half = np.array([half_range(bus, j) for j in ARM])
         kin.lo, kin.hi = np.maximum(kin.lo, -half), np.minimum(kin.hi, half)
         self.ends = half + MARGIN_DEG - .1  # a servo ignores goals past these
@@ -114,6 +115,8 @@ class Hands:
             self.grip.tick()
             if self.watch and k % (HZ // 10) == 0:
                 self.watch(read_arm(self.bus))
+            if self.tape:
+                self.tape()
             k += 1
             tick = max(tick + 1 / HZ, self.clock.perf_counter())  # a late tick isn't made up for: that would jerk the arm
             self.clock.sleep(max(0., tick - self.clock.perf_counter()))
@@ -394,17 +397,17 @@ class Hands:
             yield from self.go(up, OVER / DOWN)
 
     def touch(self, at, turn):
-        """Returns the tip's place when the shut jaws came to rest on the desk, as the encoders have it."""
-        rows = self.line([(*at, OVER), (*at, 25), (*at, -15)], turn)
+        """Returns the tip's place when it came to rest on the desk, as the encoders have it."""
+        rows = self.line([(*at, OVER), (*at, 45), (*at, -15)], turn)
         yield from self.go(rows[0])
         yield from self.go(rows[1], .8)
         yield from self.settle(rows[1])
-        n, behind = 2 * HZ, []
+        n, behind = 3 * HZ, []
         for s in np.linspace(0, 1, n)[1:]:
             want = rows[1] + (rows[2] - rows[1]) * s
             yield self.goals(want)
             behind.append(self.tip()[2] - self.kin.fk(want)[0][2])
-            if len(behind) > .6 * HZ and np.mean(behind[-5:]) > np.median(behind[HZ // 3:-10]) + 3:
+            if len(behind) > HZ and np.mean(behind[-5:]) > np.median(behind[HZ // 2:-10]) + 3:  # the arm needs a moment to get going
                 break
         yield from self.wait(.2)
         return self.tip()

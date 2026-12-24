@@ -176,8 +176,8 @@ that moves spoils the calibration, and nothing would tell you.
    starting this a second time: `--release` puts the gripper's limits back, or the arm won't open.
 2. `uv run agent/server.py --real --camera 1`. Camera 0 is usually the laptop's own.
 3. Start Claude as above, say `calibrate the camera`, and press **Go on** on the page. The arm shows its fingertip in
-   14 places, touching the desk in eight of them, and Claude says where it sees it. It takes a minute or two, and once is
-   enough until the camera moves.
+   16 places, touching the desk in ten of them, and Claude says where it sees it. It takes two minutes, and once is enough
+   until the camera moves.
 4. Put a block or a pen on the desk and ask for it.
 
 Before every move the page shows what Claude is aiming at, and waits for you to press the green button, **Let it pick** for
