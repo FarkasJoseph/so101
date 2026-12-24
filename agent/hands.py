@@ -157,9 +157,9 @@ class Hands:
             raise Refused("the arm would hit itself")
         return np.array(rows)
 
-    def either(self, tips, turn):
-        """line() with the jaws along turn or the other way round, whichever turns the wrist less. And which way that was. tips(t):
-        where the tip goes if it is t."""
+    def either(self, tips, turn, free=-50):
+        """line() with the jaws along turn or the other way round, whichever leaves the wrist nearer to `free` (deg): around -50 a camera on
+        it stays clear of the shoulder. And which way that was. tips(t): where the tip goes if it is t."""
         ways = []
         for t in (turn, turn + 180):
             try:
@@ -168,7 +168,7 @@ class Hands:
                 no = why
         if not ways:
             raise no
-        return min(ways, key=lambda w: abs(w[0][0, 4]))
+        return min(ways, key=lambda w: abs(w[0][0, 4] - free))
 
     def down(self, middle, turn, away, z):
         """either() for a way down: over the desk, just above z and at z, with the fixed jaw `away` mm from the middle of a thing."""

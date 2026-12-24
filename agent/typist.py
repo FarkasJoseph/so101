@@ -94,7 +94,7 @@ class Typist:
         """The arm at every key. That takes a few seconds, so press() only moves a little from there."""
         h = self.hands
         tips = [(x, y, z - h.high(x, y)) for x, y, z in map(self.place, KEYS)]
-        rows, _ = h.either(lambda _: tips, np.degrees(np.arctan2(self.map[1, 1], self.map[0, 1])))  # the fingertips' thin side across
+        rows, _ = h.either(lambda _: tips, np.degrees(np.arctan2(self.map[1, 1], self.map[0, 1])), free=0)  # the fingertips' thin side across
         self.at = dict(zip(KEYS, rows))
 
     def beside(self, q, to):

@@ -95,6 +95,7 @@ class Policy:
 
     def show(self):
         """The wrist's picture with the jaws shut, and with them JAWS apart, for the agent to find FINGERS in."""
+        self.hands.run(self.hands.clamp())
         shut = self.wrist()
         self.hands.run(self.hands.jaw(JAWS))
         return [shut, self.wrist()]

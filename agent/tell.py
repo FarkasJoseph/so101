@@ -101,7 +101,8 @@ def tell(robot, thread):
                 for name, im in zip((b"", b"w"), live if any(robot.webcams) else [robot.page.aimed[0]]):  # b"w": the one on the wrist
                     if im is not None and im is not False and not robot.blind and (again or shown.get(name) is not im and k % 3 == 0):
                         shown[name] = im
-                        send(name + cv2.imencode(".jpg", cv2.resize(im, (640, 360), interpolation=cv2.INTER_AREA))[1].tobytes())
+                        small = cv2.resize(im, (640, 360), interpolation=cv2.INTER_AREA)
+                        send(name + cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 70])[1].tobytes())  # a packet can't be over 65 KB
                 program, due = robot.program, time.monotonic() + 1 if again else due
             except Exception:  # too much for one packet, say. The arm has nothing to do with that
                 pass
