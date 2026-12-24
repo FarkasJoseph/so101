@@ -21,9 +21,12 @@ run it.
 - [x] B2. Sim world: SO-101, coloured cubes and pads, instructions of one to three placements, and an expert to copy.
       `ba3e249`, `eaec27a`: 20,000 episodes, the expert finishes 93 to 100% of its lists
 - [x] B3. One small transformer that learns text, images, future frames and actions. `adce8d4`: 7.7M parameters
-- [ ] B4. The experiment: the arm's actions from the first step, against the arm's data last. Same model and same samples,
-      plus three versions with one part taken out
-- [ ] B5. Score them all on tables they never saw, and film the best
+- [x] B4. The experiment: the arm's actions from the first step, against the arm's data last. Same model and same samples,
+      plus three versions with one part taken out. `09e0999`: together finished 77% of its lists and the arm's data last 67%,
+      which is too close to call from two training runs each. What did matter: the recordings without a robot (77% against
+      30%), and learning to say its step (77% against 3%)
+- [x] B5. Score them all on tables they never saw, and film the best. `ec31c3a`: the best one finishes 94 to 98%, on 2,000
+      tables it never saw. [Film](pi/film.gif)
 
 **C. viser and pyroki**
 
@@ -74,11 +77,20 @@ Claude on the arm
 - You start its server by hand. If it sat in a `.mcp.json` in this folder, every Claude session here would try to reach the arm.
 - `mcp` is a new dependency of the main project.
 - The mini π1 only works under it in simulation: it needs a camera on the wrist.
+- After a Stop nothing moves until somebody presses **Go on** on the page. Before, Claude's next program ended the stop.
+- A Stop while it is picking something up opens the jaws, in case that's a finger. The thing can fall, from at most 8 cm. What
+  it already carries, it keeps.
+- A servo that reaches 55 C gets a rest. The gripper lets go at 60.
+- What you show it by hand stays in `agent/moves/`, which git ignores.
+- `keys.py` and this server both leave the gripper's limits changed, and then `arm.py` refuses to start. I left `arm.py` alone:
+  the message now says to run `uv run keys.py --release` first.
 
 Your own files
 - One line changed in `goto.py` (`a6c02d0`) and one in `arm.py` (`15c5059`), each in its own commit so it's easy to drop: see
   [the bugs](#two-bugs-in-your-files) below.
 - `arm.py` now also asks again when a message gets lost while it turns the motors on (`f7de727`).
+- `bringup.py` now says to switch the arm's power off and on after a calibration (`b9c2caa`): see the second trap
+  [below](#what-to-run-on-your-arm).
 
 pyroki
 - A page to try it on, `around.py`, sits on its own branch, `pyroki-try`, so that this one doesn't need JAX.
