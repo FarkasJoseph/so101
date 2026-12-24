@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>The arm, live</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="live.css">
+<script type="importmap">{"imports": {"three": "./three/three.module.min.js"}}</script>
+<script type="module" src="live.js"></script>
+
+<header id="top" class="off">
+  <b id="which"></b>
+  <div id="status"><strong></strong><span></span></div>
+  <div id="stop">To stop it: <span id="stopkeys"><kbd>F1</kbd> <kbd>Esc</kbd> or </span>the red button on <a target="_blank"></a></div>
+</header>
+
+<main>
+  <div>
+    <section class="feed" id="high"><canvas width="1280" height="720"></canvas><h2>From above</h2><p></p><i></i></section>
+    <section class="feed" id="low"><canvas width="1280" height="720"></canvas><h2>From the side</h2><p></p><i></i></section>
+    <section id="joints"><h2>Joints <small>how far each is behind its goal, last 20 s</small></h2><div></div></section>
+  </div>
+  <div>
+    <section id="text"><h2>What it types <small></small></h2><div id="line"></div><div id="next"><kbd></kbd><span></span></div></section>
+    <section id="twin"><h2>Where the arm thinks it is <small>from its encoders</small></h2><p id="sim">simulated</p>
+      <ul><li>where its fingertip has been</li><li class="to">where it goes next</li></ul></section>
+    <section id="map"><h2>Its map of the keys <small></small></h2><svg></svg>
+      <ul><li>landed, right key</li><li class="no">wrong key, or none</li><li class="tip">fingertip now</li></ul></section>
+    <section id="sees"><h2>What Claude sees <small>the robot's own camera, and what the next move is about</small></h2><canvas width="640" height="360"></canvas></section>
+  </div>
+  <div>
+    <section id="program"><h2>Claude's program <small></small></h2><ol></ol></section>
+    <section id="story"><h2>What happened</h2><ol></ol></section>
+  </div>
+</main>

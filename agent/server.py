@@ -37,6 +37,7 @@ from kinematics import Kinematics  # noqa: E402
 from sim_arm import SimClock  # noqa: E402
 from table import HEIGHT, WIDTH, Table  # noqa: E402
 from tasks import TASKS, desk  # noqa: E402
+from tell import tell  # noqa: E402
 from typist import PLAIN, SHIFTED, SHOW, Keyboard, Typist  # noqa: E402
 from view import View  # noqa: E402
 
@@ -145,6 +146,7 @@ class Page:
 
     def aim(self, picture, points):
         """The picture, with a dot at each of the points and a line through them."""
+        self.aimed = picture, points  # for the live page
         im, points = picture.copy(), [tuple(int(v) for v in np.round(p)) for p in points]
         for p, q in zip(points, points[1:] or points):
             cv2.line(im, p, q, (255, 0, 255), 2, cv2.LINE_AA)
@@ -188,7 +190,7 @@ class Robot:
             self.small = Policy(args.policy, self.hands, self.eye, self.camera, bus.wrist)
         self.log = Path(args.log or HERE / "logs" / time.strftime("%Y-%m-%d_%H%M%S"))
         self.log.mkdir(parents=True, exist_ok=True)
-        self.typist = None
+        self.typist, self.program = None, ""
         if not self.sim:
             self.typist = Typist(self.hands, Keyboard(), HERE.parent / "calibration" / "keyboard.json", self.interrupt)
         elif "keyboard" in bus.at:
@@ -245,6 +247,7 @@ class Robot:
         return self.answer("look")
 
     def run(self, program):
+        self.program = program  # for the live page
         self.safely(lambda: self.follow(program))
         return self.answer("run", program)
 
@@ -455,6 +458,7 @@ class Robot:
         if odd := set(text) - {*PLAIN, *SHIFTED, "\t", "\n"}:
             raise Refused(f"write: it can't type {' '.join(map(repr, sorted(odd)))}, so it hasn't typed anything")
         asked = len(self.said)
+        t.text, t.there = text, ""  # for the live page
         if t.map is None or moved:
             self.say("write: show it where the keys are. It comes forward and goes soft. Take it by the gripper, and with its tip press 1, -, Z, / and the space "
                      "bar, each in the middle")
@@ -582,6 +586,8 @@ def main():
     try:
         if args.real:
             threading.Thread(target=stop_keys, args=(robot.stop,), daemon=True).start()
+        if robot.page:
+            tell(robot, pool.submit(threading.get_ident).result())  # for the live page
         if args.program:
             if robot.page:
                 print(f"The arm is on {robot.page.view.url}" + ", and waits there for you to let it move" * args.ask)

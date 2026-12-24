@@ -181,6 +181,21 @@ What it can't do:
 
 Claude sees whatever the camera sees, so mind what is on the desk.
 
+## Watch it live
+
+```
+uv run agent/live.py
+```
+
+Open http://localhost:8020. It shows both webcams, the arm in 3D, the text and the key it is going for, its map of the keys, the
+program with the line it is at, and what happened so far. Start it before or after `server.py`. It only watches: to stop the arm
+you still need F1, Esc while it types, or the red button on the arm's own page.
+
+It has both webcams open for as long as it runs, so nothing else can use them. Another script can take the newest picture from
+http://localhost:8020/high.jpg or `low.jpg`. For `server.py --camera` close it first, or the arm won't get its camera.
+
+Claude can say on it what it is thinking: `curl -d "The h was off, so I try again" localhost:8020/note`.
+
 ## Keeping a program
 
 A program can find things itself, with `look()` and OpenCV. Then it doesn't need Claude any more. Ask for one that works
@@ -197,6 +212,7 @@ It sorted the cubes at 40 desks out of 40 that it had never seen, in about 46 s 
 - `server.py` is what you start: the tools Claude gets, and the page.
 - `hands.py` has the moves, `eyes.py` the camera's maths and calibration, and `typist.py` the typing.
 - `policy.py` runs the small model.
+- `live.py` is the live page and `page/` what it is made of. `tell.py` is how it hears from the server.
 - `table.py` is the simulated desk, `tasks.py` what to ask for at it, and `exam.py` counts how often that works.
 - `programs/` has what is worth keeping. `moves/`, what you have shown it, and `logs/`, every picture and program, stay on this
   PC.

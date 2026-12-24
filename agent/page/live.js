@@ -1,0 +1,208 @@
+// Puts what live.py sends on the page. It sends back nothing.
+import { Twin } from "./twin.js";
+
+const $ = (what, where = document) => where.querySelector(what), JOINTS = { shoulder_pan: "Base", shoulder_lift: "Shoulder", elbow_flex: "Elbow", wrist_flex: "Wrist, up and down", wrist_roll: "Wrist, turning", gripper: "Jaws" };
+const NAMES = { " ": "space", "\b": "⌫", "\n": "↵", "\t": "⇥", shift: "⇧" }, name = key => NAMES[key] ?? key.toUpperCase();
+const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+const make = (tag, props = {}, ...inside) => { const el = Object.assign(document.createElement(tag), props); el.append(...inside); return el; };
+const svg = (tag, props, ...inside) => { const el = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(props)) el.setAttribute(k, v); el.append(...inside); return el; };
+const twin = new Twin($("#twin"), name);
+let last = null;
+
+// --- the pictures ---
+
+const canvases = [$("#high canvas"), $("#low canvas"), $("#sees canvas")], busy = [];
+async function picture(data) {
+  const i = new Uint8Array(data, 0, 1)[0], canvas = canvases[i];
+  if (busy[i] || document.hidden) return;
+  busy[i] = true;
+  try {
+    const im = await createImageBitmap(new Blob([new Uint8Array(data, 1)], { type: "image/jpeg" }));
+    canvas.getContext("2d").drawImage(im, 0, 0, canvas.width, canvas.height);
+    im.close();
+    if (i === 2) aims(canvas.getContext("2d"));
+  } catch { /* half a picture: the next one is on its way */ }
+  busy[i] = false;
+}
+
+function aims(g) {  // the points the next move is about, in the robot's own picture
+  const points = last?.state?.points ?? [];
+  g.strokeStyle = g.fillStyle = "#ffb224", g.lineWidth = 2, g.font = '600 13px "Segoe UI"';
+  g.beginPath();
+  points.forEach(([x, y]) => g.lineTo(x / 2, y / 2));
+  g.stroke();
+  for (const [x, y, ahead, left] of points) {
+    g.beginPath(), g.arc(x / 2, y / 2, 5, 0, 7), g.stroke();
+    if (ahead !== undefined) g.fillText(`${ahead.toFixed(0)} mm ahead, ${Math.abs(left).toFixed(0)} ${left > 0 ? "left" : "right"}`, x / 2 + 10, y / 2 - 8);
+  }
+}
+
+function webcams(wrong) {
+  [["#high", "from above"], ["#low", "from the side"]].forEach(([id, which], i) => put($(`${id} i`), wrong[i] && `The webcam ${which} ${wrong[i]}`));
+}
+
+// --- the state ---
+
+function header({ status: [which, label, detail], state: s }) {
+  $("#top").className = which;
+  document.body.classList.toggle("sim", !!s && !s.real);
+  put($("#which"), s ? s.real ? "The real arm" : "Simulated" : "");
+  put($("#status strong"), label);
+  put($("#status span"), detail);
+  document.title = `${label} · the arm, live`;
+  $("#stop").style.display = s ? "" : "none";
+  if (!s) return;
+  $("#stopkeys").hidden = !s.real;  // a simulated one doesn't listen to them
+  put($("#stop a"), s.url.replace("http://", ""));
+  $("#stop a").href = s.url;
+  const why = !s.real ? "Your real desk. The simulated arm isn't on it" : s.blind ? "For you: the arm types by feel, and by what the computer hears" : "For you: the arm uses only the picture under “What Claude sees”";
+  for (const id of ["#high", "#low"]) put($(`${id} p`), why);
+}
+
+const rows = Object.entries(JOINTS).map(([joint, label]) => {
+  const cells = [make("span", { textContent: label }), make("b"), make("canvas"), make("b"), make("span")];
+  $("#joints div").append(...cells);
+  return { joint, cells, lag: [] };
+});
+function joints(heard) {
+  const now = performance.now();
+  for (const { joint, cells: [, angle, canvas, behind, warm], lag } of rows) {
+    const is = heard.Present_Position?.[joint], goal = heard.Goal_Position?.[joint], hot = heard.Present_Temperature?.[joint];
+    if (is === undefined) continue;
+    put(angle, joint === "gripper" ? `${is.toFixed(0)} %` : `${is.toFixed(1)}°`);
+    put(warm, hot === undefined ? "" : `${hot} °C`);
+    if (goal === undefined) continue;
+    put(behind, `${(goal - is).toFixed(1)}°`);
+    lag.push([now, goal - is]);
+    while (lag[0][0] < now - 20000) lag.shift();
+    const g = canvas.getContext("2d"), w = canvas.width = canvas.clientWidth, h = canvas.height = canvas.clientHeight, y = v => h / 2 - Math.max(-1, Math.min(1, v / 6)) * (h / 2 - 2);
+    g.strokeStyle = "#2f3a40", g.beginPath(), g.moveTo(0, h / 2), g.lineTo(w, h / 2), g.stroke();
+    g.strokeStyle = "#35d0ba", g.lineWidth = 1.5, g.beginPath();
+    for (const [t, v] of lag) g.lineTo(w - (now - t) / 20000 * w, y(v));
+    g.stroke();
+  }
+}
+
+// --- typing ---
+
+function text(m) {
+  const t = m.state?.typing, asked = t?.text ?? "", there = t?.there ?? "", signs = c => c.replaceAll("\n", "↵\n").replaceAll("\t", "⇥");
+  let good = 0;
+  while (good < there.length && there[good] === asked[good]) good++;
+  const rest = asked.slice(good), wrong = there.slice(good), on = m.key;
+  const line = $("#line"), sum = JSON.stringify([asked, there, !!on]);
+  if (line.dataset.sum !== sum) {
+    line.dataset.sum = sum;
+    line.replaceChildren(make("b", { textContent: signs(asked.slice(0, good)) }), make("s", { textContent: signs(wrong) }),
+      make(on ? "u" : "span", { textContent: signs(rest.slice(0, 1)) }), signs(rest.slice(1)));
+    if (!asked) line.textContent = t ? "Nothing to type yet" : "This arm has no keyboard in front of it";
+    const at = line.children[2];
+    if (at) line.scrollTop = at.offsetTop - line.offsetTop - line.clientHeight / 2;
+  }
+  put($("#text small"), asked ? `${good} of ${asked.length} characters are there` + (m.keys ? `, ${m.keys} keys pressed, ${m.wrong || "none"} wrong` + (m.seconds > 3 ? `, ${(m.seconds / m.keys).toFixed(1)} s each` : "") : "") : "");
+  put($("#next kbd"), on ? name(on) : "");
+  put($("#next span"), on ? { "\b": "taking one back", shift: "for the next key" }[on] ?? "is next" : "");
+}
+
+let caps = null, keys = null;
+const spots = svg("g", {}), tip = svg("circle", { id: "tip", r: .2 });
+function map(m) {
+  const t = m.state?.typing, blind = !t || !t.text && !t.map && !m.state.blind;
+  $("#map").hidden = blind, $("#sees").hidden = !blind;
+  if (!t) return;
+  if (!caps) {
+    caps = {};
+    for (const [key, [x, y, wide]] of Object.entries(t.keys)) {
+      caps[key] = svg("g", {}, svg("rect", { x: x - wide / 2 + .05, y: y - .45, width: wide - .1, height: .9, rx: .12 }), svg("text", { x, y }, name(key)));
+      caps[key].classList.toggle("side", ["\b", "\t", "\n", "shift"].includes(key));
+    }
+    $("#map svg").setAttribute("viewBox", "-.65 -.6 15.3 5.2");
+    $("#map svg").append(...Object.values(caps), spots, tip);
+  }
+  const got = new Set(m.state.said.flatMap(s => s.match(/^write: got (.*)/)?.[1].replace("the space bar", " ").toLowerCase() ?? [])), learning = !t.map;
+  for (const [key, cap] of Object.entries(caps)) {
+    cap.classList.toggle("to", key === m.key || learning && got.has(key));
+    cap.classList.toggle("show", learning && "1-z/ ".includes(key));
+  }
+  put($("#map small"), learning ? `somebody has to show it the five outlined keys: ${got.size} so far` : m.off ? `since it was shown them it has moved ${m.off}` : "worked out from the five it was shown");
+  if (keys !== JSON.stringify(m.spots)) {
+    keys = JSON.stringify(m.spots);
+    spots.replaceChildren(...m.spots.map(([cx, cy, right], i, all) => svg("circle", { cx, cy, r: .1, class: right ? "" : "no", opacity: .35 + .65 * i / all.length })));
+  }
+  const over = !learning && twin.over;
+  tip.style.display = over ? "" : "none";
+  if (over) tip.setAttribute("cx", over[0]), tip.setAttribute("cy", over[1]), tip.setAttribute("r", .16 + Math.max(0, Math.min(1, over[2] / 80)));
+}
+
+// --- the program, and what happened ---
+
+const WORDS = /("""[^]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(#.*)|\b(write|pick|place|push|grab|drop|watch|again|wait|look|mm|pixel|policy|print)(?=\()/g;
+let shown = "";
+function program({ program: code, line }) {
+  const list = $("#program ol");
+  if (code !== shown) {
+    shown = code;
+    let from = 0;
+    const parts = [];
+    for (const m of code.matchAll(WORDS)) {
+      parts.push([null, code.slice(from, m.index)], [m[1] ? "q" : m[2] ? "i" : "em", m[0]]);
+      from = m.index + m[0].length;
+    }
+    const lines = [[]];
+    for (const [tag, text] of [...parts, [null, code.slice(from)]]) text.split("\n").forEach((piece, i) => {
+      if (i) lines.push([]);
+      if (piece) lines.at(-1).push(tag ? make(tag, { textContent: piece }) : piece);
+    });
+    list.replaceChildren(...lines.map(inside => make("li", {}, make("div", {}, ...inside))));
+  }
+  const now = line && list.children[line - 1];
+  if (now === list.now) return;
+  list.now?.classList.remove("now");
+  now?.classList.add("now");
+  now?.scrollIntoView({ block: "nearest" });
+  list.now = now;
+  put($("#program small"), now ? `at line ${line}` : code ? "done" : "none yet");
+}
+
+const story = new Map();
+function events(news) {
+  const list = $("#story ol"), low = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+  for (const e of news) {
+    if (!story.has(e.id)) {
+      story.set(e.id, make("li", { className: e.kind }, make("span")));
+      story.get(e.id).dataset.at = e.at;
+      list.append(story.get(e.id));
+    }
+    put(story.get(e.id).firstChild, e.text.replace(/^write: /, ""));
+  }
+  if (low) list.scrollTop = list.scrollHeight;
+}
+
+// --- the line to live.py ---
+
+function connect() {
+  const line = new WebSocket(`ws://${location.host}/feed`);
+  line.binaryType = "arraybuffer";
+  line.onopen = () => { story.clear(); $("#story ol").replaceChildren(); };
+  line.onmessage = ({ data }) => {
+    if (typeof data !== "string") return picture(data);
+    const m = JSON.parse(data);
+    if (m.webcams) return webcams(m.webcams);
+    if (m.events) return events(m.events);
+    last = m;
+    header(m);
+    text(m);
+    map(m);
+    if (!m.state) return;
+    joints(m.state.heard);
+    program(m.state);
+    const q = Object.keys(JOINTS).map(j => m.state.heard.Present_Position?.[j] ?? 5);
+    twin.show(q, m.state, m.key, m.spots);
+  };
+  line.onclose = () => {
+    header({ status: ["off", "This page has lost live.py", "It carries on by itself once that runs again"], state: last?.state });
+    webcams(["is not to be had: live.py has stopped", "is not to be had: live.py has stopped"]);
+    setTimeout(connect, 1000);
+  };
+}
+connect();
