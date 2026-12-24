@@ -29,8 +29,7 @@ are kept in `vla/recordings/`, on this PC only. You can watch them: they are pla
 **2. Train, about TRAINTIME.** Stop the arm's server first, and leave the laptop plugged in:
 
 ```
-cd vla
-uv run train.py put_the_eraser_on_the_note
+uv run --project vla vla/train.py put_the_eraser_on_the_note
 ```
 
 The first time it downloads SmolVLA, about 2 GB. It saves every 5,000 steps, so you can stop early.
@@ -54,5 +53,5 @@ To see it without the real arm, leave out `--real` and the cameras and add `--ta
 - LeRobot keeps the learning half in 16-bit numbers. A small step gets lost in those, so `train.py` uses 32.
 - An example has to end with the arm folded away. That is the only way the model can say that it is done.
 
-For a bigger model on a rented card, `uv run dataset.py put_the_eraser_on_the_note` turns the same recordings into a LeRobot
+For a bigger model on a rented card, `uv run --project vla vla/dataset.py put_the_eraser_on_the_note` turns the same recordings into a LeRobot
 dataset.

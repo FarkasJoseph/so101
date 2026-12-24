@@ -539,7 +539,8 @@ class Robot:
 
     def demo(self, ask):
         from demo import Demo
-        return Demo(self.hands, self.now, ask)
+        kept = HERE.parent / "vla" / "recordings" / ("sim" if self.sim else "")  # the real arm's model shouldn't learn from a simulated one
+        return Demo(self.hands, self.now, ask, kept)
 
     def see(self):
         self.hands.run(self.hands.park())

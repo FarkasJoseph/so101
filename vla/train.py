@@ -1,4 +1,4 @@
-"""Teaches SmolVLA what demo() recorded:   uv run train.py put_the_eraser_on_the_note
+"""Teaches SmolVLA what demo() recorded:   uv run --project vla vla/train.py put_the_eraser_on_the_note
 
 SmolVLA is a small language model that can see, and a network beside it that turns what the first one makes of the pictures and
 the sentence into the next 50 goals for the arm. Only the second one learns here. What the first one's eyes make of a picture

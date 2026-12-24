@@ -8,7 +8,8 @@ for that last one, and at 01:44 on the 24th you said go. Branch `night-shift`, p
 
 Every time, first: clear the desk around the arm, plug in its 12 V, stop anything else that talks to it, and run
 `uv run keys.py --release`. My programs change the gripper's limits, and that puts them back. All commands are from the repo's
-folder. STOP on the page and F1 in any window stop the arm. With a finger in the jaws: hand under the arm, pull the 12 V plug.
+folder. In 2 to 5, STOP on the page and F1 in any window stop the arm. In a lab neither does: there it is
+Ctrl+C in the lab's own terminal, so keep that window in front. With a finger in the jaws: hand under the arm, pull the 12 V plug.
 
 **1. Labs 1 to 3**, for the three lectures you've seen, 15 to 20 minutes each. They haven't run on the real arm yet, but none
 of the 11 brings the wrist camera near the arm or the desk (I ran each one in simulation with the camera's plate on).

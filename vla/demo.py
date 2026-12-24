@@ -1,20 +1,23 @@
 """Records the arm as it does a job, for a model to learn it from: demo(ask) in a program for ../agent/server.py. 25 times a second
-it keeps what both cameras see, where the joints are and what they are told. train.py makes a LeRobot dataset of it.
+it keeps what both cameras see, where the joints are and what they are told. train.py learns from that.
 """
 import json
 import queue
 import re
 import shutil
+import sys
 import threading
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-from arm import read_arm
-from hands import gap
-
 HERE = Path(__file__).parent
+sys.path += [str(HERE.parent), str(HERE.parent / "agent")]
+
+from arm import read_arm  # noqa: E402
+from hands import gap  # noqa: E402
+
 FPS, SIZE = 25, (640, 360)
 START = 40  # mm between the fingertips when a job begins. What was left from the last one would say something about this one
 SHUT = -20  # mm: what the jaws are told when they clamp. A model that says less than 0 means that too
