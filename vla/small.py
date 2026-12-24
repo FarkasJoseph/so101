@@ -146,7 +146,7 @@ def main():
             each = (time.time() - t0) / step
             print(f"step {step}, {torch.cuda.max_memory_reserved() / 1e9:.1f} GB, off by {torch.stack(losses[-200:]).mean():.4f}, {each:.2f} s a step, {each * (args.steps - step) / 60:.0f} minutes to go", flush=True)
         if step % 2000 == 0 or step == args.steps:
-            torch.save(dict(net=net.state_dict(), words=net.words, asks=sorted(a for a in set(asks) if asks.count(a) > 9)), out / "small.pt")
+            torch.save(dict(net=net.state_dict(), words=net.words, asks=sorted(a for a in set(asks) if asks.count(a) > 4)), out / "small.pt")
 
 
 if __name__ == "__main__":
