@@ -94,7 +94,7 @@ uv run agent/server.py --real --camera USB --wrist Innomaker --policy pi/runs/fi
 `calibrate()` then also takes two pictures from the wrist, and Claude points out the fingers in them. That is all it needs to
 turn and shift the picture until it looks like the one the model learned with, so there is nothing to train again. A camera on
 the other side of the gripper works too: the arm is its own mirror image, so the model gets to see and to move everything
-mirrored. With the camera on that other side it finished 36 of 40 simulated jobs. It stops when the arm pushes against something.
+mirrored. With the camera on that other side it finished 119 of 158 simulated jobs of one cube each. It stops when the arm pushes against something.
 
 A model that isn't made for cubes is in [`vla/`](../vla/README.md): SmolVLA, taught by the arm's own picks. `--policy` takes
 that one too.

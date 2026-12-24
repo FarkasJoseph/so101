@@ -90,6 +90,19 @@ keys first, and the page says when.
 
 B2 goes first, because training needs the hours.
 
+**E. The night of the 24th, with you at the arm until 4:45**
+
+- [x] E1. Type on your real keyboard. `01f897f`: six texts, 205 characters, all right in the end. It first stopped by itself
+      three times, because a motor that has stood still for a while reports its angle late. Fixed, and the simulation has it now
+- [x] E2. One page in Jarvis style for everything, with a Stop, the green button and a box to send it a text. `2870a76` to
+      `6657cd3`. Since `7e13aaa` it shows both of the arm's cameras live. That part has only run with simulated cameras
+- [x] E3. Pick something up by looking. Your eraser, second try, 04:38. [Film](agent/logs/first_pick.mp4), on this PC only
+- [x] E4. A calibration that fits the real arm. `f546b0b`: ten touches on the desk count most now, since the arm's idea of a
+      place in the air is about a centimetre off from the one on the desk. Yours is in `calibration/eye.json`, made from
+      last night's touches
+- [x] E5. The mini π1 with your wrist camera, which sits on the other side than its own. `607ac34`, in simulation
+- [ ] E6. A real VLA, taught by the arm's own picks. `5cdf623`, `6b6db90`, [vla/README.md](vla/README.md)
+
 ## Decisions I made for you
 
 Labs
@@ -141,6 +154,19 @@ Claude on the arm
 - `keys.py` and this server both leave the gripper's limits changed, and then `arm.py` refuses to start. I left `arm.py` alone:
   the message now says to run `uv run keys.py --release` first.
 
+The night of the 24th
+- The page took viser's place for the real arm. The simulation still has viser, to drag the arm by hand.
+- The Send box is also there after a Stop or a bump, since the next text waits for **Go on** anyway.
+- The first two presses of a text may go unheard, because your Bluetooth keyboard sleeps. The arm presses again and doesn't
+  take that for a wrong map.
+- When it calibrates, the gripper is turned the other way than before: at the old turn the wrist camera's plate would have hit
+  the shoulder.
+- `--camera` and `--wrist` take a part of a webcam's name. Windows gave them new numbers when you plugged one in.
+- The VLA learns from the arm's own picks, so you don't need a leader arm. It has its own environment, `vla/`, with the
+  graphics card's build of PyTorch.
+- I trained it with a loop of my own in place of LeRobot's, because that was too slow for one night on your card.
+- You asked for the push at 04:46. What I committed after that is only on this PC.
+
 Your own files
 - One line changed in `goto.py` (`a6c02d0`) and one in `arm.py` (`15c5059`), each in its own commit so it's easy to drop: see
   [the bugs](#two-bugs-in-your-files) below.
@@ -153,9 +179,11 @@ pyroki
 
 ## What to run on your arm
 
-**Can the mini π1 go on it? Not this one, but its recipe can.** It needs a camera on the wrist, and yours isn't mounted yet.
-And the first one had only ever seen one tidy room: give the simulated table a brown top and it finished 1% of its jobs. So I
-trained it further in rooms that change all the time, and now it finishes 92% on that brown table and 94% on the tidy one.
+**Can the mini π1 go on it? Yes, as an experiment.** Everything it needs is there since you plugged in the wrist camera: the
+code lines both pictures up with the ones it learned with. The first one had only ever seen one tidy room: give the simulated
+table a brown top and it finished 1% of its jobs. So I trained it further in rooms that change all the time, and now it finishes
+92% on that brown table and 94% on the tidy one. In Claude's simulated desk, with a wrist camera where yours is, it finished
+119 of 158 jobs of one cube each. No real room yet.
 [pi/README.md](pi/README.md#getting-it-onto-the-real-arm) has the whole table and the next steps. Somebody else trained in
 MuJoCo only and got a cube right [7 times out of 10](https://github.com/mintaeshkim/pick_and_place) on a real SO-101.
 
@@ -173,9 +201,9 @@ The first number in a cell is from [one paper](https://arxiv.org/abs/2610.37170)
 [another owner](https://github.com/Yufeng1216/Lerobot_so101), and the last column from
 [RoboColosseum](https://arxiv.org/abs/2611.02497), a big test that came out in November.
 
-**The plan I'd follow:** mount the wrist camera, record one job 50 times, and train two models on the same recordings:
-SmolVLA overnight on your laptop and π0.5 on a rented card for about $18. I can run both while you watch. If neither is good
-enough, record 50 more, and ACT joins in.
+**The plan I'd follow:** let the arm record one job 50 times with its own picks ([vla/](vla/README.md), about 25 minutes), and
+train SmolVLA on that on your laptop. If it's fun but not good enough, train π0.5 on the same recordings on a rented card for
+about $18: `vla/dataset.py` makes the dataset for it. I can run both while you watch, and I rent nothing without your yes.
 
 1. **π0.5 is the strongest.** The other owner trained it for
    [about $18](https://github.com/Yufeng1216/Lerobot_so101/blob/HEAD/docs/07_pi05.md) in 7 hours. Set LeRobot to 3,000 steps
