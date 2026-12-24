@@ -43,19 +43,20 @@ class Policy:
 
     def do(self, ask, say=print):
         """A skill for Hands. It is done when it has folded the arm away again, as it was at the end of every recording."""
-        hands, sent, away, shut, had = self.hands, deque(maxlen=HZ // 5), False, False, False
+        hands, sent, away, had = self.hands, deque(maxlen=HZ // 5), False, False
         if hands.holding():
             raise Refused("it is holding something: put that down first")
         yield from hands.go(PARK)
         yield from hands.jaw(START)
         for _ in range(LONGEST * FPS // self.steps):
             goals = self.plan(ask)[:self.steps]
-            yield from follow(hands, goals, 1 / FPS, -5, FASTEST, sent)  # -20 is shut, and after a miss the examples open the jaws to 8
-            home, shut, had = np.abs(goals[-1][:5] - PARK).max() < 5, shut or goals[:, 5].min() < -5, had or hands.held
+            yield from follow(hands, goals, 1 / FPS, -10, FASTEST, sent)  # -20 is shut, and after a miss the examples open the jaws to only 8
+            home, had = np.abs(goals[-1][:5] - PARK).max() < 5, had or hands.held
             if home and away and not hands.grip.closed:
-                if had or not shut:
+                if had:
                     break
-                away = False  # the jaws shut on nothing, and it came home as if it were done: once more
+                away = False  # it came home without ever holding anything, as if it were done: once more
+                yield from hands.jaw(START)
             away = away or not home
         else:
             say(f"policy: it hadn't finished after {LONGEST} s")

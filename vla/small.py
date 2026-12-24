@@ -16,6 +16,7 @@ import numpy as np
 import torch
 from torch import nn
 from torchvision.models import resnet18
+from torchvision.ops import FrozenBatchNorm2d
 
 import drive
 from dataset import film
@@ -29,6 +30,11 @@ CHUNK = 50  # goals, 25 a second
 WIDE = 256  # numbers for each spot, word or goal
 
 
+def split(ask):
+    """Its words, each with its place: `the cap on the box` isn't `the box on the cap`."""
+    return [f"{i} {word}" for i, word in enumerate(ask.lower().split())]
+
+
 def layers(kind, n):
     return nn.ModuleList(kind(WIDE, 8, 4 * WIDE, .1, "gelu", batch_first=True, norm_first=True) for _ in range(n))
 
@@ -37,7 +43,7 @@ class Small(nn.Module):
     def __init__(self, words, scale, pretrained=False):
         """words: all that it will know. scale: [state or goal, mean or spread, 6 numbers]."""
         super().__init__()
-        net = resnet18(weights="DEFAULT" if pretrained else None)
+        net = resnet18(weights="DEFAULT" if pretrained else None, norm_layer=FrozenBatchNorm2d)  # a few recordings would spoil its batch norms
         self.words, self.eyes = words, nn.Sequential(net.conv1, net.bn1, net.relu, net.maxpool, net.layer1, net.layer2, net.layer3)
         self.spot, self.where = nn.Linear(256, WIDE), nn.Parameter(torch.randn(1, len(CAMERAS) * 12 * 20, WIDE) * .02)
         self.word, self.joints = nn.Embedding(len(words) + 1, WIDE, padding_idx=0), nn.Linear(6, WIDE)
@@ -47,14 +53,9 @@ class Small(nn.Module):
         self.register_buffer("scale", torch.as_tensor(scale, dtype=torch.float32))
         self.register_buffer("photos", torch.tensor([[.485, .456, .406], [.229, .224, .225]]).view(2, 3, 1, 1))  # what it is used to
 
-    def train(self, on=True):
-        super().train(on)
-        self.eyes.eval()  # a few recordings would spoil its batch norms
-        return self
-
     def spell(self, asks):
         """Sentences as numbers, one for each word."""
-        rows = [[self.words.index(w) + 1 for w in ask.lower().split()] for ask in asks]
+        rows = [[self.words.index(w) + 1 for w in split(ask)] for ask in asks]
         return torch.tensor([r + [0] * (max(map(len, rows)) - len(r)) for r in rows])
 
     def forward(self, pictures, state, words):
@@ -85,8 +86,8 @@ class Policy(drive.Policy):
         self.knows, self.hands, self.now = " and ".join(f'"{ask}"' for ask in saved["asks"]), hands, now
 
     def plan(self, ask):
-        if strange := {*ask.lower().split()} - {*self.net.words}:
-            raise Refused(f"policy: it has never heard {', '.join(strange)}")
+        if {*split(ask)} - {*self.net.words}:
+            raise Refused(f"policy: it only knows {self.knows}")
         pictures = torch.tensor(np.stack([shrink(im)[..., ::-1] for im in self.now()]).copy(), device=self.on).permute(0, 3, 1, 2)[None] / 255
         with torch.inference_mode():
             goals = self.net(pictures, torch.tensor(state(self.hands), dtype=torch.float32, device=self.on)[None], self.net.spell([ask]).to(self.on))[0]
@@ -117,14 +118,11 @@ def main():
         print(f"\rLooking at recording {len(states)} of {len(demos)}", end="", flush=True)
 
     every = np.concatenate(rows)
-    net = Small(sorted({w for ask in asks for w in ask.lower().split()}), np.stack([every.mean(0), every.std(0) + .01], 1), True).cuda()
+    net = Small(sorted({w for ask in asks for w in split(ask)}), np.stack([every.mean(0), every.std(0) + .01], 1), True).cuda()
     words, which = net.spell(asks).cuda(), torch.tensor(which).cuda()
     states, goals = [torch.tensor(np.concatenate(x)).cuda() for x in (states, goals)]
     goals = (goals - net.scale[1, 0]) / net.scale[1, 1]
-    for m in net.eyes.modules():
-        if isinstance(m, nn.BatchNorm2d):
-            m.requires_grad_(False)
-    groups = [dict(params=[p for q, p in net.named_parameters() if p.requires_grad and q.startswith("eyes") == eyes], lr=lr) for eyes, lr in ((True, 4e-5), (False, 2e-4))]
+    groups = [dict(params=[p for q, p in net.named_parameters() if q.startswith("eyes") == eyes], lr=lr) for eyes, lr in ((True, 4e-5), (False, 2e-4))]
     opt = torch.optim.AdamW(groups, weight_decay=1e-2, fused=True)
     rate = torch.optim.lr_scheduler.LambdaLR(opt, lambda i: min((i + 1) / 500, .02 + .98 * (1 + math.cos(math.pi * i / args.steps)) / 2))
     print(f"\n{len(pictures)} pictures of each camera, {sum(p.numel() for p in net.parameters()) / 1e6:.0f} million numbers to learn", flush=True)

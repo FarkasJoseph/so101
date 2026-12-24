@@ -19,7 +19,7 @@ from hands import gap  # noqa: E402
 
 FPS, SIZE = 25, (640, 360)
 START = 40  # mm between the fingertips when a job begins. What was left from the last one would say something about this one
-SHUT = -20  # mm: what the jaws are told when they clamp. A model that says less than 0 means that too
+SHUT = -20  # mm: what the jaws are told when they clamp. A model that says less than -10 means that too
 CAMERAS = "camera1", "camera2"  # SmolVLA's names: the one that looks at the desk, and the one on the wrist
 
 
