@@ -39,7 +39,12 @@ def make(asks, rows):
     config.input_features = {"observation.state": PolicyFeature(FeatureType.STATE, (6,)), **{f"observation.images.{c}": picture for c in CAMERAS}}
     config.output_features, config.device = {"action": PolicyFeature(FeatureType.ACTION, (6,))}, "cuda"
     stats = {k: {"mean": rows[:, i].mean(0), "std": rows[:, i].std(0) + 1e-3} for i, k in enumerate(("observation.state", "action"))}
-    return SmolVLAPolicy.from_pretrained(base, config=config), *make_pre_post_processors(config, dataset_stats=stats), stats
+    net = SmolVLAPolicy.from_pretrained(base, config=config)
+    m = net.model
+    with torch.no_grad():  # it learned from arms calibrated the old way, that counted shoulder_lift and wrist_roll backwards
+        for w in (m.state_proj.weight.T, m.action_in_proj.weight.T, m.action_out_proj.weight, m.action_out_proj.bias):
+            w[[1, 4]] *= -1
+    return net, *make_pre_post_processors(config, dataset_stats=stats), stats
 
 
 @torch.no_grad()
