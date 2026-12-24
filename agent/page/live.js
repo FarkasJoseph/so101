@@ -144,6 +144,42 @@ function text(m) {
   line.scrollTop = line.children[2].offsetTop - line.offsetTop - line.clientHeight / 2;
 }
 
+// a text of one's own for the arm. The box is only there while the arm is ready, so what the arm presses can't get into it or send it
+const box = $("#box"), draft = $("#box textarea"), PLAINER = [[/[\u2018\u2019\u201a\u2032]/g, "'"], [/[\u201c\u201d\u201e\u2033]/g, '"'], [/[\u2010-\u2015\u2212]/g, "-"], [/\u2026/g, "..."], [/\u00a0/g, " "], [/\r\n?/g, "\n"]];
+const plainer = text => PLAINER.reduce((text, [odd, plain]) => text.replace(odd, plain), text);
+let sendable = false, sentAt = -1e4;
+function compose() {
+  const { signs, sticky } = last.state.typing, text = draft.value, can = new Set([...Object.keys(signs), ...Object.values(signs), " ", "\n"]);
+  const odd = [...new Set(text)].filter(c => !can.has(c)), shifts = [...text].filter(c => c in signs).length, seconds = Math.round(1.3 * (text.length + shifts));
+  sendable = !!text.trim() && !odd.length && text.length <= 1000;
+  $("#box button").disabled = !sendable;
+  $("#box p").className = odd.length || text.length > 1000 ? "no" : "";
+  put($("#box p"), odd.length ? `it can't type ${odd.map(c => c === "\t" ? "Tab" : c).join("  ")}` : text.length > 1000 ? `${text.length} characters: 1000 is the most`
+    : text && `about ${seconds < 60 ? "" : `${Math.floor(seconds / 60)} min `}${seconds % 60} s` + (shifts && !sticky ? ". Needs Sticky Keys: press Shift five times" : ""));
+}
+function boxed(m) {
+  const t = m.state?.typing, on = !!t && m.status[0] === "ready" && !m.sending && performance.now() - sentAt > 1000;
+  if (on === box.hidden) {
+    if (on && t.there === draft.value) draft.value = "";  // that one is done
+    box.hidden = !on, $("#line").hidden = on;
+  }
+  if (on) compose();
+  return on;
+}
+function send() {
+  compose();
+  if (box.hidden || !sendable) return;
+  line.send(JSON.stringify({ write: draft.value, moved: $("#box input").checked }));
+  sentAt = performance.now(), $("#box input").checked = false, draft.blur(), box.hidden = true, $("#line").hidden = false;  // the arrow key that starts the arm must not be meant for the box
+}
+draft.oninput = () => {
+  const at = draft.selectionStart, text = draft.value;
+  if (plainer(text) !== text) draft.value = plainer(text), draft.selectionStart = draft.selectionEnd = plainer(text.slice(0, at)).length;
+  compose();
+};
+draft.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) e.preventDefault(), e.repeat || send(); };
+$("#box button").onclick = send;
+
 let caps = null, keys = null, hit = "[]";
 const spots = svg("g", {}), tip = svg("circle", { id: "tip", r: .2 });
 function pulse(key, right) {
@@ -155,7 +191,7 @@ function pulse(key, right) {
 
 function map(m) {
   const s = m.state, t = s?.typing;
-  $("#text").hidden = !t || !t.text && !s.blind;
+  $("#text").hidden = !boxed(m) && (!t || !t.text && !s.blind);
   $("#map").hidden = !t || !t.text && !s.blind;
   $("#sees").hidden = !s || s.blind || own !== 2 || !s.real && !s.points?.length && !$("#map").hidden;
   if (!t) return;
@@ -220,10 +256,10 @@ function program({ program: code, line }) {
 
 // what was really sent to the servos: tell.py overhears it. A line for each tenth of a second or so in which that changed
 const FIVE = Object.entries(JOINTS).slice(0, 5), moves = $("#moves div"), WORD = { " ": "space", "\b": "Backspace", "\n": "Enter", "\t": "Tab", shift: "Shift" };
-let sent = [], sentAt = 0, was = null, doing = "";
+let sent = [], lineAt = 0, was = null, doing = "";
 function commands({ status: [which], state: s, key }) {
   const goals = FIVE.map(([joint]) => s.heard.Goal_Position?.[joint] ?? NaN), now = performance.now(), last = s.said.at(-1) ?? "";
-  if (now - sentAt < 120 || !goals.some((v, i) => !(Math.abs(v - sent[i]) < .1)) || goals.some(isNaN)) return;
+  if (now - lineAt < 120 || !goals.some((v, i) => !(Math.abs(v - sent[i]) < .1)) || goals.some(isNaN)) return;
   const at = which === "typing" && twin.tipAt(goals), [aside, up] = at && was ? [Math.hypot(at[0] - was[0], at[1] - was[1]), at[2] - was[2]] : [1, 0];
   was = at;
   const under = at && Object.entries(s.typing.keys).find(([, [x, y, wide]]) => Math.abs(at[0] - x) < wide / 2 && Math.abs(at[1] - y) < .5)?.[0], call = k => WORD[k] ?? k.toUpperCase();
@@ -233,7 +269,7 @@ function commands({ status: [which], state: s, key }) {
   const d = new Date(), time = `${d.toTimeString().slice(0, 8)}.${Math.floor(d.getMilliseconds() / 100)}`;
   moves.append(make("p", {}, time, ...FIVE.flatMap(([, [label]], i) => [` ${label}`, make("b", { textContent: goals[i].toFixed(1).padStart(6) })])));
   while (moves.children.length > 60) moves.firstChild.remove();
-  sent = goals, sentAt = now;
+  sent = goals, lineAt = now;
 }
 
 const story = new Map();

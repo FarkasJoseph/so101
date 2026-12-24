@@ -5,8 +5,8 @@ itself. On its own it can run before and after that too.
     curl -d "The h was off" localhost:8020/note   puts a line of yours on the page, for whoever drives the arm
     curl -o now.jpg localhost:8020/high.jpg       the newest picture of a webcam, high or low: only one program at a time can open those
 
-What it shows comes from tell.py, inside the server, and Stop and the green button go back there. The pictures go to nobody but this
-computer.
+What it shows comes from tell.py, inside the server, and Stop and the green button go back there. A text to type goes to the server's own
+tool `run`, like a program of Claude's. The pictures go to nobody but this computer.
 """
 import argparse
 import asyncio
@@ -158,7 +158,7 @@ class Story:
     def __init__(self):
         self.events, self.ids, self.n, self.message, self.runs = [], count(1), 0, "", 0
         self.sender, self.layout, self.at, self.was, self.status = None, None, 0, None, ("off", "offline", "")
-        self.picture, self.pictures = b"", 0  # what the robot's own camera saw last
+        self.picture, self.pictures, self.sending = b"", 0, False  # what the robot's own camera saw last. Is a text from the page under way?
         self.lent = None, 0  # the number of the webcam that this is, and when the server last said so
         self.line = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.line.bind(("127.0.0.1", TOLD))
@@ -195,6 +195,26 @@ class Story:
             if self.was and self.was["stopped"]:
                 break
 
+    def write(self, text, moved):
+        """Has the arm type a text from the page. One at a time, and only what it can type."""
+        signs = self.layout["signs"]
+        if self.sending or self.status[0] != "ready" or not 0 < len(text) <= 1000 or {*text} - {*signs, *signs.values(), " ", "\n"}:
+            return
+        self.sending = True  # repr() makes a string of it, whatever is in it: never code
+        threading.Thread(target=lambda: asyncio.run(self.run(f"write({text!r}{', moved=True' * bool(moved)})")), daemon=True).start()
+
+    async def run(self, program):
+        import httpx2
+        from mcp.client import Client
+        from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
+        patient = create_mcp_http_client(timeout=httpx2.Timeout(30, read=None))  # a call that times out would stop the arm
+        try:
+            async with Client(streamable_http_client(f"http://127.0.0.1:{self.layout['port']}/mcp", http_client=patient)) as server:
+                await server.call_tool("run", dict(program=program))
+        except Exception:
+            self.add("state", "the server didn't answer")
+        self.sending = False
+
     def listen(self):
         while True:
             try:
@@ -211,7 +231,7 @@ class Story:
                 self.add("state", dict(off="the server has gone", lost="arm disconnected", stopped="somebody stopped it")[status[0]])
             self.status = status
             down = self.down if time.monotonic() - self.pressed_at < .3 else []
-            self.message = json.dumps(dict(status=status, down=down, right=self.right, state=self.was, spots=self.spots[-80:], key=status[0] == "typing" and wanted(self.was["typing"])))
+            self.message = json.dumps(dict(status=status, down=down, right=self.right, state=self.was, spots=self.spots[-80:], sending=self.sending, key=status[0] == "typing" and wanted(self.was["typing"])))
             self.n += 1
 
     def hear(self, sender, s):
@@ -252,7 +272,7 @@ class Story:
             left = [key for key in ("1", "-", "Z", "/", "space") if f"write: got {'the space bar' if key == 'space' else key}." not in said]
             return "you", "waiting", f"press {'  '.join(left)} with its tip"
         if "click where this should go" in said:
-            return "you", "waiting", "turn on Sticky Keys: press Shift five times" if s["typing"]["shiftless"] else "click where the text goes, then press the right arrow key"
+            return "you", "waiting", "turn on Sticky Keys: press Shift five times" if {*s["typing"]["text"]} & {*s["signs"]} and not s["typing"]["sticky"] else "click where the text goes, then press the right arrow key"
         return ("typing", "typing", "") if last == "write: typing now" else ("moving", "moving", "")
 
     def see(self, s):
@@ -327,6 +347,8 @@ def site(webcams, story):
             what = await ws.receive_json()
             if what == "stop":
                 threading.Thread(target=story.stop).start()  # goes on when the page is closed right after it
+            elif "write" in what:
+                story.write(what["write"], what["moved"])
             else:
                 story.send(what["go"])
 
