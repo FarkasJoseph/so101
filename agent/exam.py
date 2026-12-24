@@ -56,7 +56,7 @@ def sit(task, seed, args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--tasks", default=",".join(t for t in TASKS if t not in ("drawer", "tidy", "empty")))
+    ap.add_argument("--tasks", default=",".join(t for t in TASKS if t not in ("drawer", "email", "tidy", "empty")))
     ap.add_argument("--seeds", type=int, default=1, help="desks for each task")
     ap.add_argument("--first", type=int, default=0, help="the first of them")
     ap.add_argument("--model", default="opus")

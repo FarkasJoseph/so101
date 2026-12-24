@@ -3,6 +3,7 @@ pixels: eyes.py turns those into places, and hands.py into motion.
 
     uv run agent/server.py                      a simulated arm, at a desk with things on it
     uv run agent/server.py --real --camera 1    the real arm, and a webcam on a stand that looks at the desk in front of it
+    uv run agent/server.py --real               the real arm at a keyboard: without a camera it can only type
     claude --mcp-config agent/mcp.json          then, in a second terminal: ask it for something
 
 The page it opens shows the arm, what the agent is aiming at, and a stop button. The agent gets here over MCP, the usual way to
@@ -17,6 +18,7 @@ import threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
+from os.path import commonprefix
 from pathlib import Path
 
 import cv2
@@ -35,6 +37,7 @@ from kinematics import Kinematics  # noqa: E402
 from sim_arm import SimClock  # noqa: E402
 from table import HEIGHT, WIDTH, Table  # noqa: E402
 from tasks import TASKS, desk  # noqa: E402
+from typist import SHOW, Keyboard, Typist  # noqa: E402
 from view import View  # noqa: E402
 
 PORT = 8013
@@ -79,6 +82,17 @@ policy(ask)              It takes over for a few seconds, looking through its ow
                          Cubes and pads can be red, green, blue, yellow, purple or orange. Returns the step it says it is on: "nothing"
                          when it takes the job for done. It can be wrong about that, so look"""
 
+
+TYPING = """
+
+There is a keyboard in front of the arm, this computer's own:
+
+write(text)              Types that on it with a fingertip, about a second for each character. \\n is Enter and \\t is Tab. It goes to wherever
+                         the cursor is: the arm waits until the person has clicked there and pressed the right arrow key, so tell them to do that
+                         before you start. The first time they also have to show the arm five keys. Its page says how. moved=True asks for
+                         that again, for when the keyboard has moved. It only has what is on a US keyboard, and for capitals and signs like
+                         ? ! @ : somebody has to switch on Windows' Sticky Keys: press Shift five times, and say yes. Sending it is up to the
+                         person"""
 
 STOPPED = "Somebody stopped the arm. It holds where it is. Ask them before you go on: they also have to press Go on, on its page."
 
@@ -156,7 +170,8 @@ class Robot:
             bus = Table(things, args.view, clock=clock)
             self.camera = bus.picture
         else:
-            self.camera = Webcam(args.camera).picture
+            self.camera = Webcam(args.camera).picture if args.camera is not None else lambda: cv2.putText(
+                np.zeros((HEIGHT, WIDTH, 3), np.uint8), "No camera: start this with --camera 1", (250, 380), cv2.FONT_HERSHEY_SIMPLEX, 1.3, (255, 255, 255), 2)
         self.bus, kin = bus, bus.kin if self.sim else Kinematics.load(args.id)
         self.page = None if args.fast else Page(kin, self.stop)
         self.hands = Hands(bus, kin, clock, self.show if self.page else None)
@@ -171,6 +186,11 @@ class Robot:
             self.small = Policy(args.policy, self.hands, self.eye, self.camera, bus.wrist)
         self.log = Path(args.log or HERE / "logs" / time.strftime("%Y-%m-%d_%H%M%S"))
         self.log.mkdir(parents=True, exist_ok=True)
+        self.typist = None
+        if not self.sim:
+            self.typist = Typist(self.hands, Keyboard(), HERE.parent / "calibration" / "keyboard.json", self.interrupt)
+        elif "keyboard" in bus.at:
+            self.typist = Typist(self.hands, bus, self.log / "keyboard.json", self.interrupt)
         self.calls, self.last = 0, self.camera()
         if self.page:
             self.show(arm.read_arm(bus))
@@ -179,6 +199,10 @@ class Robot:
     def stop(self):
         """By somebody's hand. Then nothing moves until that somebody presses Go on."""
         self.hands.stopped = self.halted = True
+
+    def interrupt(self):
+        self.say("write: somebody else pressed a key")
+        self.stop()
 
     def show(self, q):
         self.page.view.show(q, self.bus)
@@ -199,7 +223,7 @@ class Robot:
         (self.log / f"{self.calls:03d}.jpg").write_bytes(picture.data)
         line = dict(at=time.strftime("%H:%M:%S"), tool=tool, asked=asked, said=text, picture=f"{self.calls:03d}.jpg")
         if self.sim:
-            line |= dict(clock=self.bus.clock.t, done=self.check(self.bus), things={n: list(self.bus.place(n)) for n in self.bus.at})
+            line |= dict(clock=self.bus.clock.t, done=self.check(self.bus), typed=self.bus.text, things={n: list(self.bus.place(n)) for n in self.bus.at})
         with open(self.log / "log.jsonl", "a") as f:
             f.write(json.dumps(line, default=float) + "\n")
         if self.page:
@@ -248,6 +272,8 @@ class Robot:
                      again=self.again, wait=self.wait, look=self.see, mm=self.mm, pixel=self.pixel, np=np, cv2=cv2, print=self.say)
         if self.small:
             world["policy"] = self.policy
+        if self.typist:
+            world["write"] = self.write
         try:
             exec(compile(program, "<program>", "exec"), world)
         except (Exception, SystemExit) as e:
@@ -258,6 +284,8 @@ class Robot:
             self.say(f"The arm still holds what is about {self.hands.held.wide:.0f} mm wide.")
 
     def calibrate(self):
+        if not self.sim and self.args.camera is None:
+            return "There is no camera: somebody has to start the server with --camera 1, or whichever number it has."
         first = f"The arm will go to {len(eyes.SHOWN)} places in front of it, and touch the desk." if self.args.ask else ""
         shown = self.safely(lambda: eyes.show(self.hands, self.camera), first)
         if self.eye:
@@ -410,6 +438,29 @@ class Robot:
     def wait(self, seconds):
         self.hands.run(self.hands.wait(seconds))
 
+    def write(self, text, moved=False):
+        t = self.typist
+        if self.hands.holding():
+            raise Refused("it is holding something: put that down first")
+        if t.map is None or moved:
+            self.say("write: show it where the keys are. It comes forward and goes soft. Take it by the gripper, and with its tip press 1, -, Z, / and the space "
+                     "bar, each in the middle")
+            if self.args.ask:
+                self.click("Let it come forward")
+            self.hands.run(t.reach())
+            if self.sim:
+                self.bus.shows(SHOW)
+            self.hands.run(t.learn(self.say))
+        if not self.sim:
+            self.say(f"write: click where this should go, then press the right arrow key there:\n```\n{text}\n```")
+            self.hands.run(t.ready())
+        t.there = ""
+        try:
+            self.hands.run(t.type(text, self.cool))
+        finally:
+            good = len(commonprefix([t.there, text]))
+            self.say(f"write: {good} of {len(text)} characters are there" + f", and then {t.there[good:]!r}" * (good < len(t.there)))
+
     def policy(self, ask):
         self.aim(ask)
         return self.hands.run(self.small.do(ask, self.say))
@@ -439,7 +490,9 @@ def serve(robot, pool):
 
     shown = "\n".join(f"{f.stem}: {json.loads(f.read_text())['note']}" for f in robot.moves.glob("*.json"))
 
-    @mcp.tool(description=RUN + f"\n\nMoves it has been shown so far:\n{shown or 'none'}" + POLICY * bool(robot.small))
+    typing = (TYPING + ". In this simulation somebody does all that for you" * robot.sim) * bool(robot.typist)
+
+    @mcp.tool(description=RUN + f"\n\nMoves it has been shown so far:\n{shown or 'none'}" + POLICY * bool(robot.small) + typing)
     async def run(program: str):
         return await on_arm(robot.run, program)
 
@@ -476,7 +529,7 @@ def stop_keys(stop):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--real", action="store_true", help="the real arm. Without this it is a simulated one")
-    ap.add_argument("--camera", type=int, default=0, help="which webcam looks at the desk (default 0, usually the laptop's own)")
+    ap.add_argument("--camera", type=int, help="which webcam looks at the desk. 0 is usually the laptop's own. Without one the real arm can only type")
     ap.add_argument("--serial", help="the servo board's serial port (default: the only one plugged in)")
     ap.add_argument("--id", default="makecu", help="lerobot-calibrate's --robot.id for this arm (default makecu)")
     ap.add_argument("--ask", action=argparse.BooleanOptionalAction, help="wait for a click on the page before each move. The real arm does, unless --no-ask")

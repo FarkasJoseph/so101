@@ -4,19 +4,23 @@ in the ways the real one is, and everything that moves it is the code that moves
 Places are mm in the arm's work frame, as in kinematics.py: x ahead, y left, z up from the desk.
 """
 import sys
+import textwrap
 from dataclasses import dataclass
 from pathlib import Path
 
+import cv2
 import mujoco
 import numpy as np
 from scipy.spatial.transform import Rotation
 
 sys.path[:0] = [str(Path(__file__).parents[1]), str(Path(__file__).parents[1] / "labs")]
 from sim_arm import SimBus  # noqa: E402
+from typist import KEYS, PLAIN, typed  # noqa: E402
 
 RGB = {"red": (.80, .09, .09), "green": (.08, .55, .14), "blue": (.08, .22, .85), "yellow": (.95, .78, .08), "purple": (.50, .13, .70),
        "orange": (.98, .42, .04), "white": (.93, .93, .93), "black": (.08, .08, .09), "pink": (.95, .55, .65), "grey": (.55, .56, .58)}
 WIDTH, HEIGHT = 1280, 720
+KEY = 19  # mm from one key of the keyboard to the next
 CAMERAS = {  # where, what it looks at (mm), and its field of view from top to bottom (deg)
     "stand": ((460, 0, 480), (195, 0, 0), 38),  # a webcam on a stand, half a metre up
     "laptop": ((620, 60, 215), (120, 30, 33), 44),  # the one in a laptop's lid, tipped forward 20 degrees
@@ -33,7 +37,7 @@ class Thing:
     y: float = 0
     turn: float = 0
     z: float = 0  # what it stands on
-    shape: str = "box"  # box, rod (lying down), disc, pad, or chest: it has a drawer, that opens the way it is turned
+    shape: str = "box"  # box, rod (lying down), disc, pad, keyboard, or chest: it has a drawer, that opens the way it is turned
 
     @property
     def grams(self):
@@ -51,13 +55,22 @@ def facing(back, up):
     return q
 
 
+def letter(c):
+    """A picture of it, see-through around it."""
+    return cv2.putText(np.zeros((64, 64, 4), np.uint8), c, (14, 46), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (240, 240, 245, 255), 4, cv2.LINE_AA)
+
+
 class Table(SimBus):
     def __init__(self, things, camera="stand", **sim):
-        self.things, self.camera, self.drawn, self.small = things, camera, {}, None
+        self.things, self.camera, self.drawn, self.small, self.letters, self.text = things, camera, {}, None, {}, ""
         super().__init__(**sim)
         self.eye = mujoco.Renderer(self.m, HEIGHT, WIDTH)
         self.at, self.named = {t.name: self.m.body(t.name).id for t in things}, {t.name: t for t in things}
         self.start = {name: self.place(name) for name in self.at}
+        if any(t.shape == "keyboard" for t in things):
+            self.keys, self.down, self.new, self.shift = [self.m.joint(f"key{i}").qposadr[0] for i in range(len(KEYS))], set(), set(), False
+            self.letters = {self.m.geom(f"key{i}").id: key.upper() for i, key in enumerate(KEYS) if key in PLAIN}
+            self.watch = self.listen
 
     def furnish(self, spec):
         box, geom = mujoco.mjtGeom.mjGEOM_BOX, mujoco.mjtGeom
@@ -70,6 +83,9 @@ class Table(SimBus):
                 ("gripper", "fixed_back", [-.021, 0, -.068], [.007, .007, .025], [0, -.25, 0]),
                 ("moving_jaw_so101_v1", "moving", [-.0103, -.0665, .0188], [.0015, .0155, .007], [0, 0, -.08]),
                 ("moving_jaw_so101_v1", "moving_back", [-.003, -.052, .0188], [.006, .022, .007], [0, 0, -.12])):
+            if any(t.shape == "keyboard" for t in self.things) and "back" not in name:  # their ends are round, and on keys that matters
+                pos, size = ([-.0108, 0, -.0942], [.004, .0055, .010]) if name == "fixed" else ([-.0105, -.0727, .0188], [.004, .010, .0055])
+                grip = grip | dict(type=geom.mjGEOM_ELLIPSOID)
             spec.body(body).add_geom(name=f"finger_{name}", pos=pos, size=size, euler=tilt, **grip)
         spec.option.cone, spec.option.impratio, spec.option.noslip_iterations = mujoco.mjtCone.mjCONE_ELLIPTIC, 10, 3
         w, o, rng = spec.worldbody, self.kin.origin / 1000, np.random.default_rng(7)
@@ -84,6 +100,9 @@ class Table(SimBus):
             if t.shape == "chest":
                 body.pos[2] = o[2]
                 self.chest(body, t.name, RGB[t.color])
+                continue
+            if t.shape == "keyboard":
+                self.keyboard(body, long, wide, high)
                 continue
             body.add_freejoint(name=t.name)
             look |= dict(mass=t.grams / 1000, friction=[1, .01, .0005], condim=6, solref=[.004, 1])  # .0005: a pen rolls, but not for ever
@@ -116,6 +135,50 @@ class Table(SimBus):
         block(drawer, 39, 60, -2, 2, 14, 20, RGB["grey"])
         block(drawer, 58, 78, -4, 4, 4, 42, RGB["black"], name=f"{name}/fin", friction=[1, .01, .0005], condim=4, solref=[.004, 1])
 
+    def keyboard(self, body, long, wide, high):
+        """A mechanical one, that slopes up to the numbers. Its keys go down 4 mm."""
+        box, yaw = mujoco.mjtGeom.mjGEOM_BOX, body.quat.copy()
+        mujoco.mju_mulQuat(body.quat, yaw, [np.cos(.048), np.sin(.048), 0, 0])  # 5.5 deg
+        body.add_geom(type=box, size=[long, wide, high], rgba=[.12, .12, .13, 1])
+        for i, (x, row, w) in enumerate(KEYS.values()):
+            cap = body.add_body(name=f"key{i}", pos=[(x - 6.5) * KEY / 1000, (2 - row) * KEY / 1000, high + .013 + (.0015, 0, -.001, -.0005, -.001)[row]])
+            cap.add_joint(name=f"key{i}", type=mujoco.mjtJoint.mjJNT_SLIDE, axis=[0, 0, 1], range=[-.004, 0], limited=True, stiffness=75, springref=.0047, damping=.3,
+                          solref_limit=[.004, 1])
+            look = dict(type=box, rgba=[.13, .14, .18, 1] if w == 1 or w > 3 else [.1, .75, .7, 1], friction=[.6, .01, .001], solref=[.004, 1])
+            cap.add_geom(name=f"key{i}", size=[w * KEY / 2000 - .0033, .00725, .002], pos=[0, 0, -.002], mass=.0015, **look)  # narrower at the top
+            cap.add_geom(size=[w * KEY / 2000 - .0008, .0087, .003], pos=[0, 0, -.007], mass=0, **look)
+
+    # --- its keyboard, as typist.py's Keyboard has the real one. This computer has Sticky Keys on, and the email in front ---
+
+    window = sticky = lambda self: True
+
+    def pressed(self):
+        new, self.new = self.new, set()
+        return new
+
+    def listen(self, _):
+        """Turns what is pressed into text. A key counts from 2 mm down until it is back above 1.6."""
+        now = {key for key, i in zip(KEYS, self.keys) if self.d.qpos[i] < (-.0016 if key in self.down else -.002)}
+        for key in now - self.down:
+            self.text, self.shift = typed(self.text, self.shift, key)
+        self.new, self.down = self.new | now - self.down, now
+
+    def shows(self, keys):
+        """A person's hand that takes the fingertip onto these keys, one after another, to within a mm or two, until all have been down."""
+        rng, began, off, lag = np.random.default_rng(5), self.t, np.zeros(3), self.gripper() * 1000 - self.tip()
+        spots = [self.d.body(f"key{[*KEYS].index(key)}").xpos * 1000 - self.kin.origin + [*rng.normal(0, 1, 2), 0] for key in keys]
+        first, self.text = self.tip() - [0, 0, 14], ""
+
+        def to():
+            i, s = divmod((self.t - began) / 3.4, 1)
+            if s > .97 and set(keys) <= set(self.text):
+                self.hand, self.text = None, ""
+            was, spot = spots[int(i - 1) % len(keys)] if i else first, spots[int(i) % len(keys)]
+            want = was + (spot - was) * min(1, s / .35) + [0, 0, np.interp(s, (.6, .75, .85, 1), (14, -15, -15, 14))]
+            off[:] = np.clip(off + .006 * (want - self.tip()) * [1, 1, 0], -15, 15)  # it looks, and corrects
+            return (want + lag + off) / 1000
+        self.pull(to)
+
     def picture(self):
         """What the camera sees, (720, 1280, 3), BGR."""
         self.eye.update_scene(self.d, "eye")
@@ -139,9 +202,15 @@ class Table(SimBus):
             if name not in self.drawn:
                 self.drawn[name] = (scene.add_box(name, color, size) if self.m.geom_type[g] == mujoco.mjtGeom.mjGEOM_BOX else
                                     scene.add_cylinder(name, size[0] / 2, size[1], color))
+                if g in self.letters:
+                    scene.add_image(f"{name}/letter", letter(self.letters[g]), .012, .012, position=(0, 0, size[2] / 2 + .0002), wxyz=(0, 1, 0, 0))
             q = np.zeros(4)
             mujoco.mju_mat2Quat(q, self.d.geom_xmat[g])
             self.drawn[name].position, self.drawn[name].wxyz = self.d.geom_xpos[g] - self.kin.origin / 1000, q
+        if self.letters:
+            if "text" not in self.drawn:
+                self.drawn["text"] = scene.add_label("/text", "", position=(.32, -.08, 0), font_screen_scale=1.5, anchor="top-center")
+            self.drawn["text"].text = "\n".join(textwrap.fill(line, 50) for line in self.text.split("\n"))
 
     def gripper(self):
         """Where a hand would hold it (m)."""

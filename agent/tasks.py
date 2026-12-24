@@ -31,6 +31,8 @@ def scatter(rng, things, on):
                 t.x, t.y, t.turn = r * np.cos(a), r * np.sin(a), 0 if t.shape == "pad" else rng.uniform(0, 180)
                 if t.shape == "chest":  # far enough out, and its drawer to the arm, to have it in reach when it is open
                     t.x, t.y, t.turn = 235 * np.cos(a), 235 * np.sin(a), np.degrees(a) + 180 + rng.uniform(-40, 40)
+                if t.shape == "keyboard":  # the space bar towards the arm
+                    t.x, t.y, t.turn = rng.uniform(190, 210), rng.uniform(-10, 10), rng.uniform(-98, -82)
                 if all(np.hypot(t.x - o.x, t.y - o.y) > room(t) + room(o) for o in put):
                     put.append(t)
                     break
@@ -92,6 +94,9 @@ TASKS = {  # name: (what to ask, the things, what starts on what, the check)
     "drawer": ("Put the red cube in the drawer and close the drawer.",
                lambda: [Thing("chest", "white", (70, 66, 39), shape="chest"), cube("red"), cube("green")], {},
                lambda t: t.pulled("chest") < 8 and np.linalg.norm(t.place("red cube")[:2] - t.place("chest")[:2]) < 30 and t.place("red cube")[2] < 25),
+    "email": ("Type an email to Sam that says I'm running ten minutes late.",
+              lambda: [Thing("keyboard", "black", (330, 130, 22), shape="keyboard")], {},
+              lambda t: all(word in t.text.lower() for word in ("sam", "minutes", "late"))),
     "empty": ("Calibrate the camera.", lambda: [], {}, lambda t: None),
     "tidy": ("Tidy the desk up a bit.",
              lambda: [Thing("marker", "blue", (120, 14, 14), shape="rod"), Thing("eraser", "white", (42, 18, 12)), battery(), cube("red"), cube("green"), pad("grey")], {},

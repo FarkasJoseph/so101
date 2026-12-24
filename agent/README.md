@@ -106,6 +106,35 @@ It repeats what you did, at 20 degrees a second, and doesn't feel its way. When 
 far it got. The idea is from [RTGR](https://arxiv.org/abs/2612.20904), where a bigger arm learned three jobs like that, from one
 showing each.
 
+## Type an email
+
+![The simulated arm types what Claude wrote](typing.gif)
+
+```
+uv run agent/server.py --task email
+```
+
+Ask it to `type an email to Sam that says I'm running ten minutes late`. Claude writes the email, and the arm types it with one
+fingertip, at about 0.8 s a key. I had 40 simulated arms type a line of 64 characters, each arm wrong in its own way, and all 40
+got it right.
+
+The first time, somebody has to show it the keyboard: they lead its fingertip onto `1`, `-`, `Z`, `/` and the space bar, and the
+computer says which key went down. In simulation a simulated hand does that. The other 47 keys follow from those five. The
+computer also hears every key the arm presses, so the arm notices a wrong or doubled letter and takes it back.
+
+On your own keyboard it needs no camera. It hasn't touched a real one yet, only simulated keys through the same code:
+
+1. Put the keyboard in front of the arm, where it would be if the arm were the one sitting at it, with 13 cm between the arm's
+   base and the space bar. 10 to 16 worked in simulation.
+2. Press Shift five times and say yes to Sticky Keys. Windows then keeps Shift for the next key. The arm has only one finger, so
+   without that it can't type capitals or signs like `?` and `!`.
+3. Start it as [below](#on-the-real-arm), but with `uv run agent/server.py --real`.
+4. Ask Claude for the email. The page tells you when to show it the five keys, and when to click where the text should go. Then
+   press the right arrow key, and it starts.
+
+Any key you press yourself stops it, and it won't type on when another window comes to the front. It doesn't send the email:
+that is up to you.
+
 ## On the real arm
 
 **None of this has moved the real arm yet.** What talks to the servos ran against LeRobot's own code with simulated servos
@@ -160,7 +189,7 @@ It sorted the cubes at 40 desks out of 40 that it had never seen, in about 46 s 
 ## What's in here
 
 - `server.py` is what you start: the tools Claude gets, and the page.
-- `hands.py` has the moves, and `eyes.py` the camera's maths and calibration.
+- `hands.py` has the moves, `eyes.py` the camera's maths and calibration, and `typist.py` the typing.
 - `policy.py` runs the small model.
 - `table.py` is the simulated desk, `tasks.py` what to ask for at it, and `exam.py` counts how often that works.
 - `programs/` has what is worth keeping. `moves/`, what you have shown it, and `logs/`, every picture and program, stay on this
