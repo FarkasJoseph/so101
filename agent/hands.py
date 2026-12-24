@@ -102,6 +102,7 @@ class Hands:
         self.grip, self.stopped = Gripper(bus), False
         self.extra = np.zeros(5)  # deg added to every goal, from settle()
         self.desk, self.shut = np.zeros(3), 0.  # the desk's height, for level(), and what the jaws read shut on nothing (mm)
+        self.bend = 0.  # mm that the fingers give as they squeeze something. In simulation they don't
         self.held = None  # or a Held
 
     def run(self, skill):
@@ -291,7 +292,8 @@ class Hands:
 
     def width(self):
         """How wide the thing in the jaws is (mm)."""
-        return gap(self.grip.read("Present_Position"), self.grip.cal) - self.shut
+        wide = gap(self.grip.read("Present_Position"), self.grip.cal) - self.shut
+        return wide + self.bend if wide > LEAST else wide
 
     def holding(self):
         """What it holds, or None. It feels for that, since a thing can slip out, and a stop or a bump can come before it knows."""

@@ -214,7 +214,7 @@ class Robot:
         if self.file.exists():
             saved = json.loads(self.file.read_text())
             self.eye, self.hands.shut, self.fingers = eyes.Eye(saved["camera"], saved["desk"], saved["size"]), saved["shut"], saved.get("fingers")
-            self.hands.desk = self.eye.desk
+            self.hands.desk, self.hands.bend = self.eye.desk, saved.get("bend", 0.)
         self.small, self.stuck, self.halted = None, 0, args.ask
         if args.policy:
             if args.policy.is_dir():
@@ -392,7 +392,7 @@ class Robot:
         self.eye, self.hands.desk, self.fingers = eye, eye.desk, fingers or self.fingers
         file = self.log / "eye.json" if self.sim else self.file  # the simulation's own is in git
         file.parent.mkdir(exist_ok=True)
-        file.write_text(json.dumps(dict(camera=eye.camera.tolist(), desk=eye.desk.tolist(), size=eye.size, shut=self.hands.shut, fingers=self.fingers), indent=1))
+        file.write_text(json.dumps(dict(camera=eye.camera.tolist(), desk=eye.desk.tolist(), size=eye.size, shut=self.hands.shut, bend=self.hands.bend, fingers=self.fingers), indent=1))
         self.say(f"Saved. The tips are off by {np.median(off):.1f} pixels in the middle and {off.max():.1f} at most.")
         return self.said[-1]
 
