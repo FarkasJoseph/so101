@@ -29,6 +29,7 @@ SMALL, WRIST = (128, 96), (64, 64)  # its pictures of the desk, and from the wri
 JAWS = 40  # mm between the fingertips for FINGERS
 FINGERS = [(-11, 0, -104), (39, 0, -104), (0, 0, -50)]  # mm in the gripper's frame: the tips of the finger that stays and of the other one, and the hand
 LONGEST = 12  # s for each thing on the list
+FASTEST = 100  # deg/s, whatever a model says
 PUSHING = 10  # deg behind all it was told in the last 0.2 s: 14 of 16 simulated jobs stayed under 9, and the other two pushed on something
 
 
@@ -37,6 +38,30 @@ def own(at, to, up, high, size):
     z = np.subtract(to, at) / np.linalg.norm(np.subtract(to, at))
     x = np.cross(z, up) / np.linalg.norm(np.cross(z, up))
     return Eye([*Rotation.from_matrix(np.c_[x, np.cross(z, x), z]).as_rotvec(), *at, np.log(size[1] / 2 / np.tan(np.radians(high / 2)))], [0, 0, 0], size)
+
+
+def follow(hands, goals, each, shut, sent):
+    """Takes the arm along a model's goals, rows of 5 angles (deg) and the jaws' opening (mm), `each` seconds apart. Below `shut` mm
+    the jaws clamp, and 11 mm further they open. sent: a deque of what the arm was told in the last 0.2 s."""
+    grip, now = hands.grip, sent[-1] if sent else hands.at()
+    for *to, jaws in goals:
+        to = now + np.clip(to - now, -FASTEST * each, FASTEST * each)
+        x, y, z = hands.kin.fk(to)[0]
+        if z < hands.high(x, y) - 15:
+            raise Bumped("policy: the model wanted to go through the desk, so the arm holds there")
+        if jaws < shut and not grip.closed:
+            grip.toggle()  # a real clamp, which looks after its own heat
+        elif jaws > shut + 11:
+            grip.closed, grip.squeezed = False, None
+            grip.goal(steps(jaws, grip.cal))
+        for s in np.linspace(0, 1, round(HZ * each) + 1)[1:]:
+            sent.append(np.clip(now + (to - now) * s, -hands.ends, hands.ends))
+            yield dict(zip(ARM, sent[-1]))
+            at = read_arm(hands.bus)
+            if np.abs(np.array(sent) - at).max(1).min() > PUSHING:
+                yield dict(zip(ARM, at))
+                raise Bumped("policy: the arm ran into something, and holds there")
+        now = to
 
 
 def corner(still, moved, hand):
@@ -52,6 +77,11 @@ def mirrored(q):
 
 
 class Policy:
+    fingers = True  # it needs to know where they are in the wrist's picture
+    knows = """sentences like "put red cube on blue pad", or two or three of them: "put red cube on blue pad then green cube on red
+                         pad". Cubes and pads can be red, green, blue, yellow, purple or orange. Returns the step it says it is on:
+                         "nothing" when it takes the job for done"""
+
     def __init__(self, file, hands, look, wrist):
         """look() and wrist() take the pictures of the desk and from the wrist (BGR)."""
         saved = torch.load(file, map_location="cpu", weights_only=False)
@@ -86,7 +116,7 @@ class Policy:
         return out
 
     def plan(self, ask):
-        """The next 16 goals, a tenth of a second each (deg, the jaws' in rad), and what it says it is doing."""
+        """The next 16 goals, a tenth of a second each (deg, the jaws' in mm), and what it says it is doing."""
         grip, offsets = self.hands.grip, self.hands.kin.offsets
         q = np.radians(np.r_[read_arm(self.hands.bus) + offsets, 0])
         q[5] = (gap(grip.read("Present_Position"), grip.cal) - 14.5) / 73
@@ -95,19 +125,19 @@ class Policy:
         step = self.net.say(pictures[0], ask, pictures[1], q)
         goals = data.decode(self.net.act(*pictures, q, ask, step), q, self.stats)[0].numpy()
         goals = mirrored(goals) if self.mirror else goals
-        return np.c_[np.degrees(goals[:, :5]) - offsets, goals[:, 5]], data.words(step[0])
+        return np.c_[np.degrees(goals[:, :5]) - offsets, 14.5 + 73 * goals[:, 5]], data.words(step[0])
 
     def do(self, ask, say=print):
         """A skill for Hands: does what it is asked, one cube after another. Returns the last thing it said it was doing: "nothing"
         once it takes the job for done."""
-        hands, grip, step = self.hands, self.hands.grip, ""
+        hands, step = self.hands, ""
         if strange := [w for w in ask.split() if w not in data.ID]:
             raise Refused(f"policy: it has never heard {', '.join(dict.fromkeys(strange))}")
         if hands.holding():
             raise Refused("it is holding something: put that down first")
         yield from hands.go(READY - hands.kin.offsets)
         yield from hands.jaw(40)
-        now, sent = hands.at(), deque(maxlen=HZ // 5)
+        sent = deque(maxlen=HZ // 5)
         for _ in range(round(LONGEST * (1 + ask.split().count("then")) / .8)):
             goals, new = self.plan(ask)
             if new != step:
@@ -115,21 +145,8 @@ class Policy:
             step = new
             if step == "nothing":
                 break
-            for goal in goals[:8]:  # then it looks again
-                if goal[5] < .05 and not grip.closed:
-                    grip.toggle()  # a real clamp, which looks after its own heat
-                elif goal[5] > .2:
-                    grip.closed, grip.squeezed = False, None
-                    grip.goal(steps(14.5 + 73 * goal[5], grip.cal))
-                for s in np.linspace(0, 1, HZ // 10 + 1)[1:]:
-                    sent.append(np.clip(now + (goal[:5] - now) * s, -hands.ends, hands.ends))
-                    yield dict(zip(ARM, sent[-1]))
-                    at = read_arm(hands.bus)
-                    if np.abs(np.array(sent) - at).max(1).min() > PUSHING:
-                        yield dict(zip(ARM, at))
-                        raise Bumped("policy: the arm ran into something, and holds there")
-                now = goal[:5]
+            yield from follow(hands, goals[:8], .1, 18, sent)  # then it looks again
         hands.extra = np.zeros(5)
-        if grip.closed:
+        if hands.grip.closed:
             yield from hands.jaw(40)
         return step

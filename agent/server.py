@@ -30,7 +30,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Image
 
 HERE = Path(__file__).parent
-sys.path[:0] = [str(HERE.parent), str(HERE.parent / "labs")]
+sys.path[:0] = [str(HERE.parent), str(HERE.parent / "labs"), str(HERE.parent / "vla")]
 import arm  # noqa: E402
 import eyes  # noqa: E402
 import skills.gripper  # noqa: E402
@@ -80,10 +80,16 @@ POLICY = """
 
 There is also a small model on this computer that has learned to move the arm by itself:
 
-policy(ask)              It takes over for a few seconds, looking through its own cameras, and puts cubes on pads. It knows only sentences
-                         like "put red cube on blue pad", or two or three of them: "put red cube on blue pad then green cube on red pad".
-                         Cubes and pads can be red, green, blue, yellow, purple or orange. Returns the step it says it is on: "nothing"
-                         when it takes the job for done. It can be wrong about that, so look"""
+policy(ask)              It takes over for a while, looking through both cameras. It can be wrong about being done, so look afterwards. It only
+                         knows """
+DEMO = """
+
+There is a camera on the wrist too, so the arm can record examples for a model to learn from:
+
+demo(ask)                `with demo("put the eraser on the note"):` and then the moves, pick and place for example. It keeps what both cameras
+                         see and what the arm does until the arm is folded away again. ask: one short sentence, the same for every
+                         example of a job. Look before each one, because it should start folded away. If a move fails nothing is kept, and
+                         forget() on what demo() returned throws a bad one away. agent/programs/record.py makes 50 of them"""
 
 
 TYPING = """
@@ -99,8 +105,8 @@ write(text)              Types that on it with a fingertip, about a second for e
 
 CALIBRATE = """Teaches the arm what the camera sees. For when that has never been done, or the camera has moved. The desk has to be clear: say so
 first, and that the arm waits for somebody to press Go on, on its page.
-The arm holds its shut jaws in 14 places and you get a picture of each, the two fingers side by side. Find the end of the right finger in
-every one, the one that doesn't move: the middle of its rounded tip. Then call calibrated()."""
+The arm goes to 16 places with its jaws open, and you get a picture of each. Find the end of the finger that doesn't move in every
+one: the middle of its rounded tip. It is the one on the picture's right, and the other one, on the motor's side, isn't it. Then call calibrated()."""
 WRIST = """
 Two more pictures come from the camera on the wrist: the jaws shut, then 4 cm apart. Only one of the fingers moves for that. calibrated()
 also takes three pixels of the last picture as `fingers`: the end of the finger that stayed, the end of the one that moved, and the
@@ -114,22 +120,32 @@ def jpeg(im, quality=90):
 
 
 class Webcam:
+    """Takes pictures all the time, so that there is always a fresh one."""
+
     def __init__(self, n):
-        self.cap = cv2.VideoCapture(n, cv2.CAP_DSHOW)
-        for what, v in ((cv2.CAP_PROP_FRAME_WIDTH, WIDTH), (cv2.CAP_PROP_FRAME_HEIGHT, HEIGHT), (cv2.CAP_PROP_AUTOFOCUS, 0)):
-            self.cap.set(what, v)  # focusing zooms a little, and eyes.py can't know
+        self.im, self.n, self.fresh = None, 0, threading.Condition()
+        threading.Thread(target=self.film, args=(n,), daemon=True).start()
         try:
-            for _ in range(4):  # it starts out dark
+            for _ in range(15):  # it starts out dark
                 self.picture()
         except OSError as e:
-            raise SystemExit(f"{e}. Try another --camera number.")
+            raise SystemExit(f"{e}. Try another number for --camera or --wrist.")
+
+    def film(self, n):
+        cap = cv2.VideoCapture(n, cv2.CAP_DSHOW)
+        for what, v in ((cv2.CAP_PROP_FRAME_WIDTH, WIDTH), (cv2.CAP_PROP_FRAME_HEIGHT, HEIGHT), (cv2.CAP_PROP_AUTOFOCUS, 0)):
+            cap.set(what, v)  # focusing zooms a little, and eyes.py can't know
+        while (got := cap.read())[0] and got[1].shape == (HEIGHT, WIDTH, 3):
+            with self.fresh:
+                self.im, self.n = got[1], self.n + 1
+                self.fresh.notify_all()
 
     def picture(self):
-        for _ in range(8):  # the first ones are old
-            ok, im = self.cap.read()
-        if not ok or im.shape != (HEIGHT, WIDTH, 3):
-            raise OSError(f"The camera gives no {WIDTH} x {HEIGHT} picture")
-        return im
+        with self.fresh:
+            n = self.n
+            if not self.fresh.wait_for(lambda: self.n > n + 1, 8):  # the next one may have begun before now
+                raise OSError(f"The camera gives no {WIDTH} x {HEIGHT} picture")
+            return self.im
 
 
 class Page:
@@ -174,10 +190,13 @@ class Robot:
             self.ask, things, self.check = desk(args.task, args.seed)
             clock = skills.gripper.time = SimClock(args.fast)
             bus = Table(things, args.view, clock=clock)
-            self.camera = bus.picture
+            self.camera, self.wrist = bus.picture, lambda: bus.picture("wrist")
+            self.now = lambda: (self.camera(), self.wrist())
         else:
-            self.camera = Webcam(args.camera).picture if not self.blind else lambda: cv2.putText(
+            high, wrist = [n is not None and Webcam(n) for n in (args.camera, args.wrist)]
+            self.camera = high.picture if high else lambda: cv2.putText(
                 np.zeros((HEIGHT, WIDTH, 3), np.uint8), "No camera, so it can only type", (300, 380), cv2.FONT_HERSHEY_SIMPLEX, 1.3, (255, 255, 255), 2)
+            self.wrist, self.now = wrist and wrist.picture, lambda: (high.im, wrist.im)  # now() doesn't wait for a fresh one
         self.bus, kin = bus, bus.kin if self.sim else Kinematics.load(args.id)
         self.page = None if args.fast else Page(kin, self.sim)
         self.hands = Hands(bus, kin, clock, self.show if self.page else None)
@@ -189,8 +208,11 @@ class Robot:
             self.hands.desk = self.eye.desk
         self.small, self.stuck, self.halted = None, 0, args.ask
         if args.policy:
-            from policy import Policy
-            self.small = Policy(args.policy, self.hands, self.camera, Webcam(args.wrist).picture if args.real else lambda: bus.picture("wrist"))
+            if args.policy.is_dir():  # LeRobot's
+                from drive import Policy
+            else:
+                from policy import Policy
+            self.small = Policy(args.policy, self.hands, self.camera, self.wrist)
         self.log = Path(args.log or HERE / "logs" / time.strftime("%Y-%m-%d_%H%M%S"))
         self.log.mkdir(parents=True, exist_ok=True)
         self.typist, self.program = None, ""
@@ -283,6 +305,8 @@ class Robot:
                      again=self.again, wait=self.wait, look=self.see, mm=self.mm, pixel=self.pixel, np=np, cv2=cv2, print=self.say)
         if self.small:
             world["policy"] = self.policy
+        if self.wrist:
+            world["demo"] = self.demo
         if self.typist:
             world["write"] = self.write
         try:
@@ -300,7 +324,7 @@ class Robot:
         first = f"The arm will go to {len(eyes.SHOWN)} places in front of it, and touch the desk." if self.args.ask else ""
         def show():
             pictures, places = eyes.show(self.hands, self.camera)
-            return pictures + (self.small.show() if self.small else []), places
+            return pictures + (self.small.show() if self.small and self.small.fingers else []), places
         shown = self.safely(show, first)
         if self.eye:
             self.hands.desk = self.eye.desk  # until calibrated() has a new one
@@ -318,14 +342,14 @@ class Robot:
         self.said = []
         if self.places is None or len(tips) != len(self.places):
             return f"calibrate() first, then give {len(eyes.SHOWN)} tips."
-        if self.small and len(fingers or []) != 3:
+        if self.small and self.small.fingers and len(fingers or []) != 3:
             return "Give the three points of `fingers` too, from the last picture."
         seen = [i for i, tip in enumerate(tips) if tip]
         eye = eyes.fit([tips[i] for i in seen], self.places[seen], (WIDTH, HEIGHT))
         off = np.linalg.norm(eye.pixel(self.places[seen]) - [tips[i] for i in seen], axis=1)
-        bad = [f"{i + 1} by {o:.0f}" for i, o in zip(seen, off) if o > 8]
-        if bad or len(seen) < 10:
-            return "Not saved. " + (f"These don't fit with the others: picture {', '.join(bad)} pixels. Look at them again." if bad else "That needs at least 10 of them.")
+        bad = [f"{i + 1} by {o:.0f}" for i, o in zip(seen, off) if o > (25 if self.places[i][2] < 30 else 60)]  # the real arm's own idea is off by up to a cm
+        if bad or len(seen) < 8:
+            return "Not saved. " + (f"These don't fit with the others: picture {', '.join(bad)} pixels. Look at them again." if bad else "That needs at least 8 of them.")
         self.eye, self.hands.desk, self.fingers = eye, eye.desk, fingers or self.fingers
         file = self.log / "eye.json" if self.sim else self.file  # the simulation's own is in git
         file.parent.mkdir(exist_ok=True)
@@ -498,10 +522,15 @@ class Robot:
 
     def policy(self, ask):
         self.aim(ask)
-        if not self.fingers:
-            raise Refused("the wrist's camera isn't calibrated yet: calibrate() first")
-        self.small.calibrate(self.eye, self.fingers)
+        if self.small.fingers:
+            if not self.fingers:
+                raise Refused("the wrist's camera isn't calibrated yet: calibrate() first")
+            self.small.calibrate(self.eye, self.fingers)
         return self.hands.run(self.small.do(ask, self.say))
+
+    def demo(self, ask):
+        from demo import Demo
+        return Demo(self.hands, self.now, ask)
 
     def see(self):
         self.hands.run(self.hands.park())
@@ -528,17 +557,17 @@ def serve(robot, pool):
 
     typing = (TYPING + ". In this simulation somebody does all that for you" * robot.sim) * bool(robot.typist)
 
-    @mcp.tool(description=RUN + POLICY * bool(robot.small) + typing)
+    @mcp.tool(description=RUN + (POLICY + robot.small.knows if robot.small else "") + DEMO * bool(robot.wrist) + typing)
     async def run(program: str):
         return await on_arm(robot.run, program)
 
-    @mcp.tool(description=CALIBRATE + WRIST * bool(robot.small))
+    @mcp.tool(description=CALIBRATE + WRIST * bool(robot.small and robot.small.fingers))
     async def calibrate():
         return await on_arm(robot.calibrate)
 
     @mcp.tool()
     async def calibrated(tips: list[tuple[float, float] | None], fingers: list[tuple[float, float]] | None = None):
-        """tips: the pixel (x, y) of the right finger's tip in each of calibrate()'s pictures, in order. null where you can't see it.
+        """tips: the pixel (x, y) of that finger's tip in each of calibrate()'s pictures, in order. null where you can't see it.
         fingers: only if it also gave you pictures from the wrist."""
         return await on_arm(robot.calibrated, tips, fingers)
 
@@ -579,8 +608,8 @@ def main():
     ap.add_argument("--seed", type=int, default=0, help="another number puts the things elsewhere")
     ap.add_argument("--view", choices=("stand", "laptop"), default="stand", help="where the simulated camera is")
     ap.add_argument("--fast", action="store_true", help="simulate as fast as it goes, without the page")
-    ap.add_argument("--policy", type=Path, help="a model that pi/train.py made, for the agent to hand jobs to. On the real arm it also needs --wrist")
-    ap.add_argument("--wrist", type=int, help="which webcam is on the real arm's wrist, for --policy")
+    ap.add_argument("--policy", type=Path, help="a model for the agent to hand jobs to: a file that pi/train.py made, or a folder that vla/train.py made. On the real arm it also needs --wrist")
+    ap.add_argument("--wrist", type=int, help="which webcam is on the real arm's wrist, for --policy and demo()")
     ap.add_argument("--program", type=Path, help="run this program and stop: no agent needed")
     ap.add_argument("--eye", help="the camera's calibration")
     ap.add_argument("--log", help="a folder for what happens (default: one for each run, in agent/logs)")

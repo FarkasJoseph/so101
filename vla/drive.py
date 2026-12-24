@@ -1,0 +1,60 @@
+"""Lets a model that LeRobot trained drive the arm: SmolVLA, ACT, or another one that takes pictures and says a run of goals.
+../agent/server.py --policy uses it, when that is a folder.
+"""
+import json
+from collections import deque
+
+import cv2
+import numpy as np
+import torch
+from lerobot.configs import PreTrainedConfig
+from lerobot.policies.factory import get_policy_class, make_pre_post_processors
+
+from demo import CAMERAS, FPS, SIZE, state
+from hands import PARK, Refused
+from policy import follow
+from skills import HZ
+
+STEPS = 25  # of the goals it says, before it looks again: a second
+LONGEST = 40  # s for one job
+
+
+class Policy:
+    fingers = False  # it doesn't need to know where they are in the wrist's picture
+
+    def __init__(self, folder, hands, look, wrist):
+        """folder: one of runs/. look() and wrist() take the pictures of the desk and from the wrist (BGR)."""
+        self.knows = " and ".join(f'"{ask}"' for ask in json.loads((folder / "asks.json").read_text()))
+        config = PreTrainedConfig.from_pretrained(folder)
+        config.device = "cuda" if torch.cuda.is_available() else "cpu"
+        self.net = get_policy_class(config.type).from_pretrained(folder, config=config).eval()
+        self.before, self.after = make_pre_post_processors(config, folder, preprocessor_overrides={"device_processor": {"device": config.device}})
+        self.hands, self.cameras = hands, (look, wrist)
+
+    def plan(self, ask):
+        """The goals from now on, 25 a second (deg, the jaws' in mm)."""
+        see = {"observation.state": torch.tensor(state(self.hands), dtype=torch.float32), "task": ask}
+        for name, camera in zip(CAMERAS, self.cameras):
+            see[f"observation.images.{name}"] = torch.tensor(cv2.resize(camera(), SIZE, interpolation=cv2.INTER_AREA)[..., ::-1].copy()).permute(2, 0, 1) / 255
+        with torch.inference_mode():
+            return self.after(self.net.predict_action_chunk(self.before(see)))[0].float().cpu().numpy()
+
+    def do(self, ask, say=print):
+        """A skill for Hands. It is done when it has folded the arm away again, as it was at the end of every recording."""
+        hands, sent, away = self.hands, deque(maxlen=HZ // 5), False
+        if hands.holding():
+            raise Refused("it is holding something: put that down first")
+        yield from hands.go(PARK)
+        self.net.reset()
+        for _ in range(LONGEST * FPS // STEPS):
+            goals = self.plan(ask)[:STEPS]
+            yield from follow(hands, goals, 1 / FPS, 0, sent)
+            home = np.abs(goals[-1][:5] - PARK).max() < 5
+            if home and away and not hands.grip.closed:
+                break
+            away = away or not home
+        else:
+            say(f"policy: it hadn't finished after {LONGEST} s")
+        hands.extra = np.zeros(5)
+        if hands.grip.closed:
+            yield from hands.jaw(40)

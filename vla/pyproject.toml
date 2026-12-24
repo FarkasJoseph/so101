@@ -1,0 +1,23 @@
+[project]
+name = "so101-vla"
+version = "0.1.0"
+description = "SmolVLA on the SO-101, from recordings the arm makes by itself"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "lerobot[dataset,feetech,smolvla]>=0.7.1,<0.8",
+    "mcp>=2.4.1",
+    "mujoco>=4.2.0",
+    "scipy>=1.18.1",
+    "torch>=2.9",
+    "torchvision",
+    "viser>=1.1.1",
+]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu130" }
+torchvision = { index = "pytorch-cu130" }
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
