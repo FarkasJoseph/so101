@@ -34,6 +34,10 @@ and `tasks.py` has them all.
    when it lands on something. Afterwards it says how wide the thing between its fingers is, or that there is nothing.
 4. The arm folds itself away, and Claude gets a new picture to check.
 
+Claude needs some seconds to think, and by then a picture can be old. So before a program starts, plain code compares the desk with the
+last picture Claude got. If something has moved, the arm stays where it is and Claude gets the new picture. On the real arm Claude can also
+wait for that: ask for `when I put the pen down, bring it to the note`. While the arm moves, nothing watches the desk yet.
+
 Claude never sends joint angles, and it gets no help with what it sees. The code does the geometry, and Claude decides.
 
 It writes programs because that did better on real robots: with the same model, 89 points out of 100 against 57.5 for one
@@ -96,8 +100,8 @@ turn and shift the picture until it looks like the one the model learned with, s
 the other side of the gripper works too: the arm is its own mirror image, so the model gets to see and to move everything
 mirrored. With the camera on that other side it finished 119 of 158 simulated jobs of one cube each. It stops when the arm pushes against something.
 
-A model that isn't made for cubes is in [`vla/`](../vla/README.md): SmolVLA, taught by the arm's own picks. `--policy` takes
-that one too.
+Models that aren't made for cubes are in [`vla/`](../vla/README.md): the arm teaches them itself, on the real desk. `--policy` takes
+those too.
 
 ## Show it a move
 
@@ -140,7 +144,8 @@ The first time, somebody has to show it the keyboard: they lead its fingertip on
 computer says which key went down. In simulation a simulated hand does that. The other 47 keys follow from those five. The
 computer also hears every key the arm presses, so the arm notices a wrong or doubled letter and takes it back.
 
-On your own keyboard it needs no camera:
+On your own keyboard it needs no camera. If there is one on the wrist, unplug it first: for some keys the wrist turns further than its
+cable goes, so with `--wrist` it doesn't type.
 
 1. Put the keyboard in front of the arm, where it would be if the arm were the one sitting at it, with 13 cm between the arm's
    base and the space bar. 10 to 16 worked in simulation.
@@ -162,15 +167,22 @@ is up to you.
 
 ## On the real arm
 
-**The typing and one pick have run on the real arm so far.** The pick was my eraser: the first try closed beside it, off to the
-side where the camera had never been calibrated, and the second one took it, about a centimetre off centre. The rest has only
-moved a simulated arm, through the same code.
+**Typing, picking and placing have run on the real arm.** On its second day it moved my eraser around by itself for an hour and a half, and
+200 of 219 times that went well. It puts things down about a centimetre from where they should go. A small model that it taught itself with that
+has run on it too, with Claude giving it the jobs ([`vla/`](../vla/README.md)). Pushing, stacking, the drawer and
+the mini π1 have only moved a simulated arm, through the same code.
 
-The real arm taught me three things the simulation didn't have. A motor that has stood still for a while only looks where it is
-ten times a second, so its next move starts blind and jumps a few degrees too far. Every joint lags a little. `labs/sim_arm.py`
-now does both, and `hands.py` allows for them when it decides whether the arm has run into something. And in the air the arm's
-idea of where its tip is doesn't quite fit with the one on the desk: they are about a centimetre apart. So the camera is
-calibrated mostly on places where the arm touches the desk.
+The real arm taught me five things the simulation didn't have:
+
+- A motor that has stood still for a while only looks where it is ten times a second, so its next move starts blind and jumps a few
+  degrees too far.
+- Every joint lags a little. `labs/sim_arm.py` now does both, and `hands.py` allows for them when it decides whether the arm has run
+  into something.
+- In the air the arm's idea of where its tip is doesn't quite fit with the one on the desk: they are about a centimetre apart. So the
+  camera is calibrated mostly on places where the arm touches the desk.
+- Jaws that shut hard on nothing can wedge their finger into its socket. After about twenty times mine were stuck, and the finger had to be
+  unscrewed. Now they only press lightly when there is nothing between them, and it says so when they don't open.
+- A cable on the wrist has an end. At −145 degrees my wrist camera's plug came out, so with `--wrist` the wrist stays between −110 and 40.
 
 You need a webcam that looks at the desk from the front: about 45 cm out from the arm's base, 50 cm up, facing the arm. A
 $20 one on a stand will do. The laptop's own camera works too if the laptop faces the arm. In simulation the arm then lands
@@ -235,6 +247,9 @@ uv run agent/server.py --task sort --seed 7 --program agent/programs/sort.py
 ```
 
 It sorted the cubes at 40 desks out of 40 that it had never seen, in about 46 s of moving each.
+
+`play.py` is another one: it lets the arm play with what lies on the desk for as long as you like, so that a model can learn from it.
+[`vla/`](../vla/README.md) has the rest of that.
 
 ## What's in here
 

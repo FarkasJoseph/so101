@@ -1,4 +1,4 @@
-"""Makes a LeRobot dataset of what demo() recorded, for training something else:   uv run --project vla vla/dataset.py put_the_eraser_on_the_note
+"""Makes a LeRobot dataset of what demo() recorded, for training something else:   uv run --project vla vla/dataset.py play
 
 lerobot-train takes it from there, for π0.5 on a rented card for example. train.py doesn't need this.
 """

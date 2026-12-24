@@ -1,64 +1,79 @@
-# A real VLA, taught by the arm itself
+# Models taught by the arm itself
 
-A VLA (vision-language-action model) looks at camera pictures and a sentence and says what the arm should do next.
-[SmolVLA](https://arxiv.org/abs/2506.01844) is a small one from Hugging Face: 450 million numbers, made to run on one graphics
-card. It has seen lots of robots, but never this one, so it needs examples first.
+A robot usually learns from examples that a person makes, by leading a second arm by hand. I don't have a second arm. But this one can
+already pick things up by looking (that is [`agent/`](../agent/README.md)). So it plays: it puts an eraser on a card, takes it off again,
+puts it somewhere else, and so on, and two cameras film it. A model learns from the films, and after that it works from the pictures
+alone. Nobody tells it where anything is any more.
 
-Examples usually come from a second arm that you lead by hand, and I don't have one. But the arm can already pick things up by
-looking (that is [`agent/`](../agent/README.md)). So it does the job 50 times by itself, both cameras film it, and SmolVLA
-learns from that. Afterwards it works from the pictures alone: nobody tells it where anything is any more.
+Two models can learn from the same films:
 
-**In simulation it did the job at 8 of 20 desks**, after 60 examples and three hours of training. When it fails, it shuts the jaws
-a centimetre beside the eraser and doesn't try again. On the real arm nobody has tried it yet.
+| | What it is | Training on my laptop | On the real arm |
+|---|---|---|---|
+| `small.py` | a small network of 9 million numbers. It only knows the things and the words in the films | half an hour | **22 of 24 jobs** |
+| `train.py` | [SmolVLA](https://arxiv.org/abs/2506.01844), 450 million numbers. It is a VLA (vision-language-action model): it has seen lots of robots before, but never this one | three hours | not tried yet |
+
+Those 24 jobs came right after each other: "put the pink eraser on the note", then "on the left", then "on the note" again, wherever it had
+just put it. A script helped it out once.
 
 ## Do it
 
-You need the webcam on its stand and the one on the wrist, a thing to pick up (an eraser, or a small box, in a strong colour that
-isn't the desk's), and something flat to put it on in another colour (a sticky note). An Nvidia card with 6 GB is enough.
+You need the webcam on its stand and the one on the wrist, a thing to pick up (an eraser, a cap or a small box, in a strong colour that
+isn't the desk's), and a flat card or note in another colour to put it on. Tape that down on all its sides, or it gets picked up too. An
+Nvidia card with 6 GB is enough.
 
-**1. Record, about 25 minutes, and you stay next to it.** Start the arm as in [`agent/`](../agent/README.md#on-the-real-arm),
-with both cameras, and calibrate if the cameras have moved:
-
-```
-uv run agent/server.py --real --camera USB --wrist Innomaker
-```
-
-Then ask Claude: `record 50 examples of putting the eraser on the note, like agent/programs/record.py`. Once the first two or
-three look right you can start the server again with `--no-ask`, so it doesn't wait for a click before each move. The examples
-are kept in `vla/recordings/`, on this PC only. You can watch them: they are plain videos.
-
-The eraser always lies the same way in them, in an area of about 7 by 14 cm. The model only knows what it has seen, so lay it
-like that later on too. For more freedom it needs more examples.
-
-**2. Train, about three hours.** Stop the arm's server first, and leave the laptop plugged in:
+**1. Let it play for an hour, and stay near it.** Start the arm as in [`agent/`](../agent/README.md#on-the-real-arm), with both cameras,
+and calibrate if the high one has moved:
 
 ```
-uv run --project vla vla/train.py put_the_eraser_on_the_note
+uv run agent/server.py --real --camera USB --wrist Innomaker --no-ask
 ```
 
-The first time it downloads SmolVLA, about 2 GB. It saves every 5,000 steps, so you can stop early.
+Then ask Claude: `let the arm play with the pink eraser and the note for an hour, like agent/programs/play.py`. It makes about three films
+a minute, in `vla/recordings/play`, on this PC only. You can watch them: they are plain videos. STOP on its page and F1 in any window stop it.
 
-**3. Let it drive.** With the cameras exactly where they were:
+**2. Train.** Stop the arm's server first, and leave the laptop plugged in:
 
 ```
-uv run --project vla agent/server.py --real --camera USB --wrist Innomaker --policy vla/runs/put_the_eraser_on_the_note
+uv run --project vla vla/small.py play
 ```
 
-Ask Claude to `let the small model put the eraser on the note`. It stops when it pushes against something, and never moves
-faster than 100 degrees a second or aims more than 15 mm into the desk. STOP and F1 work as always.
+**3. Let it drive.** With the note and both cameras exactly where they were:
 
-To try it all without the real arm, leave out `--real` and the cameras and add `--task note`. Those examples are kept apart, so the
-name to train and to let drive is `sim/put_the_eraser_on_the_note`.
+```
+uv run --project vla agent/server.py --real --camera USB --wrist Innomaker --policy vla/runs/small_play
+```
+
+Ask Claude to `put the pink eraser on the note with the small model`. Claude looks whether it worked, and sends it again if it didn't. The
+model stops when it pushes against something, and never moves faster than 100 degrees a second or aims more than 15 mm into the desk.
+
+For SmolVLA it is `vla/train.py play` in step 2 and `--policy vla/runs/play` in step 3. For a bigger model on a rented card,
+`uv run --project vla vla/dataset.py play` turns the same films into a LeRobot dataset.
+
+To try it all without the real arm, use `--task note` in place of `--real` and the cameras. Those films are kept apart: train on `sim/play`,
+and it is called `small_sim_play`.
 
 ## What I found out
 
-- **It needs far more practice than I first gave it.** After 80,000 rounds it couldn't even repeat its own examples to the
-  centimetre and got none of 3 desks right. After 270,000 it got 8 of 20.
-- **So `train.py` leaves out what LeRobot's own training does over and over.** Only half of SmolVLA learns here. What the other
+- **It doesn't take many films.** 70 of them, made in under an hour, 34 of which showed the eraser going onto the card: 8 of 10 on the real
+  arm, with the eraser laid somewhere new each time. With 129 films the next one got 22 of 24.
+- **It only knows what it has seen.** Most of its misses began on the far right of the area where the arm had played, where it has the
+  fewest films, or past that.
+- **It has to see misses.** A model that closes its jaws beside the eraser goes home as if it were done, because that is how every film
+  ends. So about a third of the picks begin with a miss on purpose, and the driver has it start over if it never held anything. Two of
+  the 22 needed that.
+- **The films matter more than the size.** From the same 60 films in simulation, with the eraser lying any way round, the small network got 6
+  of 20 and SmolVLA 8 of 20. From 51 films with the eraser always the same way round the small one got 29 of 30.
+- **It looks every two seconds.** Asked every second it hovered over the eraser and got 3 of 10 simulated desks, not 8. The arm waits a
+  moment there in the films too, and in a picture the model can't see how long it has been waiting.
+- A film has to end with the arm folded away. That is the only way the model can say that it is done.
+
+And about training SmolVLA:
+
+- It learned from arms that counted two joints the other way round. `train.py` turns those around, and then it starts out a quarter less
+  wrong about this arm.
+- It needs far more practice than I first gave it. After 80,000 rounds it couldn't even repeat its own examples to the
+  centimetre and got none of 3 simulated desks right. After 270,000 it got 8 of 20.
+- So `train.py` leaves out what LeRobot's own training does over and over. Only half of SmolVLA learns here. What the other
   half makes of a picture never changes, so that is worked out once, and each time it practises on it four times. The result
   per round is the same.
 - LeRobot keeps the learning half in 16-bit numbers. A small step gets lost in those, so `train.py` uses 32.
-- An example has to end with the arm folded away. That is the only way the model can say that it is done.
-
-For a bigger model on a rented card, `uv run --project vla vla/dataset.py put_the_eraser_on_the_note` turns the same recordings
-into a LeRobot dataset.

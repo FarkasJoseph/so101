@@ -29,9 +29,9 @@ window so I don't have to click around with an iron in my hand:
   simulated arm to try them on first.
 - `pi/` is a tiny copy of Physical Intelligence's π1, only in simulation for now. You type what you want and it does it.
 - `agent/` puts Claude on the arm: you say what you want done on the desk, and it looks through a webcam and does it. On
-  the real arm it has typed on my keyboard and picked up an eraser so far; the rest I've only run in simulation.
-- `vla/` lets the arm teach SmolVLA, a model that goes from camera pictures and a sentence to moves. It records its own picks
-  and the laptop trains on them. Only tried in simulation so far.
+  the real arm it has typed on my keyboard and moved an eraser around so far; the rest I've only run in simulation.
+- `vla/` lets the arm teach itself: it plays with what's on the desk and films it, and a small model learns from that on the
+  laptop in half an hour. On the real arm it then did 22 of 24 jobs from the camera pictures alone.
 - `model/` is TheRobotStudio's [SO-101 model](https://github.com/TheRobotStudio/SO-ARM100) for MuJoCo, under Apache 2.0.
 
 ## Running it

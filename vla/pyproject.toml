@@ -1,7 +1,7 @@
 [project]
 name = "so101-vla"
 version = "0.1.0"
-description = "SmolVLA on the SO-101, from recordings the arm makes by itself"
+description = "Models for the SO-101, from recordings the arm makes by itself"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "lerobot[dataset,feetech,smolvla]>=0.7.1,<0.8",

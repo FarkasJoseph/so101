@@ -2,17 +2,43 @@
 
 Five things: labs for the ETH lectures, a DIY mini π1 in sim, a look at viser and pyroki, Claude on the arm (your message at
 14:45), and the arm typing an email on your keyboard (19:46). At 22:43 you offered the real arm, your keyboard and two webcams
-for that last one, and at 01:44 on the 24th you said go. Branch `night-shift`, pushed at 04:46 when you asked for it.
+for that last one, and at 01:44 on the 24th you said go. At 11:21 that day you gave me the arm, to let it play ([F](#plan)). Branch
+`night-shift`, pushed at 04:46 when you asked for it. What came after that is only on this PC.
 
 ## Start here this weekend
 
 Every time, first: clear the desk around the arm, plug in its 12 V, stop anything else that talks to it, and run
 `uv run keys.py --release`. My programs change the gripper's limits, and that puts them back. All commands are from the repo's
-folder. In 2 to 5, STOP on the page and F1 in any window stop the arm. In a lab neither does: there it is
+folder. STOP on the page and F1 in any window stop the arm, except in a lab. There it is
 Ctrl+C in the lab's own terminal, so keep that window in front. With a finger in the jaws: hand under the arm, pull the 12 V plug.
 
-**1. Labs 1 to 3**, for the three lectures you've seen, 15 to 20 minutes each. They haven't run on the real arm yet, but none
-of the 11 brings the wrist camera near the arm or the desk (I ran each one in simulation with the camera's plate on).
+**1. The model that the arm taught itself.** The pink eraser, a card taped where it is now, and both cameras exactly where they are.
+
+```
+uv run --project vla agent/server.py --real --camera USB --wrist Innomaker --policy vla/runs/small_play     # then open http://localhost:8020
+claude --mcp-config agent/mcp.json                                                                          # in a second terminal
+```
+
+Say `let the small model put the pink eraser on the note`. Then lay the eraser somewhere else, up to 15 cm from the card on the arm's
+right, and say it again. Today it did 22 of 24 jobs in a row. It is weakest far out on the arm's right.
+[vla/README.md](vla/README.md) says how to teach it another thing.
+
+**2. Claude on the arm.** The same without `uv run --project vla` and `--policy`:
+
+```
+uv run agent/server.py --real --camera USB --wrist Innomaker
+```
+
+Ask for something, like `put the cap on the card`. The page shows what it aims at, and you press the green button for each move, or
+start it with `--no-ask` and it doesn't wait. It works best with things 1 to 4 cm wide, 13 to 25 cm in front of the arm or to its right: the
+folded arm hides what is on its left from your camera. Expect it to be off by about 7 mm. If the high camera has moved, or it keeps
+missing the same way, say `calibrate the camera` (two minutes, on a bare desk).
+
+Since today it watches the desk: move something while Claude thinks, and the arm doesn't start on the old picture. And you can say
+`when I put the pen down, bring it to the card`.
+
+**3. Labs 1 to 3**, for the three lectures you've seen, 15 to 20 minutes each. They haven't run on the real arm yet, but none of the
+11 brings the wrist camera near the arm or the desk, or turns the wrist further than its cable goes (I ran each one in simulation).
 
 ```
 uv run labs/lab01_engineer_and_pupil.py     # paper, tape, a ruler, a felt-tip pen
@@ -22,29 +48,14 @@ uv run labs/lab03_green_light.py            # nothing
 
 Add `--sim` to try one on a simulated arm first. Each has 4 to 14 lines for you to write; `--solution` uses mine.
 
-**2. Claude on the arm.** Last night it picked up your eraser and put it down again, in one of two tries.
+**4. Typing again:** unplug the wrist camera first, because the wrist has to turn further for it than that cable goes, and start the
+arm with only `uv run agent/server.py --real`. Then put the keyboard back, 13 cm between the arm's base and the space bar. The arm has to
+be shown four or five keys first, and the page says when.
 
-```
-uv run agent/server.py --real --camera USB --wrist Innomaker      # then open http://localhost:8020
-claude --mcp-config agent/mcp.json                                # in a second terminal
-```
-
-Ask for something, like `put the eraser on the sticky note`. The page shows what it aims at, and you press the green button for
-each move. It works best with things 2 to 4 cm wide, 14 to 25 cm in front of the arm or to its right: the folded arm hides what
-is on its left from your camera. Expect it to be off by up to a centimetre. If the high camera has moved, or it keeps missing
-the same way, say `calibrate the camera` (two minutes, on a bare desk).
-
-**3. A real VLA.** You don't need a leader arm: the arm records its own examples. About 25 minutes of recording with you next to
-it, then about three hours of training on your laptop. [vla/README.md](vla/README.md) has the three commands. In simulation it got 8 of
-20 desks right, so expect misses.
-
-**4. The mini π1 on the real arm**, if you cut some coloured paper: cubes of about 24 mm and squares of 5 cm, in red, green, blue or
+**5. The mini π1 on the real arm**, if you cut some coloured paper: cubes of about 24 mm and squares of 5 cm, in red, green, blue or
 yellow. Same as 2 with `--policy pi/runs/final-varied/model.pt`, then `calibrate the camera` once, so that Claude can mark the
-fingers in the wrist's picture. Then `put the red cube on the blue pad with the small model`. It only ever saw simulated rooms, so
-take this one as an experiment.
-
-**5. Typing again:** put the keyboard back, 13 cm between the arm's base and the space bar. The arm has to be shown four or five
-keys first, and the page says when.
+fingers in the wrist's picture. Then `put the red cube on the blue pad with the small model`. It only ever saw simulated rooms, and it
+likes to turn the wrist further than the camera's cable goes, so take this one as an experiment.
 
 ## Plan
 
@@ -103,7 +114,22 @@ B2 goes first, because training needs the hours.
       place in the air is about a centimetre off from the one on the desk. Yours is in `calibration/eye.json`, made from
       last night's touches
 - [x] E5. The mini π1 with your wrist camera, which sits on the other side than its own. `607ac34`, in simulation
-- [ ] E6. A real VLA, taught by the arm's own picks. `5cdf623`, `6b6db90`, [vla/README.md](vla/README.md)
+- [ ] E6. A real VLA, taught by the arm's own picks. `5cdf623`, `6b6db90`: 8 of 20 in simulation. On today's real films it hasn't been
+      trained yet, that takes three hours
+
+**F. Christmas Eve by day: the arm plays by itself, with you next to it** (from 11:21)
+
+- [x] F1. Let it play, and record all of it. [play.py](agent/programs/play.py), `f8be802`: 80 minutes of play,
+      200 good recordings and 19 that went wrong
+- [x] F2. A small model that learns from that. [vla/small.py](vla/small.py), `f1f111b`, `5f70fa0`. After 70 recordings and 23
+      minutes of training it got 8 of 10 on your real arm, and after 129 it did 22 of 24 jobs in a row by itself. With Claude giving
+      the jobs it did two of two, in 41 s. [Film](agent/logs/films/small_model_by_itself.mp4), on this PC only
+- [x] F3. Something fast that notices when the desk changes, so that the arm never starts on an old picture. `a3d6edb`, plain code, about 50
+      lines: it noticed the moved eraser in 47 of 47 pairs of today's pictures, with 2 false alarms in 45. In
+      [a paper from last week](https://arxiv.org/abs/2612.26338) a small AI that hadn't been trained for it caught 20% of the problems.
+      While the arm moves nothing watches yet. A reviewer showed that it can be done, on today's films
+- [x] F4. The open π1, the man who "solved" JEPA, and "think slow, act fast": read, and nothing to install. The notes are in
+      `agent/logs/research/`, on this PC only
 
 ## Decisions I made for you
 
@@ -137,7 +163,6 @@ Claude on the arm
 - Claude sends small programs in place of single moves, because that did better on real robots.
 - You start its server by hand. If it sat in a `.mcp.json` in this folder, every Claude session here would try to reach the arm.
 - `mcp` is a new dependency of the main project.
-- The mini π1 only works under it in simulation: it needs a camera on the wrist.
 - After a Stop nothing moves until somebody presses **Go on** on the page. Before, Claude's next program ended the stop.
 - A Stop while it is picking something up opens the jaws, in case that's a finger. The thing can fall, from at most 8 cm. What
   it already carries, it keeps.
@@ -167,9 +192,19 @@ The night of the 24th
 - The VLA learns from the arm's own picks, so you don't need a leader arm. It has its own environment, `vla/`, with the
   graphics card's build of PyTorch.
 - I trained it with a loop of my own in place of LeRobot's, because that was too slow for one night on your card.
-- You asked for the push at 04:46. What I committed after that is only on this PC.
+
+The 24th by day
+- With a wrist camera the arm keeps its wrist between −110 and 40 degrees and doesn't type, because at −145 its plug came out.
+- On nothing the jaws only press lightly now. They had shut hard on nothing about twenty times when the white finger wedged itself into
+  its socket. I told you the gearbox was probably broken, and that was wrong: the motor runs as easily as before.
+- You put that finger back a quarter turn further round, so I moved the gripper's zero by the same amount, in the motor and in
+  LeRobot's file. The old file is `calibration/backup/lerobot_makecu_before_24_dec.json`.
+- I fitted the high camera's calibration again, with the arm's own picks and touches: it was off by 11 mm. The one before is
+  `calibration/backup/eye_before_24_dec.json`.
+- When the small model's jaws shut on nothing and it comes home as if it were done, the driver lets it start over, for up to 40 s.
 
 Your own files
+- Three lines changed in `skills/gripper.py`: how far it asks the jaws to shut is now a number that the agent can set. `keys.py` works as before.
 - One line changed in `goto.py` (`a6c02d0`) and one in `arm.py` (`15c5059`), each in its own commit so it's easy to drop: see
   [the bugs](#two-bugs-in-your-files) below.
 - `arm.py` now also asks again when a message gets lost while it turns the motors on (`f7de727`).
