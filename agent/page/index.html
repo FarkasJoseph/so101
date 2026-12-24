@@ -7,30 +7,29 @@
 <script type="importmap">{"imports": {"three": "./three/three.module.min.js"}}</script>
 <script type="module" src="live.js"></script>
 
-<header id="top" class="off">
-  <b id="which"></b>
-  <div id="status"><strong></strong><span></span></div>
-  <div id="stop">To stop it: <span id="stopkeys"><kbd>F1</kbd> <kbd id="esc">Esc</kbd> or </span>the red button on <a target="_blank"></a></div>
-</header>
-
-<main>
-  <div>
-    <section class="feed" id="high"><canvas width="1280" height="720"></canvas><canvas class="over" width="1280" height="720"></canvas><h2>From above</h2><p></p><i></i></section>
-    <section class="feed" id="low"><canvas width="1280" height="720"></canvas><h2>From the side</h2><p></p><i></i></section>
-    <section id="joints"><h2>Joints <small>how far each is behind its goal, last 20 s</small></h2><div></div></section>
-  </div>
-  <div>
-    <section id="text"><h2>What it types <small></small></h2><div id="line"></div><div id="next"><kbd></kbd><span></span></div></section>
-    <section id="twin"><h2>Where the arm thinks it is <small>from its encoders</small></h2><p id="sim">simulated</p>
-      <ul><li>where its fingertip has been</li><li class="to">where it goes next</li></ul></section>
-    <div id="below">
-    <section id="map"><h2>Its map of the keys <small></small></h2><svg></svg>
-      <ul><li>landed, right key</li><li class="no">wrong key, or none</li><li class="tip">fingertip now</li></ul></section>
-    <section id="sees"><h2>What Claude sees <small>the robot's own camera, and what the next move is about</small></h2><canvas width="640" height="360"></canvas></section>
+<body class="off">
+<div id="top">
+  <section class="feed" id="high"><canvas width="1280" height="720"></canvas><canvas class="over" width="1280" height="720"></canvas><i></i></section>
+  <div id="state">
+    <div id="ring">
+      <svg id="ticks" viewBox="-100 -100 200 200"><circle r="97" pathLength="360" stroke-dasharray=".7 5.3" stroke-width="5"/><circle r="91" pathLength="360" stroke-dasharray="74 46" stroke-width="1.2"/></svg>
+      <svg id="coil" viewBox="-100 -100 200 200"><circle class="glow" r="80" stroke-width="20"/><circle class="glow" r="80" stroke-width="14"/><circle id="coils" r="80" pathLength="360" stroke-width="8"/></svg>
+      <svg id="core" viewBox="-100 -100 200 200"><circle r="70" stroke-width="1" opacity=".5"/><circle id="done" r="70" pathLength="100" stroke-dasharray="0 100" stroke-width="3.5"/></svg>
+      <p><small id="sim">SIM</small><strong></strong><small id="count"></small></p>
     </div>
+    <p id="stop"><span>Stop</span> <kbd>F1</kbd> <a target="_blank"></a></p>
   </div>
+  <section class="feed" id="low"><canvas width="1280" height="720"></canvas><i></i></section>
+</div>
+<div id="bottom">
   <div>
-    <section id="program"><h2>Claude's program <small></small></h2><ol></ol></section>
-    <section id="story"><h2>What happened</h2><ol></ol></section>
+    <section id="text" hidden><div id="line"></div></section>
+    <section id="map" hidden><div><svg viewBox="-.7 -.6 15.4 5.2"></svg></div></section>
+    <section id="sees" hidden><canvas width="640" height="360"></canvas></section>
   </div>
-</main>
+  <section id="twin"><div id="joints"></div></section>
+  <div>
+    <section id="program" hidden><ol></ol></section>
+    <section id="story"><ol></ol></section>
+  </div>
+</div>

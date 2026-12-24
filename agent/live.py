@@ -41,6 +41,13 @@ WEBCAMS = {  # a part of Windows' name for it, what to ask it for, and how to ma
     "high": ("USB Video Device", ["-vcodec", "mjpeg"], ["-c", "copy", "-bsf:v", "mjpeg2jpeg"]),
     "low": ("LifeCam", ["-pixel_format", "yuyv422"], ["-q:v", "4"]),
 }
+SHORT = [  # what server.py and typist.py say, as short as the page wants it. Nothing at all where the state says it already
+    (r"write: (show it where|.*click where this should go|typing now).*|Somebody stopped the arm.*", ""),
+    (r"write: got (the space bar|.).*", r"shown \1"),
+    (r"write: that's all of them.*", "let go of it now"),
+    (r"write: (\d+ of \d+) characters are there", r"\1 typed"),
+    (r"write: ", ""),
+]
 
 
 class Webcam:
@@ -121,8 +128,14 @@ def call(key):
 def moved(d, m):
     """How the map moved by d (mm), for somebody who sits at the keyboard."""
     across, down = (d[:2] @ m[:2, i] / np.linalg.norm(m[:2, i]) for i in (1, 2))
-    ways = (across, "right", "left"), (down, "towards the space bar", "towards the numbers"), (d[2], "higher", "lower")
+    ways = (across, "right", "left"), (down, "nearer", "farther"), (d[2], "higher", "lower")
     return ", ".join(f"{abs(v):.1f} mm {more if v > 0 else less}" for v, more, less in ways if abs(v) > .15) or "less than 0.2 mm"
+
+
+def short(line):
+    for long, brief in SHORT:
+        line = re.sub("^" + long, brief, line, flags=re.S)
+    return line
 
 
 class Story:
@@ -130,14 +143,13 @@ class Story:
 
     def __init__(self):
         self.events, self.ids, self.n, self.message = [], count(1), 0, ""
-        self.sender, self.layout, self.at, self.was, self.status = None, None, 0, None, ("off", "Nothing is running", "Start agent/server.py")
+        self.sender, self.layout, self.at, self.was, self.status = None, None, 0, None, ("off", "offline", "")
         self.picture, self.pictures = b"", 0  # what the robot's own camera saw last
-        self.spots, self.first, self.off = [], None, ""  # where the tip landed, in keys. The map as it was at first, and how far it has moved since
+        self.spots = []  # where the tip landed, in keys
         self.begin()
 
     def begin(self):
         """Another text to type."""
-        self.keys, self.wrong, self.began, self.ended = 0, 0, None, None
         self.pressed, self.pressed_at, self.down, self.right, self.row, self.miss = None, 0, [], True, None, None
 
     def add(self, kind, text):
@@ -164,21 +176,20 @@ class Story:
             elif data:
                 self.hear(sender, json.loads(data))
             status = self.where()
-            if status[0] != self.status[0] and status[0] not in ("ready", "moving", "typing"):
-                self.add("state", f"{status[1]}. {status[2]}")
+            if status[2] and status != self.status:
+                self.add("state", status[2])
             self.status = status
             down = self.down if time.monotonic() - self.pressed_at < .3 else []
-            self.message = json.dumps(dict(status=status, down=down, right=self.right, state=self.was, spots=self.spots[-80:], keys=self.keys, wrong=self.wrong, off=self.off, key=status[0] == "typing" and wanted(self.was["typing"]),
-                                           seconds=self.began and (self.ended or time.monotonic()) - self.began))
+            self.message = json.dumps(dict(status=status, down=down, right=self.right, state=self.was, spots=self.spots[-80:], key=status[0] == "typing" and wanted(self.was["typing"])))
             self.n += 1
 
     def hear(self, sender, s):
         if sender != self.sender:
             if time.monotonic() - self.at < LATE and (self.layout["real"] or not s["real"]):
                 return  # of two servers it follows the first, or the real arm's
-            self.sender, self.layout, self.was, self.spots, self.first = sender, None, None, [], None
+            self.sender, self.layout, self.was, self.spots = sender, None, None, []
             self.begin()
-            self.add("state", "The real arm is on" if s["real"] else "A simulated arm is on")
+            self.add("state", "online")
         if "keys" in s:
             self.layout = s
         elif self.layout:
@@ -189,37 +200,38 @@ class Story:
             self.was = s
 
     def where(self):
-        """The arm's state now: (which, in a few words, what to do about it)."""
+        """The arm's state now: (which, in a word, what the timeline says about it)."""
         s = self.was
         if not s or time.monotonic() - self.at > LATE:
-            return ("off", "The server has gone", "Nothing drives the arm now") if s else ("off", "Nothing is running", "Start agent/server.py")
+            return "off", "offline", "the server has gone" if s else ""
         said = " ".join(s["said"])
         if not s["up"]:
-            return "lost", "Arm disconnected", "Check its USB cable and its power"
+            return "lost", "offline", "arm disconnected: check its USB cable and its power"
         if s["stopped"]:
-            return "stopped", "Stopped", "It holds where it is. Tell Claude when it may go on"
+            return "stopped", "stopped", "somebody stopped it"
         if s["button"]:
-            return "you", "Waits for you", f"Press “{s['button']}” on {s['url'].removeprefix('http://')}"
+            return "you", "waiting", f"waits for the button “{s['button']}”"
         if s["busy"] and "show it where the keys are" in said and "that's all of them" not in said:
-            return "you", "Your turn: show it the keys", "Take it by the gripper, and with its tip press 1  -  Z  /  and the space bar"
+            return "you", "waiting", "press 1  -  Z  /  and space with its tip"
         if s["busy"] and "click where this should go" in said:
-            return "you", "Your turn: click where the text goes", "Then press the right arrow key there" + ". Sticky Keys has to be on" * ("Sticky Keys" in said)
+            return "you", "waiting", "press Shift five times for Sticky Keys, then " * ("Sticky Keys" in said) + "click where the text goes and press →"
         if s["bumped"] and not s["busy"]:
-            return "bumped", "It ran into something", "It holds there. The next program first works it loose"
+            return "bumped", "bumped", ""
         if s["busy"]:
-            return ("typing", "Typing", f"Going for {call(wanted(s['typing']) or ' ')}") if s["said"] and s["said"][-1] == "write: typing now" else ("moving", "At work", "")
-        return "ready", "Ready", "It holds still until Claude sends a program"
+            return ("typing", "typing", "") if s["said"] and s["said"][-1] == "write: typing now" else ("moving", "moving", "")
+        return "ready", "ready", ""
 
     def see(self, s):
         """What is new in s, against the one before it."""
         was = self.was or dict(program="", said=[], typing=None, points=[])
-        if s["program"] != was["program"]:
-            self.add("program", "Claude sent a program")
+        if s["program"] not in ("", was["program"]):
+            self.add("program", "new program")
         same = len(os.path.commonprefix([s["said"], was["said"]]))
         for line in s["said"][same:]:
-            self.add("said", line)
+            if line := short(line):
+                self.add("said", line)
         if s.get("points") and s["points"] != was.get("points"):
-            self.add("aim", "Aims at " + ", then ".join(f"pixel ({p[0]:.0f}, {p[1]:.0f})" + (f", {p[2]:.0f} mm ahead and {abs(p[3]):.0f} {'left' if p[3] > 0 else 'right'}" if p[2:] else "") for p in s["points"]))
+            self.add("aim", "aims " + " → ".join(f"{p[2]:.0f} mm ahead, {abs(p[3]):.0f} {'left' if p[3] > 0 else 'right'}" for p in s["points"] if p[2:]))
         if (t := s.get("typing")) and (before := was.get("typing")):
             self.typing(before, t)
 
@@ -229,20 +241,17 @@ class Story:
             return self.begin()
         if m is None:
             return
-        if self.first is None or was["map"] is None:
-            self.first, self.off, self.spots = m, "", []
-            if was["map"] is None:
-                (across, down), turn = np.linalg.norm(m[:, 1:], axis=0), np.degrees(np.arctan2(m[1, 1], m[0, 1])) + 90
-                self.add("map", f"From those five it knows where all {len(t['keys'])} are: {across:.1f} mm from key to key, {down:.1f} from row to row, turned by {turn:.0f} deg")
-            return
+        if was["map"] is None:
+            self.spots = []
+            return self.add("map", f"worked out all {len(t['keys'])} keys, {np.linalg.norm(m[:, 1]):.1f} mm apart")
         key, keys = wanted(was), went(was, t)
         if keys and key:
-            self.pressed, self.pressed_at, self.began, self.ended, self.keys = key, now, self.began or now, now, self.keys + 1
+            self.pressed, self.pressed_at = key, now
             self.down, self.right = keys, keys == [key]
             if not self.right:
-                self.miss, self.row, self.wrong = self.add("wrong", f"Wanted {call(key)}, got {' and '.join(map(call, keys))}"), None, self.wrong + 1
+                self.miss, self.row = self.add("wrong", f"pressed {call(key)}, hit {' and '.join(map(call, keys))}" + " instead" * (key not in keys)), None
             elif key == "\b" and self.miss:
-                self.change(self.miss, self.miss["text"] + (", Backspace" if self.miss["text"].endswith("Backspace") else ". Backspace"))
+                self.change(self.miss, self.miss["text"].removesuffix(" · took it back") + " · took it back")
             elif key not in ("\b", "shift"):
                 self.row = self.row or self.add("typed", "")
                 self.change(self.row, self.row["text"] + t["there"][-1])
@@ -250,13 +259,12 @@ class Story:
             down = now - self.pressed_at < .1
             if at := self.pressed if down else key:
                 if not down:
-                    self.miss, self.row, self.wrong = self.add("wrong", f"Wanted {call(at)}, but nothing went down"), None, self.wrong + 1
+                    self.miss, self.row = self.add("wrong", f"pressed {call(at)}, nothing went down"), None
                 off = np.linalg.solve(np.array(was["map"])[:2, 1:], 5 * (np.array(t["slip"]) - was["slip"]))
                 self.spots.append([*(off + t["keys"][at][:2]), down and self.right])
         if t["map"] != was["map"]:
             if self.miss:
-                self.change(self.miss, f"{self.miss['text']}. So it moves its map {moved(m[:, 0] - np.array(was['map'])[:, 0], m)}")
-            self.off = moved(m[:, 0] - self.first[:, 0], m)
+                self.change(self.miss, f"{self.miss['text']} · moved the map {moved(m[:, 0] - np.array(was['map'])[:, 0], m)}")
 
 
 def ours(scope):
