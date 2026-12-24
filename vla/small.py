@@ -54,9 +54,9 @@ class Small(nn.Module):
         self.register_buffer("photos", torch.tensor([[.485, .456, .406], [.229, .224, .225]]).view(2, 3, 1, 1))  # what it is used to
 
     def spell(self, asks):
-        """Sentences as numbers, one for each word."""
+        """Sentences as numbers, one for each word. All as long as the longest that it knows, or a short one would look different when it drives."""
         rows = [[self.words.index(w) + 1 for w in split(ask)] for ask in asks]
-        return torch.tensor([r + [0] * (max(map(len, rows)) - len(r)) for r in rows])
+        return torch.tensor([r + [0] * (max(int(w.split()[0]) for w in self.words) + 1 - len(r)) for r in rows])
 
     def forward(self, pictures, state, words):
         """pictures: [n, cameras, 3, high, wide], from 0 to 1. Returns the goals, in units of `scale`."""
