@@ -37,7 +37,7 @@ def deg(p):
 
 def find(picture, name):
     "Where that thing lies: its middle, its sides and how they are turned, on the map."
-    corners = np.float32([[100, 100], [100, 500], [400, 500], [400, 100]])
+    corners = np.float32([[140, 160], [140, 380], [400, 380], [400, 160]])
     to_map = cv2.getPerspectiveTransform(np.float32([spot(c, THINGS[name][1] / 2) for c in corners]), corners)
     ab = colours(cv2.warpPerspective(picture, to_map, (450, 600)))
     known = [*looks.values(), np.median(ab, axis=(0, 1)), (0, 0)]         # the things and notes, the desk, and whatever is grey
