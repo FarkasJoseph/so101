@@ -124,7 +124,7 @@ uv run train.py full --robot 0 --steps 12000 --name final                # about
 
 ## Getting it onto the real arm
 
-Not done. It needs a camera on the wrist, and mine isn't mounted yet.
+Not done yet. The camera on the wrist is mounted, and lining it up works in simulation.
 
 What I could do is make the simulation wrong on purpose and count what that breaks. `stress.py` does it one thing at a time,
 on 200 tables of each kind. The first model is the best one from above, which only ever saw one tidy room. The second is
@@ -160,11 +160,11 @@ rooms finished 44.
 
 What I'd do next, in this order:
 
-1. Mount the wrist camera (TheRobotStudio has a mount to print), and put a second one on a stand where the simulated one
-   is.
-2. Measure where the wrist camera ends up and how wide it sees, put that in `world.py`, and train again in varied rooms.
-3. Let it drive through `agent/`, which has the stop button.
-4. When it misses, record some real demonstrations and train on both. One project got 17 of 20 on a real SO-101 from 50
+1. Put a second camera on a stand, about where the simulated one is.
+2. Let it drive through `agent/`, which has the stop button. It
+   [lines both pictures up](../agent/README.md#with-a-small-model-under-it) with the ones the model learned with, so the wrist
+   camera can sit up to about 3 cm and 20° from the simulated one, on either side of the gripper.
+3. When it misses, record some real demonstrations and train on both. One project got 17 of 20 on a real SO-101 from 50
    simulated demonstrations and 10 real ones, and 5 of 20 from
    [the 10 alone](https://huggingface.co/omiya239532/so101_act_cotrain).
 

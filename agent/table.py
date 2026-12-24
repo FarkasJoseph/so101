@@ -62,7 +62,7 @@ def letter(c):
 
 class Table(SimBus):
     def __init__(self, things, camera="stand", **sim):
-        self.things, self.camera, self.drawn, self.small, self.letters, self.text = things, camera, {}, None, {}, ""
+        self.things, self.camera, self.drawn, self.letters, self.text = things, camera, {}, {}, ""
         super().__init__(**sim)
         self.eye = mujoco.Renderer(self.m, HEIGHT, WIDTH)
         self.at, self.named = {t.name: self.m.body(t.name).id for t in things}, {t.name: t for t in things}
@@ -118,7 +118,7 @@ class Table(SimBus):
         at, to, fovy = CAMERAS[self.camera]
         at, to = np.array(at) + 10 * rng.normal(size=3), np.array(to) + 8 * rng.normal(size=3)  # about 1 cm and 1 deg off, for calibrating to find
         w.add_camera(name="eye", pos=o + at / 1000, quat=facing(at - to, [0, 0, 1]), fovy=fovy)
-        spec.body("gripper").add_camera(name="wrist", pos=[.004, -.075, -.030], quat=facing([0, -.075, .075], [0, -1, 0]), fovy=80)
+        spec.body("gripper").add_camera(name="wrist", pos=[.0025, -.068, -.005], quat=facing([0, -.42, .91], [0, -1, 0]), fovy=65)  # on the arm makers' own mount
 
     def chest(self, body, name, color):
         """7 x 7 x 4 cm. Its drawer comes out 45 mm, and has a fin on its front to pull it by."""
@@ -179,21 +179,13 @@ class Table(SimBus):
             return (want + lag + off) / 1000
         self.pull(to)
 
-    def picture(self):
-        """What the camera sees, (720, 1280, 3), BGR."""
-        self.eye.update_scene(self.d, "eye")
+    def picture(self, camera="eye"):
+        """What a camera sees, (720, 1280, 3), BGR: the one that looks at the desk, or the "wrist" one, for policy.py."""
+        self.eye.update_scene(self.d, camera)
         return self.eye.render()[..., ::-1]
 
-    def wrist(self):
-        """What the small camera on the gripper sees, (64, 64, 3), BGR. It is for policy.py."""
-        if not self.small:
-            self.small = mujoco.Renderer(self.m, 64, 64)
-        self.small.update_scene(self.d, "wrist")
-        return self.small.render()[..., ::-1]
-
     def disconnect(self, disable_torque=False):
-        for r in filter(None, (self.eye, self.small)):  # on the thread that made them, or Python crashes on its way out
-            r.close()
+        self.eye.close()  # on the thread that made it, or Python crashes on its way out
 
     def show(self, scene):
         """The things, on labs/view.py's page."""

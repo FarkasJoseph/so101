@@ -85,7 +85,16 @@ For cubes on pads `pick` and `place` are still better. A learned model earns its
 a cloth or a cable, once it has seen that done. On a real SO-101, SmolVLA finished 46% of its tries alone and 71% with an
 agent over it, mostly because the agent understood the request better ([EmbodiedRSI](https://arxiv.org/abs/2610.10498)).
 
-This only works in simulation so far. The small model also looks through a camera on the wrist, and your arm has none yet.
+On the real arm it needs a second camera, on the wrist. I've only tried that in simulation so far:
+
+```
+uv run agent/server.py --real --camera 2 --wrist 4 --policy pi/runs/final-varied/model.pt
+```
+
+`calibrate()` then also takes two pictures from the wrist, and Claude points out the fingers in them. That is all it needs to
+turn and shift the picture until it looks like the one the model learned with, so there is nothing to train again. A camera on
+the other side of the gripper works too: the arm is its own mirror image, so the model gets to see and to move everything
+mirrored. With the camera on that other side it finished 36 of 40 simulated jobs. It stops when the arm pushes against something.
 
 ## Show it a move
 

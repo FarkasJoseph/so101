@@ -97,6 +97,15 @@ write(text)              Types that on it with a fingertip, about a second for e
                          has the keys shown again, for when the keyboard has moved. It has only what is on a US keyboard, and can't delete.
                          Sending it is up to the person"""
 
+CALIBRATE = """Teaches the arm what the camera sees. For when that has never been done, or the camera has moved. The desk has to be clear: say so
+first, and that the arm waits for somebody to press Go on, on its page.
+The arm holds its shut jaws in 14 places and you get a picture of each, the two fingers side by side. Find the end of the right finger in
+every one, the one that doesn't move: the middle of its rounded tip. Then call calibrated()."""
+WRIST = """
+Two more pictures come from the camera on the wrist: the jaws shut, then 4 cm apart. Only one of the fingers moves for that. calibrated()
+also takes three pixels of the last picture as `fingers`: the end of the finger that stayed, the end of the one that moved, and the
+middle of the hand they grow out of."""
+
 STOPPED = "Somebody stopped the arm. It holds where it is. Ask them before you go on. The next program then waits until they press Go on, on its page: that button only shows up then."
 
 
@@ -173,14 +182,15 @@ class Robot:
         self.page = None if args.fast else Page(kin, self.sim)
         self.hands = Hands(bus, kin, clock, self.show if self.page else None)
         self.file, self.eye, self.said, self.places, self.moves = Path(args.eye), None, [], None, HERE / "moves"
+        self.fingers = None  # where they are in the wrist camera's picture, for policy.py
         if self.file.exists():
             saved = json.loads(self.file.read_text())
-            self.eye, self.hands.shut = eyes.Eye(saved["camera"], saved["desk"], saved["size"]), saved["shut"]
+            self.eye, self.hands.shut, self.fingers = eyes.Eye(saved["camera"], saved["desk"], saved["size"]), saved["shut"], saved.get("fingers")
             self.hands.desk = self.eye.desk
         self.small, self.stuck, self.halted = None, 0, args.ask
         if args.policy:
             from policy import Policy
-            self.small = Policy(args.policy, self.hands, self.eye, self.camera, bus.wrist)
+            self.small = Policy(args.policy, self.hands, self.camera, Webcam(args.wrist).picture if args.real else lambda: bus.picture("wrist"))
         self.log = Path(args.log or HERE / "logs" / time.strftime("%Y-%m-%d_%H%M%S"))
         self.log.mkdir(parents=True, exist_ok=True)
         self.typist, self.program = None, ""
@@ -288,7 +298,10 @@ class Robot:
         if self.blind:
             return "There is no camera: somebody has to start the server with --camera 1, or whichever number it has."
         first = f"The arm will go to {len(eyes.SHOWN)} places in front of it, and touch the desk." if self.args.ask else ""
-        shown = self.safely(lambda: eyes.show(self.hands, self.camera), first)
+        def show():
+            pictures, places = eyes.show(self.hands, self.camera)
+            return pictures + (self.small.show() if self.small else []), places
+        shown = self.safely(show, first)
         if self.eye:
             self.hands.desk = self.eye.desk  # until calibrated() has a new one
         if not shown:
@@ -300,21 +313,23 @@ class Robot:
         # a webcam's noise makes big files, and an MCP client may refuse an answer over 1 MB
         return [part for i, im in enumerate(pictures) for part in (f"{i + 1}:", jpeg(cv2.GaussianBlur(im, (5, 5), 0), 30))]
 
-    def calibrated(self, tips):
+    def calibrated(self, tips, fingers):
         """Fits the camera to where the agent saw the tip in calibrate()'s pictures, and keeps it."""
         self.said = []
         if self.places is None or len(tips) != len(self.places):
             return f"calibrate() first, then give {len(eyes.SHOWN)} tips."
+        if self.small and len(fingers or []) != 3:
+            return "Give the three points of `fingers` too, from the last picture."
         seen = [i for i, tip in enumerate(tips) if tip]
         eye = eyes.fit([tips[i] for i in seen], self.places[seen], (WIDTH, HEIGHT))
         off = np.linalg.norm(eye.pixel(self.places[seen]) - [tips[i] for i in seen], axis=1)
         bad = [f"{i + 1} by {o:.0f}" for i, o in zip(seen, off) if o > 8]
         if bad or len(seen) < 10:
             return "Not saved. " + (f"These don't fit with the others: picture {', '.join(bad)} pixels. Look at them again." if bad else "That needs at least 10 of them.")
-        self.eye, self.hands.desk = eye, eye.desk
+        self.eye, self.hands.desk, self.fingers = eye, eye.desk, fingers or self.fingers
         file = self.log / "eye.json" if self.sim else self.file  # the simulation's own is in git
         file.parent.mkdir(exist_ok=True)
-        file.write_text(json.dumps(dict(camera=eye.camera.tolist(), desk=eye.desk.tolist(), size=eye.size, shut=self.hands.shut), indent=1))
+        file.write_text(json.dumps(dict(camera=eye.camera.tolist(), desk=eye.desk.tolist(), size=eye.size, shut=self.hands.shut, fingers=self.fingers), indent=1))
         self.say(f"Saved. The tips are off by {np.median(off):.1f} pixels in the middle and {off.max():.1f} at most.")
         return self.said[-1]
 
@@ -483,6 +498,9 @@ class Robot:
 
     def policy(self, ask):
         self.aim(ask)
+        if not self.fingers:
+            raise Refused("the wrist's camera isn't calibrated yet: calibrate() first")
+        self.small.calibrate(self.eye, self.fingers)
         return self.hands.run(self.small.do(ask, self.say))
 
     def see(self):
@@ -514,18 +532,15 @@ def serve(robot, pool):
     async def run(program: str):
         return await on_arm(robot.run, program)
 
-    @mcp.tool()
+    @mcp.tool(description=CALIBRATE + WRIST * bool(robot.small))
     async def calibrate():
-        """Teaches the arm what the camera sees. For when that has never been done, or the camera has moved. The desk has to be clear:
-        say so first, and that the arm waits for somebody to press Go on, on its page.
-        The arm holds its shut jaws in 14 places and you get a picture of each, the two fingers side by side. Find the end of the
-        right finger in every one, the one that doesn't move: the middle of its rounded tip. Then call calibrated()."""
         return await on_arm(robot.calibrate)
 
     @mcp.tool()
-    async def calibrated(tips: list[tuple[float, float] | None]):
-        """tips: the pixel (x, y) of the right finger's tip in each of calibrate()'s pictures, in order. null where you can't see it."""
-        return await on_arm(robot.calibrated, tips)
+    async def calibrated(tips: list[tuple[float, float] | None], fingers: list[tuple[float, float]] | None = None):
+        """tips: the pixel (x, y) of the right finger's tip in each of calibrate()'s pictures, in order. null where you can't see it.
+        fingers: only if it also gave you pictures from the wrist."""
+        return await on_arm(robot.calibrated, tips, fingers)
 
     web = uvicorn.Server(uvicorn.Config(mcp.streamable_http_app(), host="127.0.0.1", port=robot.args.port, log_level="warning", timeout_graceful_shutdown=1))
     leave = web.handle_exit
@@ -564,14 +579,15 @@ def main():
     ap.add_argument("--seed", type=int, default=0, help="another number puts the things elsewhere")
     ap.add_argument("--view", choices=("stand", "laptop"), default="stand", help="where the simulated camera is")
     ap.add_argument("--fast", action="store_true", help="simulate as fast as it goes, without the page")
-    ap.add_argument("--policy", type=Path, help="a model that pi/train.py made, for the agent to hand jobs to (only in simulation)")
+    ap.add_argument("--policy", type=Path, help="a model that pi/train.py made, for the agent to hand jobs to. On the real arm it also needs --wrist")
+    ap.add_argument("--wrist", type=int, help="which webcam is on the real arm's wrist, for --policy")
     ap.add_argument("--program", type=Path, help="run this program and stop: no agent needed")
     ap.add_argument("--eye", help="the camera's calibration")
     ap.add_argument("--log", help="a folder for what happens (default: one for each run, in agent/logs)")
     ap.add_argument("--port", type=int, default=PORT)
     args = ap.parse_args()
-    if args.real and args.policy:
-        ap.error("--policy has no camera on the real arm's wrist to look through yet")
+    if args.real and args.policy and None in (args.camera, args.wrist):
+        ap.error("--policy looks through two cameras: say which with --camera and --wrist")
     if args.real and args.fast:
         ap.error("--fast is only for the simulated arm")
     args.ask = args.real if args.ask is None else args.ask
