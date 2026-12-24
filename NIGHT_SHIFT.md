@@ -35,7 +35,8 @@ is on its left from your camera. Expect it to be off by up to a centimetre. If t
 the same way, say `calibrate the camera` (two minutes, on a bare desk).
 
 **3. A real VLA.** You don't need a leader arm: the arm records its own examples. About 25 minutes of recording with you next to
-it, then a night (or TRAINTIME) of training on your laptop. [vla/README.md](vla/README.md) has the three commands.
+it, then about three hours of training on your laptop. [vla/README.md](vla/README.md) has the three commands. In simulation it got 8 of
+20 desks right, so expect misses.
 
 **4. The mini π1 on the real arm**, if you cut some coloured paper: cubes of about 24 mm and squares of 5 cm, in red, green, blue or
 yellow. Same as 2 with `--policy pi/runs/final-varied/model.pt`, then `calibrate the camera` once, so that Claude can mark the

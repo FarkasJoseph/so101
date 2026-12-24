@@ -15,13 +15,14 @@ import torch
 from huggingface_hub import snapshot_download
 from lerobot.configs import FeatureType, PolicyFeature, PreTrainedConfig
 from lerobot.policies.factory import make_pre_post_processors
-from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
+from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy, make_att_2d_masks
 
 from dataset import film
 from demo import CAMERAS, SIZE
 
 HERE = Path(__file__).parent
 EVERY = 2  # it starts from every second picture: the one between looks the same
+DRAWS = 4  # how often it practises on each: every time with other noise in the goals, for it to take out
 
 
 def load(folder):
@@ -58,6 +59,19 @@ def look(net, files):
     return torch.stack(out, 1)
 
 
+def miss(model, views, words, mask, state, goals):
+    """How far it is off (squared), as SmolVLA's own forward() has it. But the half that sees and reads runs once for all DRAWS."""
+    with torch.no_grad():
+        there = [torch.ones(len(state), dtype=torch.bool, device=state.device)] * len(CAMERAS)
+        known, real, blocks = model.embed_prefix([*views.unbind(1)], there, words, mask, state)
+        _, known = model.vlm_with_expert.forward(make_att_2d_masks(real, blocks), real.cumsum(1) - 1, None, [known, None], use_cache=True)
+    known.batch_repeat_interleave(DRAWS)
+    goals, real = goals.repeat_interleave(DRAWS, 0), real.repeat_interleave(DRAWS, 0)
+    noise, t = torch.randn_like(goals), model.sample_time(len(goals), goals.device)
+    mix = t[:, None, None]
+    return (model.denoise_step(real, known, mix * noise + (1 - mix) * goals, t) - (noise - goals))[..., :6] ** 2
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("name", help="a folder in recordings/")
@@ -92,6 +106,7 @@ def main():
 
     net.model.vlm_with_expert.embed_image = lambda features: features  # they have been looked at
     net.model.vlm_with_expert.get_vlm_model().vision_model.cpu()
+    net.model.state_proj.requires_grad_(False)  # it comes before the half that stays the same
     torch.cuda.empty_cache()
     torch.cuda.reset_peak_memory_stats()
     learns = [p for p in net.parameters() if p.requires_grad]
@@ -106,9 +121,8 @@ def main():
     for step in range(1, args.steps + 1):
         i = torch.randint(len(seen), (args.batch,))
         views, j, k = seen[i].cuda(), i.cuda(), which[i].cuda()
-        there = torch.ones(args.batch, dtype=torch.bool, device="cuda")
         with torch.autocast("cuda", torch.bfloat16):
-            loss = net.model.forward([*views.unbind(1)], [there] * len(CAMERAS), words[0][k], words[1][k], states[j], goals[j])[..., :6].mean()
+            loss = miss(net.model, views, words[0][k], words[1][k], states[j], goals[j]).mean()
         loss.backward()
         torch.nn.utils.clip_grad_norm_(learns, 10)
         opt.step(), rate.step(), opt.zero_grad()

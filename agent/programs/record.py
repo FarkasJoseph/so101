@@ -3,7 +3,8 @@ THING, NOTE = (743, 583), (500, 400)     # the middle of each of them, as they l
                                          # colour of the desk or the note
 ASK = "put the eraser on the note"       # what the model will know it by
 HIGH, TIMES = 12, 50                     # how high the thing is (mm), and how many examples to record
-FAR, SIDE = (140, 230), (-40, 25)        # where to put it back: mm from the base, and deg to the arm's left. Not where the folded arm hides it
+FAR, SIDE = (150, 220), (-35, 10)        # where to put it back: mm from the base, and deg to the arm's left. Not where the folded arm hides it
+ROOM = 8                                 # mm more on each side of the thing for the fingers to come down in: the model will aim less well than this
 BASE = np.array([100, 300])              # the program works on a map of the desk, 1 pixel per mm, with the arm's base here
 
 
@@ -33,11 +34,12 @@ def find(colour, high):
 
 
 def ends(rect):
-    "Where the fingers go: the middles of its two long sides."
+    "Where the fingers go: ROOM away from the middles of its two long sides."
     c = cv2.boxPoints(rect)
     sides = [((c[0] + c[1]) / 2, (c[2] + c[3]) / 2), ((c[1] + c[2]) / 2, (c[3] + c[0]) / 2)]
     a, b = min(sides, key=lambda s: np.linalg.norm(s[0] - s[1]))
-    return spot(a, HIGH / 2), spot(b, HIGH / 2)
+    out = (a - b) * ROOM / np.linalg.norm(a - b)
+    return spot(a + out, HIGH / 2), spot(b - out, HIGH / 2)
 
 
 def somewhere():
@@ -72,7 +74,7 @@ while wrong < 15:        # in a row
             break
         if off < 80:
             pick(*ends(lies), HIGH)
-            place(somewhere(), turn=float(rng.uniform(-90, 90)))
+            place(somewhere())
         else:
             example = demo(ASK)
             with example:
