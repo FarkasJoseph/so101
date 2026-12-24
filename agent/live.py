@@ -45,7 +45,7 @@ WEBCAMS = {  # a part of Windows' name for it, what to ask it for, and how to ma
     "low": ("LifeCam", ["-pixel_format", "yuyv422"], ["-q:v", "4"]),
 }
 SHORT = [  # what server.py and typist.py say, as short as the page wants it. Nothing at all where the state says it already
-    (r"write: (show it where|.*click where this should go|typing now).*|watch: .*press Done|Somebody stopped the arm.*", ""),
+    (r"write: (show it where|.*click where this should go|typing now).*|watch: .*press Done|Somebody stopped the arm.*|There is no camera.*|This is a simulation.*", ""),
     (r"write: got (the space bar|.).*", r"shown \1"),
     (r"write: that's all of them.*", "let go of it now"),
     (r"write: (\d+ of \d+) characters are there", r"\1 typed"),
@@ -156,7 +156,7 @@ class Story:
     """Makes sense of what the server says: which state the arm is in, and what happened, one event at a time."""
 
     def __init__(self):
-        self.events, self.ids, self.n, self.message = [], count(1), 0, ""
+        self.events, self.ids, self.n, self.message, self.runs = [], count(1), 0, "", 0
         self.sender, self.layout, self.at, self.was, self.status = None, None, 0, None, ("off", "offline", "")
         self.picture, self.pictures = b"", 0  # what the robot's own camera saw last
         self.lent = None, 0  # the number of the webcam that this is, and when the server last said so
@@ -223,7 +223,6 @@ class Story:
                 return  # of two servers it follows the first, or the real arm's
             self.sender, self.layout, self.was, self.spots = sender, None, None, []
             self.begin()
-            self.add("state", "online")
         if "keys" in s:
             self.layout, self.lent = s, (s["camera"], time.monotonic())
         elif self.layout:
@@ -253,14 +252,14 @@ class Story:
             left = [key for key in ("1", "-", "Z", "/", "space") if f"write: got {'the space bar' if key == 'space' else key}." not in said]
             return "you", "waiting", f"press {'  '.join(left)} with its tip"
         if "click where this should go" in said:
-            return "you", "waiting", "turn on Sticky Keys: press Shift five times" if s["typing"]["shiftless"] else "click where the text goes, then press →"
+            return "you", "waiting", "turn on Sticky Keys: press Shift five times" if s["typing"]["shiftless"] else "click where the text goes, then press the right arrow key"
         return ("typing", "typing", "") if last == "write: typing now" else ("moving", "moving", "")
 
     def see(self, s):
         """What is new in s, against the one before it."""
-        was = self.was or dict(program="", said=[], typing=None, points=[])
-        if s["program"] not in ("", was["program"]):
-            self.add("program", "new program")
+        was = self.was or dict(program="", said=[], typing=None, points=[], busy=False)
+        if s["busy"] and (not was["busy"] or s["program"] != was["program"]):  # another program: the page starts anew
+            self.events, self.runs = [], self.runs + 1
         same = len(os.path.commonprefix([s["said"], was["said"]]))
         for line in s["said"][same:]:
             if line := short(line):
@@ -281,10 +280,12 @@ class Story:
             return self.add("map", f"worked out all {len(t['keys'])} keys, {np.linalg.norm(m[:, 1]):.1f} mm apart")
         key, keys = wanted(was), went(was, t)
         if keys and key:
+            odd, last = {*keys} - {key} or {key}, {*self.down}
             self.pressed, self.pressed_at = key, now
             self.down, self.right = keys, keys == [key]
             if not self.right:
-                self.miss, self.row = self.add("wrong", f"pressed {call(key)}, hit {' and '.join(map(call, keys))}" + " instead" * (key not in keys)), None
+                twice = odd in (last, {key})  # the one before once more, as the finger lifts, or this one two times
+                self.miss, self.row = self.add("wrong", f"{call(min(odd))} came twice" if twice else f"pressed {call(key)}, hit {' and '.join(map(call, keys))}" + " instead" * (key not in keys)), None
             elif key == "\b" and self.miss:
                 self.change(self.miss, self.miss["text"].removesuffix(" · took it back") + " · took it back")
             elif key not in ("\b", "shift"):
@@ -330,7 +331,7 @@ def site(webcams, story):
                 story.send(what["go"])
 
     async def show(ws):
-        seen, sent, told, was = 0, {}, 0, None
+        seen, sent, told, was, run = 0, {}, 0, None, None
         while True:
             if (now := [(w.wrong, w.keys, w.lent) for w in webcams.values()]) != was:
                 was = now
@@ -338,9 +339,10 @@ def site(webcams, story):
             if story.n != seen:
                 seen = story.n
                 await ws.send_text(story.message)
-            if new := [e for e in story.events if e["n"] > told]:
-                told = max(e["n"] for e in new)
-                await ws.send_json(dict(events=new))
+            new = [e for e in story.events if e["n"] > told]
+            if new or story.runs != run:
+                told, run = max([told, *(e["n"] for e in new)]), story.runs
+                await ws.send_json(dict(events=new, run=run))
             for i, (n, frame) in enumerate([*((w.n, w.frame) for w in webcams.values()), (story.pictures, story.picture)]):
                 if n and sent.get(i) != n:
                     sent[i] = n

@@ -64,8 +64,8 @@ button { font: inherit; border: 0; cursor: pointer; touch-action: manipulation; 
 #bottom > div { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 
 /* what it types, and its map of the keys */
-#text { flex: 1 1 0; padding: 14px 20px; }
-#line { height: 100%; overflow: hidden; font-size: clamp(24px, 2.4vw, 60px); line-height: 1.3; letter-spacing: .03em; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dim); }
+#text { flex: none; max-height: 45%; display: flex; padding: 12px 20px; }
+#line { flex: 1; overflow: hidden; font-size: clamp(24px, 2.4vw, 60px); line-height: 1.3; letter-spacing: .03em; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dim); }
 #line b { font-weight: 400; color: var(--ink); }
 #line s { color: var(--no); text-decoration-thickness: 2px; }
 #line u { text-decoration: none; color: var(--to); box-shadow: 0 3px var(--to); }
@@ -102,27 +102,34 @@ button { font: inherit; border: 0; cursor: pointer; touch-action: manipulation; 
 
 /* what somebody has to do */
 #todo { z-index: 9; position: absolute; top: 14px; left: 50%; transform: translateX(-50%); width: calc(100% - 2 * clamp(92px, 7vw, 150px) - 60px); display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; font-size: clamp(20px, 1.5vw, 32px); line-height: 1.25; color: var(--to); }
-#todo p { background: #03090fd0; }
+#todo p { background: #03090fd0; text-wrap: balance; }
 #go { width: 100%; min-height: clamp(52px, 4vw, 90px); padding: 6px 14px; font-size: 1.15em; font-weight: 600; color: #01150a; background: #2fdc7c; box-shadow: inset 0 0 0 2px #a4ffcd; }
 #go:hover { background: #5af09b; }
 #go:disabled { opacity: .35; }
 #go[hidden], #desk[hidden] { display: none; }
 #desk { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); white-space: nowrap; color: var(--mid); font-size: 15px; }
 
-/* the program, and what happened: the newest at the top */
-#program { flex: none; max-height: 34%; display: flex; padding: 12px 0; }
-#program ol { flex: 1; overflow: auto; font: 14px/1.5 "Cascadia Mono", Consolas, monospace; scrollbar-width: none; counter-reset: line; }
-#program li { padding: 0 16px 0 58px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--mid); }
+/* the program, and what is sent to the servos */
+#program { flex: none; max-height: 62%; display: flex; padding: 12px 0; }
+#program ol { flex: 1; overflow: auto; font: clamp(13px, .82vw, 20px)/1.55 "Cascadia Mono", Consolas, monospace; scrollbar-width: none; counter-reset: line; }
+#program li { padding: 0 16px 0 58px; white-space: pre-wrap; overflow-wrap: break-word; color: var(--mid); }
 #program li::before { counter-increment: line; content: counter(line); float: left; width: 30px; margin-left: -44px; white-space: nowrap; text-align: right; color: var(--dim); }
 #program li.now { background: #ffb54724; box-shadow: inset 3px 0 var(--to); color: #fff; }
 #program em { font-style: normal; color: var(--is); }
 #program q { quotes: none; color: #ffd596; }
 #program i { font-style: normal; color: var(--dim); }
+#moves { flex: 1; container-type: inline-size; overflow: hidden; }
+#moves div { position: absolute; inset: 10px 16px; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; font: min(16px, 2.17cqw)/1.55 "Cascadia Mono", Consolas, monospace; white-space: pre; color: var(--mid); }
+#moves p { flex: none; }
+#moves p.now { color: var(--is); padding-top: .4em; }
+#moves b { font-weight: 400; color: var(--ink); }
+
+/* what happened: the newest at the top */
 #story { flex: 1; padding: 14px 0 0; }
 #story ol { height: 100%; overflow: auto; padding: 0 18px 14px; scrollbar-width: none; font-size: clamp(16px, 1vw, 22px); }
 #story li { padding: 4px 0 4px 16px; border-left: 2px solid #54dcff40; color: var(--mid); overflow-wrap: anywhere; white-space: pre-line; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 #story li:nth-child(n+7) { opacity: .6; }
-#story :is(.typed, .state, .program) { color: var(--ink); }
+#story :is(.typed, .state) { color: var(--ink); }
 #story .typed { border-color: var(--is); font-size: 1.2em; white-space: pre-wrap; }
 #story .state { border-color: var(--to); }
 #story .wrong { border-color: var(--no); }

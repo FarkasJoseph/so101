@@ -120,13 +120,18 @@ class Keyboard {  // its frame: x to the right for whoever types, y towards the 
     if (this.marks.instanceColor) this.marks.instanceColor.needsUpdate = true;
   }
 
-  under(tip) {  // the caps give way to the fingertip. Returns where that is: across and down in keys, and mm over them
+  where(tip) {  // across and down in keys, and mm over them
+    const p = this.root.worldToLocal(tip.clone());
+    return [p.x / this.pitch, -p.y / this.row, p.z * 1000];
+  }
+
+  under(tip) {  // the caps give way to the fingertip. Returns where() that is
     const p = this.root.worldToLocal(tip.clone());
     for (const [key, cap] of Object.entries(this.caps)) {
       const [x, y, wide] = this.place[key], over = Math.abs(p.x / this.pitch - x) < wide / 2 && Math.abs(-p.y / this.row - y) < .5;
       cap.position.z = over ? Math.min(0, Math.max(-.004, p.z)) : 0;
     }
-    return [p.x / this.pitch, -p.y / this.row, p.z * 1000];
+    return this.where(tip);
   }
 
   light(key, down, right) {
@@ -204,6 +209,14 @@ export class Twin {
     this.want = q ?? this.want ?? [0, -75, 60, 60, 0, 5], this.state = state;
     const news = JSON.stringify([key, spots, down, right, state.points, !!state.typing?.map, this.known]);
     if (news !== this.news) this.news = news, this.now = { key, spots, down, right }, this.fresh = true;
+  }
+
+  tipAt(q) {  // where() the tip would be with the joints at q
+    if (!this.keyboard) return null;
+    this.arm.pose(q, this.state.offsets);
+    const p = this.keyboard.where(this.arm.tip());
+    this.arm.pose(this.q, this.state.offsets);
+    return p;
   }
 
   draw(t) {

@@ -156,7 +156,7 @@ function pulse(key, right) {
 function map(m) {
   const s = m.state, t = s?.typing;
   $("#text").hidden = !t || !t.text && !s.blind;
-  $("#map").hidden = !t || !t.text && !t.map && !s.blind;
+  $("#map").hidden = !t || !t.text && !s.blind;
   $("#sees").hidden = !s || s.blind || own !== 2 || !s.real && !s.points?.length && !$("#map").hidden;
   if (!t) return;
   if (!caps) {
@@ -192,6 +192,7 @@ function map(m) {
 const WORDS = /("""[^]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(#.*)|\b(write|pick|place|push|grab|drop|watch|again|wait|look|mm|pixel|policy|print)(?=\()/g;
 let shown = "";
 function program({ program: code, line }) {
+  code = code.trimEnd();
   $("#program").hidden = !code;
   const list = $("#program ol");
   if (code !== shown) {
@@ -217,8 +218,31 @@ function program({ program: code, line }) {
   list.now = now;
 }
 
+// what was really sent to the servos: tell.py overhears it. A line for each tenth of a second or so in which that changed
+const FIVE = Object.entries(JOINTS).slice(0, 5), moves = $("#moves div"), WORD = { " ": "space", "\b": "Backspace", "\n": "Enter", "\t": "Tab", shift: "Shift" };
+let sent = [], sentAt = 0, was = null, doing = "";
+function commands({ status: [which], state: s, key }) {
+  const goals = FIVE.map(([joint]) => s.heard.Goal_Position?.[joint] ?? NaN), now = performance.now(), last = s.said.at(-1) ?? "";
+  if (now - sentAt < 120 || !goals.some((v, i) => !(Math.abs(v - sent[i]) < .1)) || goals.some(isNaN)) return;
+  const at = which === "typing" && twin.tipAt(goals), [aside, up] = at && was ? [Math.hypot(at[0] - was[0], at[1] - was[1]), at[2] - was[2]] : [1, 0];
+  was = at;
+  const under = at && Object.entries(s.typing.keys).find(([, [x, y, wide]]) => Math.abs(at[0] - x) < wide / 2 && Math.abs(at[1] - y) < .5)?.[0], call = k => WORD[k] ?? k.toUpperCase();
+  const what = at && key ? aside > .2 ? `to ${call(key)}` : up > 1 ? "up" : up < -1 && under ? `down on ${call(under)}` : doing
+    : which === "you" ? "giving way to your hand" : /show it where/.test(last) ? "forward, to where you can take it" : !last || /characters are there|et go of it now/.test(last) ? "to its parking pose" : "on its way";
+  if (what !== doing) moves.append(make("p", { className: "now", textContent: doing = what }));
+  const d = new Date(), time = `${d.toTimeString().slice(0, 8)}.${Math.floor(d.getMilliseconds() / 100)}`;
+  moves.append(make("p", {}, time, ...FIVE.flatMap(([, [label]], i) => [` ${label}`, make("b", { textContent: goals[i].toFixed(1).padStart(6) })])));
+  while (moves.children.length > 60) moves.firstChild.remove();
+  sent = goals, sentAt = now;
+}
+
 const story = new Map();
-function events(news) {
+let run = null;
+function events(news, now) {
+  if (now !== run) {  // another program
+    run = now, doing = "";
+    story.clear(), $("#story ol").replaceChildren(), moves.replaceChildren();
+  }
   for (const e of news) {
     if (!story.has(e.id)) {
       story.set(e.id, make("li", { className: e.kind, title: e.at }, make("b"), make("span")));
@@ -238,12 +262,12 @@ setInterval(() => { if (performance.now() - heard > 1500) lost(); }, 500);  // l
 function connect() {
   line = new WebSocket(`ws://${location.host}/feed`);
   line.binaryType = "arraybuffer";
-  line.onopen = () => { story.clear(); $("#story ol").replaceChildren(); };
+  line.onopen = () => { run = null; };
   line.onmessage = ({ data }) => {
     if (typeof data !== "string") return picture(data);
     const m = JSON.parse(data);
     if (m.webcams) return webcams(m.webcams);
-    if (m.events) return events(m.events);
+    if (m.events) return events(m.events, m.run);
     last = m, heard = performance.now();
     header(m);
     text(m);
@@ -252,6 +276,7 @@ function connect() {
     if (!m.state) return;
     joints(m.state.heard);
     program(m.state);
+    commands(m);
     const at = m.state.heard.Present_Position;
     twin.show(at && Object.keys(JOINTS).map(j => at[j] ?? 5), m.state, m.key, m.spots, m.down, m.right);
   };
