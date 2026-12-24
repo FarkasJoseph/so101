@@ -88,17 +88,20 @@ def tell(robot, thread):
                 time.sleep(.001)
 
     def look():
-        picture, program, due = None, None, 0
+        shown, program, due, k = {}, None, 0, 0
         while True:
             time.sleep(1 / HZ)
+            k += 1
             try:
                 again = time.monotonic() > due  # now and then all of it, for a page that came later
                 if again or robot.program is not program:
                     send(layout(robot))
                 send(state(robot, heard, thread))
-                if not robot.blind and (again or robot.page.aimed[0] is not picture):
-                    picture = robot.page.aimed[0]
-                    send(cv2.imencode(".jpg", cv2.resize(picture, (640, 360), interpolation=cv2.INTER_AREA))[1].tobytes())
+                live = [w and w.im for w in robot.webcams]
+                for name, im in zip((b"", b"w"), live if any(robot.webcams) else [robot.page.aimed[0]]):  # b"w": the one on the wrist
+                    if im is not None and im is not False and not robot.blind and (again or shown.get(name) is not im and k % 3 == 0):
+                        shown[name] = im
+                        send(name + cv2.imencode(".jpg", cv2.resize(im, (640, 360), interpolation=cv2.INTER_AREA))[1].tobytes())
                 program, due = robot.program, time.monotonic() + 1 if again else due
             except Exception:  # too much for one packet, say. The arm has nothing to do with that
                 pass

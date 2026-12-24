@@ -159,6 +159,7 @@ class Story:
         self.events, self.ids, self.n, self.message, self.runs = [], count(1), 0, "", 0
         self.sender, self.layout, self.at, self.was, self.status = None, None, 0, None, ("off", "offline", "")
         self.picture, self.pictures, self.sending = b"", 0, False  # what the robot's own camera saw last. Is a text from the page under way?
+        self.wrist, self.wrists = b"", 0  # and the one on its wrist
         self.lent = None, 0  # the number of the webcam that this is, and when the server last said so
         self.line = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.line.bind(("127.0.0.1", TOLD))
@@ -224,6 +225,9 @@ class Story:
             if data and data[:2] == b"\xff\xd8":
                 if sender == self.sender:
                     self.picture, self.pictures = data, self.pictures + 1
+            elif data and data[:1] == b"w":
+                if sender == self.sender:
+                    self.wrist, self.wrists = data[1:], self.wrists + 1
             elif data:
                 self.hear(sender, json.loads(data))
             status = self.where()
@@ -365,7 +369,7 @@ def site(webcams, story):
             if new or story.runs != run:
                 told, run = max([told, *(e["n"] for e in new)]), story.runs
                 await ws.send_json(dict(events=new, run=run))
-            for i, (n, frame) in enumerate([*((w.n, w.frame) for w in webcams.values()), (story.pictures, story.picture)]):
+            for i, (n, frame) in enumerate([*((w.n, w.frame) for w in webcams.values()), (story.pictures, story.picture), (story.wrists, story.wrist)]):
                 if n and sent.get(i) != n:
                     sent[i] = n
                     await ws.send_bytes(bytes([i]) + frame)

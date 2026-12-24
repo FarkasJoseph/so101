@@ -2,7 +2,7 @@
 pixels: eyes.py turns those into places, and hands.py into motion.
 
     uv run agent/server.py                      a simulated arm, at a desk with things on it
-    uv run agent/server.py --real --camera 1    the real arm, and a webcam on a stand that looks at the desk in front of it
+    uv run agent/server.py --real --camera USB  the real arm, and a webcam on a stand that looks at the desk in front of it
     uv run agent/server.py --real               the real arm at a keyboard: without a camera it can only type
     claude --mcp-config agent/mcp.json          then, in a second terminal: ask it for something
 
@@ -129,7 +129,7 @@ class Webcam:
             for _ in range(15):  # it starts out dark
                 self.picture()
         except OSError as e:
-            raise SystemExit(f"{e}. Try another number for --camera or --wrist.")
+            raise SystemExit(f"{e}. Does another program have it open?")
 
     def film(self, n):
         cap = cv2.VideoCapture(n, cv2.CAP_DSHOW)
@@ -191,12 +191,13 @@ class Robot:
             clock = skills.gripper.time = SimClock(args.fast)
             bus = Table(things, args.view, clock=clock)
             self.camera, self.wrist = bus.picture, lambda: bus.picture("wrist")
-            self.now = lambda: (self.camera(), self.wrist())
+            self.now, self.webcams = lambda: (self.camera(), self.wrist()), []
         else:
             high, wrist = [n is not None and Webcam(n) for n in (args.camera, args.wrist)]
             self.camera = high.picture if high else lambda: cv2.putText(
                 np.zeros((HEIGHT, WIDTH, 3), np.uint8), "No camera, so it can only type", (300, 380), cv2.FONT_HERSHEY_SIMPLEX, 1.3, (255, 255, 255), 2)
             self.wrist, self.now = wrist and wrist.picture, lambda: (high.im, wrist.im)  # now() doesn't wait for a fresh one
+            self.webcams = [high, wrist]  # for the page
         self.bus, kin = bus, bus.kin if self.sim else Kinematics.load(args.id)
         self.page = None if args.fast else Page(kin, self.sim)
         self.hands = Hands(bus, kin, clock, self.show if self.page else None)
@@ -320,7 +321,7 @@ class Robot:
 
     def calibrate(self):
         if self.blind:
-            return "There is no camera: somebody has to start the server with --camera 1, or whichever number it has."
+            return "There is no camera: somebody has to start the server with --camera and a part of its name."
         first = f"The arm will go to {len(eyes.SHOWN)} places in front of it, and touch the desk." if self.args.ask else ""
         def show():
             pictures, places = eyes.show(self.hands, self.camera)
@@ -588,6 +589,17 @@ def stop_keys(stop):
         time.sleep(.02)
 
 
+def webcam(which):
+    """Its number for OpenCV, from that or from a part of its name in Windows. The numbers change when you plug another one in."""
+    if which.isdigit():
+        return int(which)
+    from live import names
+    found = [i for i, name in enumerate(names()) if which in name]
+    if len(found) != 1:
+        raise argparse.ArgumentTypeError(f"{len(found)} webcams have {which!r} in their name. There are: {', '.join(names())}")
+    return found[0]
+
+
 def live_page(sim):
     """Starts live.py, unless one is there already. Returns it, to end it again. It leaves the webcams alone in simulation."""
     try:
@@ -600,7 +612,7 @@ def live_page(sim):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--real", action="store_true", help="the real arm. Without this it is a simulated one")
-    ap.add_argument("--camera", type=int, help="which webcam looks at the desk. 0 is usually the laptop's own. Without one the real arm can only type")
+    ap.add_argument("--camera", type=webcam, help="which webcam looks at the desk: a part of its name in Windows, or its number. Without one the real arm can only type")
     ap.add_argument("--serial", help="the servo board's serial port (default: the only one plugged in)")
     ap.add_argument("--id", default="makecu", help="lerobot-calibrate's --robot.id for this arm (default makecu)")
     ap.add_argument("--ask", action=argparse.BooleanOptionalAction, help="wait for a click on the page before each move. The real arm does, unless --no-ask")
@@ -609,7 +621,7 @@ def main():
     ap.add_argument("--view", choices=("stand", "laptop"), default="stand", help="where the simulated camera is")
     ap.add_argument("--fast", action="store_true", help="simulate as fast as it goes, without the page")
     ap.add_argument("--policy", type=Path, help="a model for the agent to hand jobs to: a file that pi/train.py made, or a folder that vla/train.py made. On the real arm it also needs --wrist")
-    ap.add_argument("--wrist", type=int, help="which webcam is on the real arm's wrist, for --policy and demo()")
+    ap.add_argument("--wrist", type=webcam, help="which webcam is on the real arm's wrist, for --policy and demo()")
     ap.add_argument("--program", type=Path, help="run this program and stop: no agent needed")
     ap.add_argument("--eye", help="the camera's calibration")
     ap.add_argument("--log", help="a folder for what happens (default: one for each run, in agent/logs)")
@@ -620,7 +632,7 @@ def main():
     if args.real and args.fast:
         ap.error("--fast is only for the simulated arm")
     args.ask = args.real if args.ask is None else args.ask
-    args.eye = args.eye or (HERE.parent / "calibration" / f"eye{args.camera}.json" if args.real else HERE / f"sim_eye_{args.view}.json")
+    args.eye = args.eye or (HERE.parent / "calibration" / "eye.json" if args.real else HERE / f"sim_eye_{args.view}.json")
 
     bus = None
     if args.real:

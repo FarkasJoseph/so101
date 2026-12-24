@@ -88,7 +88,7 @@ agent over it, mostly because the agent understood the request better ([Embodied
 On the real arm it needs a second camera, on the wrist. I've only tried that in simulation so far:
 
 ```
-uv run agent/server.py --real --camera 2 --wrist 4 --policy pi/runs/final-varied/model.pt
+uv run agent/server.py --real --camera USB --wrist Innomaker --policy pi/runs/final-varied/model.pt
 ```
 
 `calibrate()` then also takes two pictures from the wrist, and Claude points out the fingers in them. That is all it needs to
@@ -174,7 +174,7 @@ that moves spoils the calibration, and nothing would tell you.
 
 1. Clear the desk. Stop `keys.py`, let go with `uv run keys.py --release`, and put the arm in its rest pose. The same goes for
    starting this a second time: `--release` puts the gripper's limits back, or the arm won't open.
-2. `uv run agent/server.py --real --camera 1`. Camera 0 is usually the laptop's own.
+2. `uv run agent/server.py --real --camera USB`, or another part of what Windows calls your webcam. A wrong one makes it list them all.
 3. Start Claude as above, say `calibrate the camera`, and press **Go on** on the page. The arm shows its fingertip in
    16 places, touching the desk in ten of them, and Claude says where it sees it. It takes two minutes, and once is enough
    until the camera moves.

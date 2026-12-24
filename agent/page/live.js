@@ -18,10 +18,11 @@ let last = null, line = null;
 // --- the pictures ---
 
 const canvases = [$("#high canvas"), $("#low canvas"), $("#sees canvas")], busy = [];
-let own = 2;  // where the robot's own picture goes: in place of a webcam that it uses itself
+let own = 2, wristAt = -1e4;  // where the robot's own picture goes: in place of a webcam that it uses itself. The wrist's goes to the right
 async function picture(data) {
-  const i = new Uint8Array(data, 0, 1)[0], canvas = canvases[i === 2 ? own : i];
-  if (busy[i] || document.hidden) return;
+  const i = new Uint8Array(data, 0, 1)[0], canvas = canvases[i === 3 ? 1 : i === 2 ? own : i], wrist = performance.now() - wristAt < 2000;
+  if (i === 3) wristAt = performance.now(), put($("#low i"), "");
+  if (busy[i] || document.hidden || i === 1 && wrist) return;
   busy[i] = true;
   try {
     const im = await createImageBitmap(new Blob([new Uint8Array(data, 1)], { type: "image/jpeg" }));
@@ -53,7 +54,7 @@ function webcams(all) {
   const now = all.findIndex(w => w.lent), was = own;
   own = now < 0 ? 2 : now;
   if (own !== was && own < 2) canvases[own].getContext("2d").clearRect(0, 0, 1280, 720);
-  ["#high", "#low"].forEach((id, i) => put($(`${id} i`), i === own ? "" : all[i].wrong));
+  ["#high", "#low"].forEach((id, i) => put($(`${id} i`), i === own || i && performance.now() - wristAt < 2000 ? "" : all[i].wrong));
   outline = own ? all[0].keys : null;
 }
 

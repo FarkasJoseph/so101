@@ -71,10 +71,10 @@ def main():
     net, before, after, stats = make(asks, torch.cat([rows for *_, rows in demos]))
     chunk = net.config.chunk_size
 
-    print(f"Looking at {len(demos)} recordings", flush=True)
     seen, states, goals, which = [], [], [], []
     scale = lambda x, k: (x - stats[k]["mean"]) / (stats[k]["std"] + 1e-8)  # as `before` will do it
-    for ask, files, rows in demos:
+    for n, (ask, files, rows) in enumerate(demos, 1):
+        print(f"\rLooking at recording {n} of {len(demos)}", end="\n" * (n == len(demos)), flush=True)
         seen.append(look(net, files))
         starts = torch.arange(0, len(rows), EVERY)
         ahead = starts[:, None] + torch.arange(chunk)
