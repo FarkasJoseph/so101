@@ -31,7 +31,7 @@ window so I don't have to click around with an iron in my hand:
 - `agent/` puts Claude on the arm: you say what you want done on the desk, and it looks through a webcam and does it. On
   the real arm it has typed on my keyboard and moved an eraser around so far; the rest I've only run in simulation.
 - `vla/` lets the arm teach itself: it plays with what's on the desk and films it, and a small model learns from that on the
-  laptop in half an hour. On the real arm it then did 22 of 24 jobs from the camera pictures alone.
+  laptop in half an hour. On the real arm it then did 12 of 12 jobs from the camera pictures alone.
 - `model/` is TheRobotStudio's [SO-101 model](https://github.com/TheRobotStudio/SO-ARM100) for MuJoCo, under Apache 2.0.
 
 ## Running it

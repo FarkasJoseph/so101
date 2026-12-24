@@ -168,11 +168,11 @@ is up to you.
 ## On the real arm
 
 **Typing, picking and placing have run on the real arm.** On its second day it moved my eraser around by itself for an hour and a half, and
-200 of 219 times that went well. It puts things down about a centimetre from where they should go. A small model that it taught itself with that
+255 of 283 times that went well. It puts things down about 4 mm from where they should go, now and then 10. A small model that it taught itself with that
 has run on it too, with Claude giving it the jobs ([`vla/`](../vla/README.md)). Pushing, stacking, the drawer and
 the mini π1 have only moved a simulated arm, through the same code.
 
-The real arm taught me five things the simulation didn't have:
+The real arm taught me six things the simulation didn't have:
 
 - A motor that has stood still for a while only looks where it is ten times a second, so its next move starts blind and jumps a few
   degrees too far.
@@ -182,6 +182,8 @@ The real arm taught me five things the simulation didn't have:
   camera is calibrated mostly on places where the arm touches the desk.
 - Jaws that shut hard on nothing can wedge their finger into its socket. After about twenty times mine were stuck, and the finger had to be
   unscrewed. Now they only press lightly when there is nothing between them, and it says so when they don't open.
+- Printed fingers bend when they squeeze. The jaws took my 22 mm eraser for 15 mm, so everything landed 7 mm to one side. `bend` in
+  `calibration/eye.json` makes up for that. For another arm, have it pick up something you've measured: `bend` is how many mm it says too little.
 - A cable on the wrist has an end. At −145 degrees my wrist camera's plug came out, so with `--wrist` the wrist stays between −110 and 40.
 
 You need a webcam that looks at the desk from the front: about 45 cm out from the arm's base, 50 cm up, facing the arm. A

@@ -19,9 +19,9 @@ uv run --project vla agent/server.py --real --camera USB --wrist Innomaker --pol
 claude --mcp-config agent/mcp.json                                                                          # in a second terminal
 ```
 
-Say `let the small model put the pink eraser on the note`. Then lay the eraser somewhere else, up to 15 cm from the card on the arm's
-right, and say it again. Today it did 22 of 24 jobs in a row. It is weakest far out on the arm's right.
-[vla/README.md](vla/README.md) says how to teach it another thing.
+Say `put the pink eraser on the note with the small model`, or `right of the note`, or `far right of the note`. Right is the arm's
+right, so in the picture it's left. Then lay the eraser somewhere else, up to 20 cm from the card on the arm's right, and say it again.
+Today it did 12 of 12 jobs in a row. [vla/README.md](vla/README.md) says how to teach it another thing.
 
 **2. Claude on the arm.** The same without `uv run --project vla` and `--policy`:
 
@@ -31,7 +31,7 @@ uv run agent/server.py --real --camera USB --wrist Innomaker
 
 Ask for something, like `put the cap on the card`. The page shows what it aims at, and you press the green button for each move, or
 start it with `--no-ask` and it doesn't wait. It works best with things 1 to 4 cm wide, 13 to 25 cm in front of the arm or to its right: the
-folded arm hides what is on its left from your camera. Expect it to be off by about 7 mm. If the high camera has moved, or it keeps
+folded arm hides what is on its left from your camera. Expect it to be off by about 4 mm, now and then by 10. If the high camera has moved, or it keeps
 missing the same way, say `calibrate the camera` (two minutes, on a bare desk).
 
 Since today it watches the desk: move something while Claude thinks, and the arm doesn't start on the old picture. And you can say
@@ -119,8 +119,8 @@ B2 goes first, because training needs the hours.
 
 **F. Christmas Eve by day: the arm plays by itself, with you next to it** (from 11:21)
 
-- [x] F1. Let it play, and record all of it. [play.py](agent/programs/play.py), `f8be802`: 80 minutes of play,
-      200 good recordings and 19 that went wrong
+- [x] F1. Let it play, and record all of it. [play.py](agent/programs/play.py), `f8be802`: an hour and a half of
+      play, 255 good recordings and 28 that went wrong
 - [x] F2. A small model that learns from that. [vla/small.py](vla/small.py), `f1f111b`, `5f70fa0`. After 70 recordings and 23
       minutes of training it got 8 of 10 on your real arm, and after 129 it did 22 of 24 jobs in a row by itself. With Claude giving
       the jobs it did two of two, in 41 s. [Film](agent/logs/films/small_model_by_itself.mp4), on this PC only
@@ -130,6 +130,15 @@ B2 goes first, because training needs the hours.
       While the arm moves nothing watches yet. A reviewer showed that it can be done, on today's films
 - [x] F4. The open π1, the man who "solved" JEPA, and "think slow, act fast": read, and nothing to install. The notes are in
       `agent/logs/research/`, on this PC only
+- [ ] F5. Left of, right of, in front of, behind and far from the note, all as the arm sees it. `dd4eb69`. The small model follows three
+      of the words so far: it did 12 of 12 jobs by itself, on the note, right of it and far right of it.
+      [Film](agent/logs/films/small_model_12_of_12.mp4), on this PC only. The others need more recordings, with the note in another
+      place, and that waits for you
+- [ ] F6. The scissors. A script picked them up by the neck and laid them down about 1 cm from where it aimed. Claude hasn't had them yet
+- [x] F7. Put things down where they should go: typically 4 mm off now, and 9 before. `f66d21f`, `3c424b8`, `28e1f09`. The desk's height
+      was wrong on the arm's left, and the printed fingers bend when they squeeze, so the arm took the eraser for 15 mm wide when it is 22
+- [x] F8. A second review of the day's code. `78a805e`, `147c653`, `d6aea46`. The worst it found was that a program that waited for
+      **Go on** could still start on an old picture
 
 ## Decisions I made for you
 
@@ -200,11 +209,14 @@ The 24th by day
 - You put that finger back a quarter turn further round, so I moved the gripper's zero by the same amount, in the motor and in
   LeRobot's file. The old file is `calibration/backup/lerobot_makecu_before_24_dec.json`.
 - I fitted the high camera's calibration again, with the arm's own picks and touches: it was off by 11 mm. The one before is
-  `calibration/backup/eye_before_24_dec.json`.
+  `calibration/backup/eye_before_24_dec.json`, but it only fits the code from before `f66d21f`.
+- Left and right in the arm's recordings are the arm's own now. The 111 older ones had them as the picture shows them, and each of those keeps
+  its old sentence in `before.json`.
 - When the small model's jaws shut on nothing and it comes home as if it were done, the driver lets it start over, for up to 40 s.
 
 Your own files
-- Three lines changed in `skills/gripper.py`: how far it asks the jaws to shut is now a number that the agent can set. `keys.py` works as before.
+- Three lines changed in `skills/gripper.py`: how far it asks the jaws to shut is now a number that the agent can set. `keys.py` works as before,
+  so F1 on nothing can still wedge a finger in its socket. I added that to its help text and to the table in `README.md`.
 - One line changed in `goto.py` (`a6c02d0`) and one in `arm.py` (`15c5059`), each in its own commit so it's easy to drop: see
   [the bugs](#two-bugs-in-your-files) below.
 - `arm.py` now also asks again when a message gets lost while it turns the motors on (`f7de727`).

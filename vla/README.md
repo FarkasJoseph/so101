@@ -9,11 +9,11 @@ Two models can learn from the same films:
 
 | | What it is | Training on my laptop | On the real arm |
 |---|---|---|---|
-| `small.py` | a small network of 9 million numbers. It only knows the things and the words in the films | half an hour | **22 of 24 jobs** |
+| `small.py` | a small network of 9 million numbers. It only knows the things and the words in the films | half an hour | **12 of 12 jobs**, and the one before it 22 of 24 |
 | `train.py` | [SmolVLA](https://arxiv.org/abs/2506.01844), 450 million numbers. It is a VLA (vision-language-action model): it has seen lots of robots before, but never this one | three hours | not tried yet |
 
-Those 24 jobs came right after each other: "put the pink eraser on the note", then "on the left", then "on the note" again, wherever it had
-just put it. A script helped it out once.
+The jobs came right after each other, wherever it had just put the eraser: "put the pink eraser on the note", then "right of the note", then
+"on the note" again, then "far right of the note", and so on. In the 24 a script helped it out once, in the 12 nothing did.
 
 ## Do it
 
@@ -48,7 +48,7 @@ uv run --project vla agent/server.py --real --camera USB --wrist Innomaker --pol
 ```
 
 Ask Claude to `put the pink eraser on the note with the small model`. Claude looks whether it worked, and sends it again if it didn't. The
-model stops when it pushes against something, and never moves faster than 100 degrees a second or aims more than 15 mm into the desk.
+model stops when it pushes against something, and never moves faster than 100 degrees a second or aims more than 25 mm into the desk.
 
 For SmolVLA it is `vla/train.py play` in step 2 and `--policy vla/runs/play` in step 3. For a bigger model on a rented card,
 `uv run --project vla vla/dataset.py play` turns the same films into a LeRobot dataset.
@@ -59,7 +59,8 @@ and it is called `small_sim_play`.
 ## What I found out
 
 - **It doesn't take many films.** 70 of them, made in under an hour, 34 of which showed the eraser going onto the card: 8 of 10 on the real
-  arm, with the eraser laid somewhere new each time. With 129 films the next one got 22 of 24.
+  arm, with the eraser laid somewhere new each time. With 129 films the next one got 22 of 24, and with 196
+  the one after that got 12 of 12.
 - **It only knows what it has seen.** Most of its misses began on the far right of the area where the arm had played, where it has the
   fewest films, or past that.
 - **It has to see misses.** A model that closes its jaws beside the eraser goes home as if it were done, because that is how every film
