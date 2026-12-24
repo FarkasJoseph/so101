@@ -4,7 +4,6 @@ it keeps what both cameras see, where the joints are and what they are told. tra
 import json
 import queue
 import re
-import shutil
 import sys
 import threading
 from pathlib import Path
@@ -37,15 +36,17 @@ def goal(hands):
 class Demo:
     """with demo("put the eraser on the note"): pick(...); place(...)"""
 
-    def __init__(self, hands, views, ask, root=HERE / "recordings"):
-        """views(): what the two cameras see now (BGR)."""
-        self.hands, self.views, self.ask = hands, views, ask
-        folder = root / re.sub(r"\W+", "_", ask.lower()).strip("_")
+    def __init__(self, hands, views, ask, root=HERE / "recordings", name=None, fresh=True):
+        """views(): what the two cameras see now (BGR). name: the folder to keep it in, for examples of several jobs together.
+        fresh: whether it begins with the jaws open, as a job does. Or it begins just as the arm is, after a miss for example."""
+        self.hands, self.views, self.ask, self.fresh = hands, views, ask, fresh
+        folder = root / (name or re.sub(r"\W+", "_", ask.lower()).strip("_"))
         folder.mkdir(parents=True, exist_ok=True)
         self.folder = folder / f"{max([int(f.name) for f in folder.iterdir() if f.name.isdigit()], default=0) + 1:03d}"
 
     def __enter__(self):
-        self.hands.run(self.hands.jaw(START))
+        if self.fresh:
+            self.hands.run(self.hands.jaw(START))
         self.folder.mkdir()
         self.rows, self.due, self.todo = [], 0, queue.Queue()
         self.writer = threading.Thread(target=self.write)
@@ -80,12 +81,12 @@ class Demo:
             self.hands.tape = None
             self.todo.put(None)
             self.writer.join()
+            np.save(self.folder / "arm.npy", np.array(self.rows))
+            (self.folder / "ask.json").write_text(json.dumps(self.ask))
             if wrong:
                 self.forget()
-            else:
-                np.save(self.folder / "arm.npy", np.array(self.rows))
-                (self.folder / "ask.json").write_text(json.dumps(self.ask))
 
     def forget(self):
-        """For when it went wrong: a model would learn that too."""
-        shutil.rmtree(self.folder, ignore_errors=True)  # it may be gone already
+        """For when it went wrong: a model would copy that too. It is kept, but train.py passes it by."""
+        if (self.folder / "ask.json").exists():
+            (self.folder / "ask.json").rename(self.folder / "failed.json")

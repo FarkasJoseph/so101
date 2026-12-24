@@ -4,6 +4,7 @@ all of them when the jaws are stuck.
 
     pick(a, b)     come down with a finger just outside each of the points a and b, close, lift
     place(at)      take what it holds there, lower it, let go
+    miss(a, b)     come down like that and close on nothing, for an example of what to do then
     push(a, b)     shut the jaws and slide them along the desk from a to b
     touch(at)      lower a finger onto the desk, to find out how high it is there
     led(way, done) give way to a person's hands, and remember where they took what it holds. like() says how to do it again
@@ -222,10 +223,10 @@ class Hands:
 
     def settle(self, q, blocked=None):
         """Gets the arm nearer q than friction leaves it: asks for more by what the encoders say is missing. blocked: if the tip is still that
-        many mm too high after the first time, something is under it. Then it stops pushing, and returns True."""
+        many mm too high after the second time, something is under it. Then it stops pushing, and returns True."""
         for i in range(5):
             now = read_arm(self.bus)
-            if blocked and i and self.kin.fk(now)[0][2] - self.kin.fk(q)[0][2] > blocked:
+            if blocked and i > 1 and self.kin.fk(now)[0][2] - self.kin.fk(q)[0][2] > blocked:
                 self.extra = np.zeros(5)
                 yield self.goals(now)
                 return True
@@ -324,6 +325,20 @@ class Hands:
             raise Refused(f"pick: the jaws shut on nothing, {max(0, height):.0f} mm over the desk")
         self.held = Held(wide, turn, lift)  # only now: on a stop before this the jaws open
         return wide
+
+    def miss(self, a, b, to=None):
+        """Comes down as pick() does, shuts the jaws on nothing and stays there, or goes on over `to` like that: for an example of what to do then."""
+        a, b = np.asarray(a, float), np.asarray(b, float)
+        wide = np.linalg.norm(b - a)
+        middle = (a + b) / 2
+        rows, turn = self.down(middle, np.degrees(np.arctan2(*(b - a)[::-1])), wide / 2 + NEAR + FINGER, 0)
+        yield from self.jaw(min(wide, WIDEST) + NEAR + FAR)
+        yield from self.lower(rows)
+        yield from self.clamp()
+        if to is not None:
+            yield from self.go(rows[0], OVER / DOWN)
+            turn += np.degrees(np.arctan2(to[1], to[0]) - np.arctan2(middle[1], middle[0]))  # the wrist as it is
+            yield from self.go(self.down(to, turn, FINGER, 0)[0][0])
 
     def place(self, at, high=0, turn=0):
         """high: how far over the desk to let go, for putting it on top of something. turn: how far to turn it (deg). Returns how

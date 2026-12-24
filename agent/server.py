@@ -88,8 +88,8 @@ There is a camera on the wrist too, so the arm can record examples for a model t
 
 demo(ask)                `with demo("put the eraser on the note"):` and then the moves, pick and place for example. It keeps what both cameras
                          see and what the arm does until the arm is folded away again. ask: one short sentence, the same for every
-                         example of a job. Look before each one, because it should start folded away. If a move fails nothing is kept, and
-                         forget() on what demo() returned throws a bad one away. agent/programs/record.py makes 50 of them"""
+                         example of a job. Look before each one, because it should start folded away. If a move fails it is marked as failed, and
+                         no model learns from it. forget() on what demo() returned does that to a bad one. agent/programs/play.py makes hundreds"""
 
 
 TYPING = """
@@ -342,7 +342,7 @@ class Robot:
         if self.small:
             world["policy"] = self.policy
         if self.wrist:
-            world["demo"] = self.demo
+            world |= dict(demo=self.demo, miss=self.miss)
         if self.typist:
             world["write"] = self.write
         try:
@@ -430,7 +430,7 @@ class Robot:
         """Shows on the page what it is going for, and with --ask waits until somebody lets it."""
         if not self.eye:
             raise Refused("the camera isn't calibrated yet: calibrate() first")
-        self.cool()
+        self.hands.held or self.cool()  # what it holds comes down first
         if self.page:
             self.page.aim(self.last, points)
         if self.args.ask:
@@ -564,10 +564,14 @@ class Robot:
             self.small.calibrate(self.eye, self.fingers)
         return self.hands.run(self.small.do(ask, self.say))
 
-    def demo(self, ask):
+    def miss(self, a, b, to=None):
+        self.aim("miss", a, b)
+        self.hands.run(self.hands.miss(self.mm(a), self.mm(b), None if to is None else self.mm(to)))
+
+    def demo(self, ask, name=None, fresh=True):
         from demo import Demo
         kept = HERE.parent / "vla" / "recordings" / ("sim" if self.sim else "")  # the real arm's model shouldn't learn from a simulated one
-        return Demo(self.hands, self.now, ask, kept)
+        return Demo(self.hands, self.now, ask, kept, name, fresh)
 
     def see(self):
         self.hands.run(self.hands.park())
