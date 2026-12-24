@@ -13,7 +13,7 @@ Nothing has to be plugged in. This starts a simulated arm at a desk with things 
 uv run agent/server.py
 ```
 
-The arm is on http://localhost:8011. In a second terminal, in this folder:
+The arm is on http://localhost:8020, and that page has a link to the desk. In a second terminal, in this folder:
 
 ```
 claude --mcp-config agent/mcp.json
@@ -96,8 +96,8 @@ uv run agent/server.py --task drawer
 ```
 
 Ask it to `put the red cube in the drawer and close the drawer`. It takes hold of the handle and asks you, and the arm goes
-soft. In simulation your mouse is the hand: drag the gripper on the page by its arrows, then press **Done**. On the real arm you
-take the gripper and lead it.
+soft. In simulation your mouse is the hand: drag the gripper by its arrows on the desk's page, then press **Done** on the arm's. On
+the real arm you take the gripper and lead it.
 
 What it keeps, in `moves/`, is how the handle went from where the arm had hold of it, and a note Claude writes for whoever does
 it next. So the move also works for a drawer that stands elsewhere and opens another way. In my tests a simulated hand showed it
@@ -136,6 +136,9 @@ On your own keyboard it needs no camera. It hasn't touched a real one yet, only 
 5. Click where the text should go and press the right arrow key, and it starts. The one on the laptop will do, so that your
    hand is out of the way.
 
+You can also leave Claude out: when the arm is ready, its page has a box for a text of your own. Tick **keyboard moved** there if it
+has to be shown the keys again.
+
 Esc stops it, and so does nearly any other key you press yourself. It won't type on when another window comes to the front,
 but it can't tell the tabs of one browser window apart, so stay in the one with your email. It doesn't send the email: that
 is up to you.
@@ -164,7 +167,7 @@ Before every move the page shows what Claude is aiming at, and waits for you to 
 example. Only folding itself away it does without asking, unless it has just run into something. When you trust it, start it
 with `--no-ask`.
 
-**To stop it:** the red button on the page, F1, F2, F3, F4 or F6 (not F5) in any window, or Ctrl+C in the server's. The arm
+**To stop it:** the red button on http://localhost:8020, F1, F2, F3, F4 or F6 (not F5) in any window, or Ctrl+C in the server's. The arm
 holds where it is, with what it carries. If it was just picking something up, the jaws open. To go on, tell Claude to carry
 on, and press **Go on** on the page when that shows up. Esc in Claude Code stops the arm too, but only in a program's first
 two minutes: after that Claude Code lets it run on in the background.
@@ -181,20 +184,20 @@ What it can't do:
 
 Claude sees whatever the camera sees, so mind what is on the desk.
 
-## Watch it live
+## The arm's page
 
-```
-uv run agent/live.py
-```
+`server.py` starts `live.py`, and that is the page on http://localhost:8020. It has the red Stop button and the green one for when the
+arm waits for you, and it says what to do next. It shows two webcams, the arm in 3D, the text and the key it is going for, the program
+with the line it is at, what is sent to the servos, and what went wrong on the way. With `--camera` also Claude's own picture, with
+the points it aims at.
 
-Open http://localhost:8020. It shows both webcams, the arm in 3D, the text and the key it is going for, its map of the keys, the
-program with the line it is at, and what happened so far. With `--camera` also Claude's own picture, with the points it aims at.
-Start it before or after `server.py`. It only watches: to stop the arm you still need F1, Esc while it types, or the red button on
-the arm's own page.
+When the page has no link to the server it takes Stop away and says so. Then use F1, or pull the arm's 12 V plug.
 
-It needs ffmpeg, and has both webcams open for as long as it runs, so nothing else can use them. Another script can take the newest
-picture from http://localhost:8020/high.jpg or `low.jpg`. For `server.py --camera` with one of these two, close it first, or the arm
-won't get its camera. The outlines on the keys in the webcam's picture are only for you: the arm doesn't use them.
+With the real arm it opens the webcams, through ffmpeg, so nothing else can use them. Another script can take the newest picture from
+http://localhost:8020/high.jpg or `low.jpg`. One that you give to `--camera` it leaves to the arm. The outlines on the keys in the
+webcam's picture are only for you: the arm doesn't use them.
+
+`uv run agent/live.py` starts the page on its own. Then it stays open when the server ends, and finds the next one by itself.
 
 Claude can say on it what it is thinking: `curl -d "The h was off, so I try again" localhost:8020/note`.
 
@@ -211,10 +214,10 @@ It sorted the cubes at 40 desks out of 40 that it had never seen, in about 46 s 
 
 ## What's in here
 
-- `server.py` is what you start: the tools Claude gets, and the page.
+- `server.py` is what you start: the tools Claude gets.
 - `hands.py` has the moves, `eyes.py` the camera's maths and calibration, and `typist.py` the typing.
 - `policy.py` runs the small model.
-- `live.py` is the live page and `page/` what it is made of. `tell.py` is how it hears from the server, and
+- `live.py` is the arm's page and `page/` what that is made of. `tell.py` goes between it and the server, and
   `overlay.py` finds the keyboard in the webcam's picture.
 - `table.py` is the simulated desk, `tasks.py` what to ask for at it, and `exam.py` counts how often that works.
 - `programs/` has what is worth keeping. `moves/`, what you have shown it, and `logs/`, every picture and program, stay on this
