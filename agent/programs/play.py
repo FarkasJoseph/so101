@@ -5,8 +5,9 @@ THINGS = {"pink eraser": ((633, 633), 12),     # the middle of each of them, as 
           "blue cap": ((480, 560), 10)}        # or black, or have the colour of the desk, of a note or of each other
 NOTES = {"green note": (760, 560)}             # taped to the desk, on all their sides, and nothing lies on them yet
 MINUTES, MISS = 15, .3                         # and how many of the picks begin with a miss
-FAR = (140, 230)                               # where to put things down: mm from the base, and deg to the arm's left. Not where the folded arm hides them
-SIDES = {"left": (-75, -47), "middle": (-47, -18), "right": (-18, 10)}     # as the picture has them
+SIDES = {"left": ((140, 230), (-75, -47)),     # the other places to put things: mm from the base, and deg to the arm's left. Their names are as
+         "middle": ((140, 230), (-47, -18)),   # the picture has them. Not where the folded arm hides them
+         "right": ((140, 230), (-18, 10))}
 WRIST = (-100, 30)                             # deg: how it may be turned as it takes things. Much further, and a camera on it pulls its cable out
 ROOM, APART = 8, 70                            # mm: more on each side of a thing for the fingers, and between the middles of things
 BASE = np.array([100, 300])                    # the program works on a map of the desk, 1 pixel per mm, with the arm's base here
@@ -71,12 +72,12 @@ def free(p, name, lie):
     return all(np.linalg.norm(p - q) > APART for other, q in lie.items() if other != name)
 
 
-def somewhere(name, lie, side):
+def somewhere(lie, side):
     "A spot on the bare desk."
     for _ in range(300):
-        r, angle = rng.uniform(*FAR), np.radians(rng.uniform(*SIDES[side]))
+        r, angle = rng.uniform(*SIDES[side][0]), np.radians(rng.uniform(*SIDES[side][1]))
         p = BASE + [r * np.cos(angle), r * np.sin(angle)]
-        if free(p, name, lie) and all(np.linalg.norm(p - q) > APART for q in notes.values()):
+        if all(np.linalg.norm(p - q) > APART for q in [*lie.values(), *notes.values()]):
             return p
 
 
@@ -116,9 +117,9 @@ while time.monotonic() < end and wrong < 8:           # in a row
         example = None
         name = str(rng.choice(list(lie)))
         high = THINGS[name][1]
-        sides = {side: p for side in SIDES if (p := somewhere(name, lie, side)) is not None}
+        sides = {side: p for side in SIDES if (p := somewhere(lie, side)) is not None}
         goals = {note: at for note, at in notes.items() if free(at, name, lie)}
-        if not goals or min(np.linalg.norm(lie[name] - at) for at in notes.values()) < 40:      # it lies on a note
+        if not goals or min(np.linalg.norm(lie[name] - at) for at in notes.values()) < 40 or rng.random() < .25:      # it lies on a note, or for a change
             goals = sides
         to = str(rng.choice(list(goals)))
         rect = find(picture, name)
