@@ -1,11 +1,12 @@
-"""A page to watch the arm on while server.py runs: both webcams, the arm in 3D, what it types, and what its program is thinking. It can't
-move anything.
+"""The arm's page: both webcams, the arm in 3D, what it types, what its program is thinking, and the buttons. server.py starts this by
+itself. On its own it can run before and after that too.
 
-    uv run agent/live.py                          then open http://localhost:8020. Before or after server.py, that doesn't matter
+    uv run agent/live.py                          then open http://localhost:8020
     curl -d "The h was off" localhost:8020/note   puts a line of yours on the page, for whoever drives the arm
     curl -o now.jpg localhost:8020/high.jpg       the newest picture of a webcam, high or low: only one program at a time can open those
 
-What it shows comes from tell.py, inside the server. The pictures go to nobody but this computer.
+What it shows comes from tell.py, inside the server, and Stop and the green button go back there. The pictures go to nobody but this
+computer.
 """
 import argparse
 import asyncio
@@ -35,14 +36,16 @@ from starlette.websockets import WebSocketDisconnect  # noqa: E402
 import overlay  # noqa: E402
 
 HERE = Path(__file__).parent
-PORT, TOLD = 8020, 8021  # the page, and tell.py's
+PORT = int(os.environ.get("LIVE_PORT", 8020))
+TOLD = PORT + 1  # where tell.py says what the arm is doing
 LATE = 1.5  # s without a word from the server: then it isn't running
+LENT = 60  # s after its last word that a webcam it used stays free for it
 WEBCAMS = {  # a part of Windows' name for it, what to ask it for, and how to make JPEGs of that
     "high": ("USB Video Device", ["-vcodec", "mjpeg"], ["-c", "copy", "-bsf:v", "mjpeg2jpeg"]),
     "low": ("LifeCam", ["-pixel_format", "yuyv422"], ["-q:v", "4"]),
 }
 SHORT = [  # what server.py and typist.py say, as short as the page wants it. Nothing at all where the state says it already
-    (r"write: (show it where|.*click where this should go|typing now).*|Somebody stopped the arm.*", ""),
+    (r"write: (show it where|.*click where this should go|typing now).*|watch: .*press Done|Somebody stopped the arm.*", ""),
     (r"write: got (the space bar|.).*", r"shown \1"),
     (r"write: that's all of them.*", "let go of it now"),
     (r"write: (\d+ of \d+) characters are there", r"\1 typed"),
@@ -50,30 +53,41 @@ SHORT = [  # what server.py and typist.py say, as short as the page wants it. No
 ]
 
 
+def names():
+    """What Windows calls the webcams, in the order of OpenCV's numbers for them."""
+    known = subprocess.run(["ffmpeg", "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "none"], capture_output=True).stderr.decode("utf-8", "replace")
+    return re.findall(r'"(.+)" \((?!audio)', known)
+
+
 class Webcam:
     """Its newest picture, as a JPEG. ffmpeg opens it by its name, since the numbers OpenCV goes by change."""
 
-    def __init__(self, name, ask, make):
-        self.name, self.ask, self.make = name, ask, make
-        self.frame, self.n, self.at, self.wrong, self.ffmpeg, self.keys = b"", 0, 0, "is being opened", None, None
-        threading.Thread(target=self.run, daemon=True).start()
+    def __init__(self, name, ask, make, borrowed):
+        """borrowed(): the number of the one that the arm uses itself, or None. Without a name this opens none."""
+        self.name, self.ask, self.make, self.borrowed = name, ask, make, borrowed
+        self.frame, self.n, self.at, self.wrong, self.ffmpeg, self.keys = b"", 0, 0, "is being opened" if name else "isn't used", None, None
+        self.number, self.lent = None, not name  # then the page shows the arm's own picture in its place
+        if name:
+            threading.Thread(target=self.run, daemon=True).start()
 
     def source(self):
         if Path(self.name).is_file():  # a picture in its place, to try the page without a webcam
             return ["-loop", "1", "-re", "-framerate", "15", "-i", self.name, "-q:v", "4"]
-        known = subprocess.run(["ffmpeg", "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "none"], capture_output=True).stderr.decode("utf-8", "replace")
-        for name in re.findall(r'"(.+)" \(video\)', known):
+        for self.number, name in enumerate(names()):
             if self.name in name:
                 return ["-f", "dshow", *self.ask, "-video_size", "1280x720", "-framerate", "15", "-rtbufsize", "30M", "-i", f"video={name}", *self.make]
+        self.number = None
 
     def run(self):
         while True:
-            if source := self.source():
+            source = None if self.lent else self.source()
+            self.lent = self.number is not None and self.number == self.borrowed()
+            if source and not self.lent:
                 self.at = time.monotonic()
                 self.ffmpeg = subprocess.Popen(["ffmpeg", "-loglevel", "quiet", "-threads", "1", *source, "-threads", "1", "-f", "mpjpeg", "-"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
                 self.film(self.ffmpeg.stdout)
                 self.ffmpeg.kill()
-            self.wrong = "gives no picture. Does another program have it open?" if source else "isn't plugged in"
+            self.wrong = "is the arm's now" if self.lent else "gives no picture. Does another program have it open?" if source else "isn't plugged in"
             time.sleep(2)
 
     def film(self, out):
@@ -88,7 +102,7 @@ class Webcam:
         late = time.monotonic() - self.at
         if late > 2 and not self.wrong:
             self.wrong = "has stopped sending pictures"
-        if late > 6 and self.ffmpeg:
+        if self.ffmpeg and (late > 6 or self.number is not None and self.number == self.borrowed()):
             self.ffmpeg.kill()
 
     def outline(self):
@@ -145,6 +159,10 @@ class Story:
         self.events, self.ids, self.n, self.message = [], count(1), 0, ""
         self.sender, self.layout, self.at, self.was, self.status = None, None, 0, None, ("off", "offline", "")
         self.picture, self.pictures = b"", 0  # what the robot's own camera saw last
+        self.lent = None, 0  # the number of the webcam that this is, and when the server last said so
+        self.line = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.line.bind(("127.0.0.1", TOLD))
+        self.line.settimeout(.5)
         self.spots = []  # where the tip landed, in keys
         self.begin()
 
@@ -161,14 +179,27 @@ class Story:
     def change(self, event, text):
         event["text"], event["n"] = text, next(self.ids)
 
+    def borrowed(self):
+        return self.lent[0] if time.monotonic() - self.lent[1] < LENT else None
+
+    def send(self, what):
+        """To the server: "stop", or the green button as it said that itself."""
+        if self.sender:
+            self.line.sendto(json.dumps(what).encode(), self.sender)
+
+    def stop(self):
+        """Says it again until the server says that it has, for a second at most."""
+        for _ in range(20):
+            self.send("stop")
+            time.sleep(.05)
+            if self.was and self.was["stopped"]:
+                break
+
     def listen(self):
-        inbox = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        inbox.bind(("127.0.0.1", TOLD))
-        inbox.settimeout(.5)
         while True:
             try:
-                data, sender = inbox.recvfrom(1 << 16)
-            except TimeoutError:
+                data, sender = self.line.recvfrom(1 << 16)
+            except (TimeoutError, ConnectionResetError):  # the latter if send() found no server
                 data = None
             if data and data[:2] == b"\xff\xd8":
                 if sender == self.sender:
@@ -176,14 +207,17 @@ class Story:
             elif data:
                 self.hear(sender, json.loads(data))
             status = self.where()
-            if status[2] and status != self.status:
-                self.add("state", status[2])
+            if status[0] != self.status[0] and status[0] in ("off", "lost", "stopped"):
+                self.add("state", dict(off="the server has gone", lost="arm disconnected", stopped="somebody stopped it")[status[0]])
             self.status = status
             down = self.down if time.monotonic() - self.pressed_at < .3 else []
             self.message = json.dumps(dict(status=status, down=down, right=self.right, state=self.was, spots=self.spots[-80:], key=status[0] == "typing" and wanted(self.was["typing"])))
             self.n += 1
 
     def hear(self, sender, s):
+        if [*s] == ["camera"]:  # borrow()
+            self.lent = s["camera"], time.monotonic()
+            return
         if sender != self.sender:
             if time.monotonic() - self.at < LATE and (self.layout["real"] or not s["real"]):
                 return  # of two servers it follows the first, or the real arm's
@@ -191,7 +225,7 @@ class Story:
             self.begin()
             self.add("state", "online")
         if "keys" in s:
-            self.layout = s
+            self.layout, self.lent = s, (s["camera"], time.monotonic())
         elif self.layout:
             self.at, s = time.monotonic(), self.layout | s
             if "typing" in s:
@@ -200,26 +234,27 @@ class Story:
             self.was = s
 
     def where(self):
-        """The arm's state now: (which, in a word, what the timeline says about it)."""
+        """The arm's state now: (which, in a word, what somebody has to do)."""
         s = self.was
         if not s or time.monotonic() - self.at > LATE:
-            return "off", "offline", "the server has gone" if s else ""
-        said = " ".join(s["said"])
+            return "off", "offline", ""
+        said, last = " ".join(s["said"]), s["said"][-1] if s["said"] else ""
         if not s["up"]:
-            return "lost", "offline", "arm disconnected: check its USB cable and its power"
+            return "lost", "offline", "check the arm's USB cable and its power"
         if s["stopped"]:
-            return "stopped", "stopped", "somebody stopped it"
-        if s["button"]:
-            return "you", "waiting", f"waits for the button “{s['button']}”"
-        if s["busy"] and "show it where the keys are" in said and "that's all of them" not in said:
-            return "you", "waiting", "press 1  -  Z  /  and space with its tip"
-        if s["busy"] and "click where this should go" in said:
-            return "you", "waiting", "press Shift five times for Sticky Keys, then " * ("Sticky Keys" in said) + "click where the text goes and press →"
-        if s["bumped"] and not s["busy"]:
-            return "bumped", "bumped", ""
-        if s["busy"]:
-            return ("typing", "typing", "") if s["said"] and s["said"][-1] == "write: typing now" else ("moving", "moving", "")
-        return "ready", "ready", ""
+            return "stopped", "stopped", "tell Claude when it may go on"
+        if s["button"]:  # it may have said what for
+            return "you", "waiting", last.removeprefix("watch: ") if s["button"][1].startswith(("Go on", "Done")) else ""
+        if not s["busy"]:
+            return ("bumped", "bumped", "look what it hit, then tell Claude") if s["bumped"] else ("ready", "ready", "")
+        if last.endswith("et go of it now"):
+            return "moving", "moving", "let go of it now"
+        if "show it where the keys are" in said:
+            left = [key for key in ("1", "-", "Z", "/", "space") if f"write: got {'the space bar' if key == 'space' else key}." not in said]
+            return "you", "waiting", f"press {'  '.join(left)} with its tip"
+        if "click where this should go" in said:
+            return "you", "waiting", "turn on Sticky Keys: press Shift five times" if s["typing"]["shiftless"] else "click where the text goes, then press →"
+        return ("typing", "typing", "") if last == "write: typing now" else ("moving", "moving", "")
 
     def see(self, s):
         """What is new in s, against the one before it."""
@@ -268,34 +303,49 @@ class Story:
 
 
 def ours(scope):
-    """Other web pages must not get at the webcams through this one."""
+    """Other web pages must not get at the webcams and the buttons through this one, or show it inside themselves."""
     h = HTTPConnection(scope).headers
     host = h.get("host", "")
-    return host.split(":")[0] in ("localhost", "127.0.0.1") and urlsplit(h.get("origin", "//" + host)).netloc == host
+    return (host.split(":")[0] in ("localhost", "127.0.0.1") and urlsplit(h.get("origin", "//" + host)).netloc == host
+            and h.get("sec-fetch-dest") not in ("iframe", "frame", "embed", "object"))
 
 
 def site(webcams, story):
     async def feed(ws):
         await ws.accept()
-        seen, sent, told, was = 0, {}, 0, None
         try:
-            while True:
-                if (now := [(w.wrong, w.keys) for w in webcams.values()]) != was:
-                    was = now
-                    await ws.send_json(dict(webcams=[dict(wrong=wrong, keys=keys) for wrong, keys in now]))
-                if story.n != seen:
-                    seen = story.n
-                    await ws.send_text(story.message)
-                if new := [e for e in story.events if e["n"] > told]:
-                    told = max(e["n"] for e in new)
-                    await ws.send_json(dict(events=new))
-                for i, (n, frame) in enumerate([*((w.n, w.frame) for w in webcams.values()), (story.pictures, story.picture)]):
-                    if n and sent.get(i) != n:
-                        sent[i] = n
-                        await ws.send_bytes(bytes([i]) + frame)
-                await asyncio.sleep(.02)
-        except (WebSocketDisconnect, RuntimeError):  # the page was closed
+            async with asyncio.TaskGroup() as both:
+                both.create_task(show(ws))
+                both.create_task(press(ws))
+        except* (WebSocketDisconnect, RuntimeError):  # the page was closed
             pass
+
+    async def press(ws):
+        """The page's buttons. ours() has let it in."""
+        while True:
+            what = await ws.receive_json()
+            if what == "stop":
+                threading.Thread(target=story.stop).start()  # goes on when the page is closed right after it
+            else:
+                story.send(what["go"])
+
+    async def show(ws):
+        seen, sent, told, was = 0, {}, 0, None
+        while True:
+            if (now := [(w.wrong, w.keys, w.lent) for w in webcams.values()]) != was:
+                was = now
+                await ws.send_json(dict(webcams=[dict(wrong=wrong, keys=keys, lent=lent) for wrong, keys, lent in now]))
+            if story.n != seen:
+                seen = story.n
+                await ws.send_text(story.message)
+            if new := [e for e in story.events if e["n"] > told]:
+                told = max(e["n"] for e in new)
+                await ws.send_json(dict(events=new))
+            for i, (n, frame) in enumerate([*((w.n, w.frame) for w in webcams.values()), (story.pictures, story.picture)]):
+                if n and sent.get(i) != n:
+                    sent[i] = n
+                    await ws.send_bytes(bytes([i]) + frame)
+            await asyncio.sleep(.02)
 
     async def picture(request):
         webcam = webcams[request.url.path[1:-4]]
@@ -324,9 +374,10 @@ def site(webcams, story):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     for which, (name, *_) in WEBCAMS.items():
-        ap.add_argument(f"--{which}", default=name, help=f"part of that webcam's name in Windows, or a picture to show in its place (default {name})")
+        ap.add_argument(f"--{which}", default=name, help=f"part of that webcam's name in Windows, or a picture to show in its place, or nothing for none (default {name})")
     args = ap.parse_args()
-    webcams, story = {which: Webcam(getattr(args, which), *how) for which, (_, *how) in WEBCAMS.items()}, Story()
+    story = Story()
+    webcams = {which: Webcam(getattr(args, which), *how, story.borrowed) for which, (_, *how) in WEBCAMS.items()}
 
     def check():
         while True:

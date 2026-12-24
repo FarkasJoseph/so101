@@ -1,4 +1,4 @@
-// Puts what live.py sends on the page. It sends back nothing.
+// Puts what live.py sends on the page, and sends back which button was pressed.
 import { Twin } from "./twin.js";
 
 const $ = (what, where = document) => where.querySelector(what), CALM = matchMedia("(prefers-reduced-motion: reduce)");
@@ -13,13 +13,14 @@ const twin = new Twin($("#twin"), name, deg => {  // the rings turn as much as t
   turned += deg;
   $("#ticks").style.transform = `rotate(${turned / 3}deg)`, $("#coil").style.transform = `rotate(${-turned / 2}deg)`;
 });
-let last = null;
+let last = null, line = null;
 
 // --- the pictures ---
 
 const canvases = [$("#high canvas"), $("#low canvas"), $("#sees canvas")], busy = [];
+let own = 2;  // where the robot's own picture goes: in place of a webcam that it uses itself
 async function picture(data) {
-  const i = new Uint8Array(data, 0, 1)[0], canvas = canvases[i];
+  const i = new Uint8Array(data, 0, 1)[0], canvas = canvases[i === 2 ? own : i];
   if (busy[i] || document.hidden) return;
   busy[i] = true;
   try {
@@ -32,25 +33,28 @@ async function picture(data) {
 }
 
 function aims(g) {  // the points the next move is about, in the robot's own picture
-  const points = last?.state?.points ?? [];
-  const close = points.length === 2 && Math.hypot(points[0][0] - points[1][0], points[0][1] - points[1][1]) < 200;  // two sides of one thing
-  g.strokeStyle = g.fillStyle = "#ffb547", g.lineWidth = 2, g.font = "22px Bahnschrift";
+  const k = g.canvas.width / 1280, points = (last?.state?.points ?? []).map(([x, y, ...where]) => [k * x, k * y, ...where]);
+  const close = points.length === 2 && Math.hypot(points[0][0] - points[1][0], points[0][1] - points[1][1]) < 200 * k;  // two sides of one thing
+  g.strokeStyle = g.fillStyle = "#ffb547", g.lineWidth = 4 * k, g.font = `${44 * k}px Bahnschrift`;
   g.beginPath();
-  points.forEach(([x, y]) => g.lineTo(x / 2, y / 2));
+  points.forEach(([x, y]) => g.lineTo(x, y));
   g.stroke();
-  for (const [x, y] of points) g.beginPath(), g.arc(x / 2, y / 2, 5, 0, 7), g.stroke();
-  g.strokeStyle = "#03090f", g.lineWidth = 5, g.lineJoin = "round";
+  for (const [x, y] of points) g.beginPath(), g.arc(x, y, 10 * k, 0, 7), g.stroke();
+  g.strokeStyle = "#03090f", g.lineWidth = 10 * k, g.lineJoin = "round";
   for (const [x, y, ahead, left] of close ? [points[0].map((v, i) => (v + points[1][i]) / 2)] : points) {
     if (ahead === undefined) continue;
-    const text = [`${ahead.toFixed(0)} mm, ${Math.abs(left).toFixed(0)} ${left > 0 ? "left" : "right"}`, Math.min(x / 2 + 18, 480), Math.max(y / 2 - 14, 20)];
+    const text = [`${ahead.toFixed(0)} mm, ${Math.abs(left).toFixed(0)} ${left > 0 ? "left" : "right"}`, Math.min(x + 36 * k, 960 * k), Math.max(y - 28 * k, 40 * k)];
     g.strokeText(...text), g.fillText(...text);
   }
 }
 
 let outline = null, drawn = "";
 function webcams(all) {
-  ["#high", "#low"].forEach((id, i) => put($(`${id} i`), all[i].wrong));
-  outline = all[0].keys;
+  const now = all.findIndex(w => w.lent), was = own;
+  own = now < 0 ? 2 : now;
+  if (own !== was && own < 2) canvases[own].getContext("2d").clearRect(0, 0, 1280, 720);
+  ["#high", "#low"].forEach((id, i) => put($(`${id} i`), i === own ? "" : all[i].wrong));
+  outline = own ? all[0].keys : null;
 }
 
 function overlay({ state: s, key, down, right }) {  // overlay.py found the keyboard in the picture: this draws the keys there
@@ -74,16 +78,33 @@ function overlay({ state: s, key, down, right }) {  // overlay.py found the keyb
 
 // --- the state ---
 
-function header({ status: [which, word], state: s }) {
-  document.body.className = which + (s && !s.real ? " sim" : "");
+function header({ status: [which, word, todo], state: s }) {
+  if (which === "stopped") pressed = 0;
+  const waited = performance.now() - pressed, deaf = pressed && waited > 1200 && waited < 8000;  // nobody has said that it stopped
+  document.body.className = which + (s && !s.real ? " sim" : "") + (deaf ? " deaf" : "");
   put($("#ring strong"), word.toUpperCase());
   document.title = `${word} · the arm, live`;
-  $("#stop").style.visibility = s ? "" : "hidden";
-  if (!s) return;
-  $("#stop kbd").style.display = s.real ? "" : "none";  // a simulated one doesn't listen to it
-  put($("#stop a"), s.url.replace("http://", ""));
-  $("#stop a").href = s.url;
+  put($("#todo p"), todo);
+  const offer = JSON.stringify(which === "you" && s.button || null);
+  if (offer !== offered) {
+    offered = offer, since = performance.now();
+    $("#go").hidden = offer === "null", $("#go").disabled = false;
+    put($("#go"), JSON.parse(offer)?.[1] ?? "");
+  }
+  $("#desk").hidden = !s?.url;
+  if (s?.url) $("#desk").href = s.url, put($("#desk"), `the simulated desk, with your mouse as a hand: ${s.url.replace("http://", "")}`);
 }
+
+// Only for the mouse, and never in focus: the arm itself presses Enter and the space bar
+let pressed = 0, offered = "null", since = 0;
+$("#stop").onpointerdown = () => { line.send(JSON.stringify("stop")); pressed = performance.now(); };
+$("#go").onclick = () => {
+  if (performance.now() - since < 400) return;  // that was meant for the one before
+  line.send(JSON.stringify({ go: JSON.parse(offered) }));
+  $("#go").disabled = true;
+  setTimeout(() => { $("#go").disabled = false; }, 1000);
+};
+for (const id of ["#stop", "#go"]) $(id).onmousedown = e => e.preventDefault();
 
 const dials = Object.entries(JOINTS).map(([joint, [label, far]]) => {  // each points where its joint does. The amber tick is the goal
   const ring = (r, from, deg, props) => svg("circle", { r, pathLength: 360, "stroke-dasharray": `${deg} 360`, transform: `rotate(${from - 90})`, ...props });
@@ -136,7 +157,7 @@ function map(m) {
   const s = m.state, t = s?.typing;
   $("#text").hidden = !t || !t.text && !s.blind;
   $("#map").hidden = !t || !t.text && !t.map && !s.blind;
-  $("#sees").hidden = !s || s.blind || !s.real && !s.points?.length && !$("#map").hidden;
+  $("#sees").hidden = !s || s.blind || own !== 2 || !s.real && !s.points?.length && !$("#map").hidden;
   if (!t) return;
   if (!caps) {
     caps = {};
@@ -210,8 +231,12 @@ function events(news) {
 
 // --- the line to live.py ---
 
+let heard = 0;
+function lost() { header({ status: ["off", "offline", ""], state: last?.state }); }
+setInterval(() => { if (performance.now() - heard > 1500) lost(); }, 500);  // live.py says something twice a second at least
+
 function connect() {
-  const line = new WebSocket(`ws://${location.host}/feed`);
+  line = new WebSocket(`ws://${location.host}/feed`);
   line.binaryType = "arraybuffer";
   line.onopen = () => { story.clear(); $("#story ol").replaceChildren(); };
   line.onmessage = ({ data }) => {
@@ -219,7 +244,7 @@ function connect() {
     const m = JSON.parse(data);
     if (m.webcams) return webcams(m.webcams);
     if (m.events) return events(m.events);
-    last = m;
+    last = m, heard = performance.now();
     header(m);
     text(m);
     map(m);
@@ -231,7 +256,7 @@ function connect() {
     twin.show(at && Object.keys(JOINTS).map(j => at[j] ?? 5), m.state, m.key, m.spots, m.down, m.right);
   };
   line.onclose = () => {
-    header({ status: ["off", "offline"], state: last?.state });
+    lost();
     webcams([{ wrong: "live.py isn't running" }, { wrong: "live.py isn't running" }]);
     setTimeout(connect, 1000);
   };

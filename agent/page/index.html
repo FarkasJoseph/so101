@@ -17,7 +17,8 @@
       <svg id="core" viewBox="-100 -100 200 200"><circle r="70" stroke-width="1" opacity=".5"/><circle id="done" r="70" pathLength="100" stroke-dasharray="0 100" stroke-width="3.5"/></svg>
       <p><small id="sim">SIM</small><strong></strong><small id="count"></small></p>
     </div>
-    <p id="stop"><span>Stop</span> <kbd>F1</kbd> <a target="_blank"></a></p>
+    <button id="stop" tabindex="-1">STOP<kbd>F1</kbd></button>
+    <p id="plug"><small>no link: STOP can't work here</small><b>F1</b> or pull the <b>12 V plug</b></p>
   </div>
   <section class="feed" id="low"><canvas width="1280" height="720"></canvas><i></i></section>
 </div>
@@ -27,7 +28,8 @@
     <section id="map" hidden><div><svg viewBox="-.7 -.6 15.4 5.2"></svg></div></section>
     <section id="sees" hidden><canvas width="640" height="360"></canvas></section>
   </div>
-  <section id="twin"><div id="joints"></div></section>
+  <section id="twin"><div id="joints"></div>
+    <div id="todo"><button id="go" tabindex="-1" hidden></button><p></p></div><a id="desk" target="_blank" hidden></a></section>
   <div>
     <section id="program" hidden><ol></ol></section>
     <section id="story"><ol></ol></section>

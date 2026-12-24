@@ -1,8 +1,10 @@
-"""Tells the live page (live.py) what the arm is doing. A thread of its own looks at what server.py knows anyway, 30 times a second, and
-sends that off, whether or not there is a page. It asks the servos nothing, the arm's thread never waits for it, and an error in here
-stays in here.
+"""Between the arm and its page (live.py). One thread looks at what server.py knows anyway, 30 times a second, and sends that off, whether or
+not there is a page. It asks the servos nothing, the arm's thread never waits for it, and an error in here stays in here.
+
+Another one waits for the page's two buttons. Stop always counts. The green one only counts while server.py offers it.
 """
 import json
+import os
 import socket
 import sys
 import threading
@@ -13,7 +15,8 @@ import numpy as np
 
 from typist import KEYS, SHIFTED
 
-PORT = 8021  # UDP, on this computer only
+PAGE = int(os.environ.get("LIVE_PORT", 8020))
+PORT = PAGE + 1  # live.py's for this. UDP, on this computer only
 HZ = 30
 
 
@@ -49,17 +52,18 @@ def at_line(thread):
 def layout(robot):
     """What hardly ever changes."""
     t, kin = robot.typist, robot.hands.kin
-    return dict(real=not robot.sim, blind=robot.blind, url=robot.page.view.url, program=robot.program[:20000], offsets=kin.offsets, origin=kin.origin,
-                keys=KEYS, signs=SHIFTED, at=t and t.at)
+    return dict(real=not robot.sim, blind=robot.blind, camera=None if robot.sim else robot.args.camera, url=robot.sim and robot.page.view.url,
+                program=robot.program[:20000], offsets=kin.offsets, origin=kin.origin, keys=KEYS, signs=SHIFTED, at=t and t.at)
 
 
 def state(robot, heard, thread):
     h, t, page = robot.hands, robot.typist, robot.page
     busy, line = at_line(thread)
     s = dict(real=not robot.sim, up=robot.bus.is_connected, busy=busy, line=line, stopped=h.stopped, bumped=robot.stuck > 0,
-             button=page.go.label if page.go.visible else "", said=[line[:500] for line in robot.said[-40:]], heard=heard)
+             button=(page.offer or [None])[0], said=[line[:500] for line in robot.said[-40:]], heard=heard)
     if t:
-        s["typing"] = dict(text=getattr(t, "text", ""), there=getattr(t, "there", ""), shift=getattr(t, "shift", 0), map=t.map, slip=t.slip)
+        s["typing"] = dict(text=getattr(t, "text", ""), there=getattr(t, "there", ""), shift=getattr(t, "shift", 0), map=t.map, slip=t.slip,
+                           shiftless=bool(t.shiftless(getattr(t, "text", ""))))  # it needs Sticky Keys, and that is off
     if not robot.blind:
         s["points"] = [[*p, *(robot.eye.place(p) if robot.eye else ())] for p in page.aimed[1]]
     return s
@@ -67,11 +71,21 @@ def state(robot, heard, thread):
 
 def tell(robot, thread):
     """thread: the arm's."""
-    heard, out = overhear(robot.bus), socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    heard, line, page = overhear(robot.bus), socket.socket(socket.AF_INET, socket.SOCK_DGRAM), ("127.0.0.1", PORT)
+    line.bind(("127.0.0.1", 0))
 
     def send(what):
-        data = what if isinstance(what, bytes) else json.dumps(what, default=lambda v: np.round(v, 4).tolist()).encode()
-        out.sendto(data, ("127.0.0.1", PORT))
+        line.sendto(what if isinstance(what, bytes) else json.dumps(what, default=lambda v: np.round(v, 4).tolist()).encode(), page)
+
+    def listen():
+        while True:
+            try:
+                data, sender = line.recvfrom(1 << 16)
+                if sender == page:
+                    what = json.loads(data)
+                    robot.stop() if what == "stop" else robot.page.press(what)
+            except Exception:  # Windows raises here whenever send() found no page. Stop has to work after that too
+                time.sleep(.001)
 
     def look():
         picture, program, due = None, None, 0
@@ -88,4 +102,11 @@ def tell(robot, thread):
                 program, due = robot.program, time.monotonic() + 1 if again else due
             except Exception:  # too much for one packet, say. The arm has nothing to do with that
                 pass
-    threading.Thread(target=look, daemon=True).start()
+    for f in look, listen:
+        threading.Thread(target=f, daemon=True).start()
+
+
+def borrow(n):
+    """Webcam n, for the arm. A page that is open already may have it, and lets go when it hears this."""
+    socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(json.dumps(dict(camera=n)).encode(), ("127.0.0.1", PORT))
+    time.sleep(3)

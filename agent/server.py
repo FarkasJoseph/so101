@@ -6,13 +6,15 @@ pixels: eyes.py turns those into places, and hands.py into motion.
     uv run agent/server.py --real               the real arm at a keyboard: without a camera it can only type
     claude --mcp-config agent/mcp.json          then, in a second terminal: ask it for something
 
-The page it opens shows the arm, what the agent is aiming at, and a stop button. The agent gets here over MCP, the usual way to
-hand it tools, so another one that speaks MCP can drive too.
+live.py's page, that this starts too, shows the arm and what the agent is aiming at, and has the buttons. The agent gets here over MCP,
+the usual way to hand it tools, so another one that speaks MCP can drive too.
 """
 import argparse
 import asyncio
 import json
 import os
+import socket
+import subprocess
 import sys
 import threading
 import time
@@ -37,9 +39,8 @@ from kinematics import Kinematics  # noqa: E402
 from sim_arm import SimClock  # noqa: E402
 from table import HEIGHT, WIDTH, Table  # noqa: E402
 from tasks import TASKS, desk  # noqa: E402
-from tell import tell  # noqa: E402
+from tell import PAGE, borrow, tell  # noqa: E402
 from typist import PLAIN, SHIFTED, SHOW, Keyboard, Typist  # noqa: E402
-from view import View  # noqa: E402
 
 PORT = 8013
 HOT = 55  # C: a servo this warm gets a rest. At 60 the gripper lets go
@@ -122,22 +123,25 @@ class Webcam:
 
 
 class Page:
-    """What is going on, on a web page."""
+    """What live.py's page asks and shows: tell.py takes it there. In simulation there is also labs/view.py's, with the things on the desk."""
 
-    def __init__(self, kin, stop):
-        self.view = View(kin)
-        gui, self.pressed = self.view.server.gui, threading.Event()
-        gui.add_button("Stop", color="red").on_click(lambda _: stop())  # first, so that it stays where it is
-        self.go = gui.add_button("", color="green", visible=False)
-        self.go.on_click(lambda _: self.pressed.set())
-        self.image = gui.add_image(np.zeros((HEIGHT, WIDTH, 3), np.uint8), label="what it sees")
-        self.says = gui.add_markdown("")
+    def __init__(self, kin, sim):
+        self.offer, self.aimed = None, None
+        if sim:
+            from view import View
+            self.view = View(kin)
 
     def button(self, label):
-        """Shows the green button. Returns a function: has somebody pressed it?"""
-        self.pressed.clear()
-        self.go.label, self.go.visible = label, True
-        return self.pressed.is_set
+        """Offers the green button. Returns a function: has somebody pressed it?"""
+        pressed = threading.Event()  # each has its own, so a late click can't press the next one
+        self.offer = [time.time(), label], pressed
+        return pressed.is_set
+
+    def press(self, what):
+        """Somebody did. That only counts for the very button that is on offer now: the time tells two with the same label apart."""
+        offer = self.offer
+        if offer and offer[0] == what:
+            offer[1].set()
 
     def mouse(self, bus):
         """In simulation your mouse is the hand: arrows on the gripper to drag it by."""
@@ -145,20 +149,8 @@ class Page:
         bus.pull(lambda: self.hand.position)
 
     def aim(self, picture, points):
-        """The picture, with a dot at each of the points and a line through them."""
-        self.aimed = picture, points  # for the live page
-        im, points = picture.copy(), [tuple(int(v) for v in np.round(p)) for p in points]
-        for p, q in zip(points, points[1:] or points):
-            cv2.line(im, p, q, (255, 0, 255), 2, cv2.LINE_AA)
-        for p in points:
-            cv2.circle(im, p, 7, (255, 0, 255), 2, cv2.LINE_AA)
-        if points:  # closer up: the page is too narrow to see much in the whole picture
-            (x, y), (right, low) = np.min(points, 0), np.max(points, 0)
-            w = int(min(WIDTH, max(320, right - x + 160, (low - y) * 16 / 9 + 160)))
-            h = w * HEIGHT // WIDTH
-            x, y = np.clip([(x + right - w) // 2, (y + low - h) // 2], 0, [WIDTH - w, HEIGHT - h])
-            im = im[y:y + h, x:x + w]
-        self.image.image = im[..., ::-1]
+        """The picture, and the points in it that the next move is about."""
+        self.aimed = picture, points
 
 
 class Robot:
@@ -177,7 +169,7 @@ class Robot:
             self.camera = Webcam(args.camera).picture if not self.blind else lambda: cv2.putText(
                 np.zeros((HEIGHT, WIDTH, 3), np.uint8), "No camera, so it can only type", (300, 380), cv2.FONT_HERSHEY_SIMPLEX, 1.3, (255, 255, 255), 2)
         self.bus, kin = bus, bus.kin if self.sim else Kinematics.load(args.id)
-        self.page = None if args.fast else Page(kin, self.stop)
+        self.page = None if args.fast else Page(kin, self.sim)
         self.hands = Hands(bus, kin, clock, self.show if self.page else None)
         self.file, self.eye, self.said, self.places, self.moves = Path(args.eye), None, [], None, HERE / "moves"
         if self.file.exists():
@@ -197,7 +189,6 @@ class Robot:
             self.typist = Typist(self.hands, bus, self.log / "keyboard.json", self.interrupt)
         self.calls, self.last = 0, self.camera()
         if self.page:
-            self.show(arm.read_arm(bus))
             self.page.aim(self.last, [])
 
     def stop(self):
@@ -209,16 +200,16 @@ class Robot:
         self.stop()
 
     def show(self, q):
-        self.page.view.show(q, self.bus)
         if self.sim:
+            self.page.view.show(q, self.bus)
             self.bus.show(self.page.view.server.scene)
+        else:
+            self.bus.sync_read("Present_Position", ["gripper"], num_retry=3)  # q hasn't got the jaws, and tell.py passes on what it overhears
 
     def say(self, *what):
         self.said.append(" ".join(map(str, what)))
         if self.args.program:
             print(self.said[-1], flush=True)
-        if self.page:
-            self.page.says.content = "  \n".join(self.said[-12:])
 
     def answer(self, tool, asked=""):
         """What a tool sends back: what has been said, and a picture. Also goes in the log, in simulation with where things really are."""
@@ -373,7 +364,7 @@ class Robot:
             while not pressed() and not self.hands.stopped:
                 time.sleep(.2)
                 self.hands.grip.tick()
-            self.page.go.visible = False
+            self.page.offer = None
 
     def mm(self, pixel, high=0):
         return np.round(self.eye.place(pixel, high), 1)
@@ -427,7 +418,7 @@ class Robot:
             self.say("watch: let go of it now")
             self.hands.run(self.hands.wait(2))
         finally:
-            self.page.go.visible = False
+            self.page.offer = None
             if self.sim:
                 self.page.hand.remove()
                 self.bus.hand = None
@@ -549,6 +540,15 @@ def stop_keys(stop):
         time.sleep(.02)
 
 
+def live_page(sim):
+    """Starts live.py, unless one is there already. Returns it, to end it again. It leaves the webcams alone in simulation."""
+    try:
+        socket.create_connection(("127.0.0.1", PAGE), 1).close()
+    except OSError:
+        return subprocess.Popen([sys.executable, str(Path(__file__).with_name("live.py")), *["--high=", "--low="] * sim], stdout=subprocess.DEVNULL,
+                                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)  # so that Ctrl+C here is for the arm
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--real", action="store_true", help="the real arm. Without this it is a simulated one")
@@ -581,16 +581,20 @@ def main():
         except (OSError, SystemExit) as e:
             raise SystemExit(f"Can't open the arm: {e}\nOnly one program can talk to it, so stop the others. If one of them was keys.py or this, "
                              "let that put the gripper's limits back:  uv run keys.py --release")
+        if args.camera is not None:
+            borrow(args.camera)
     pool = ThreadPoolExecutor(1)
-    robot = pool.submit(Robot, args, bus).result()
+    robot, page = pool.submit(Robot, args, bus).result(), None
     try:
         if args.real:
             threading.Thread(target=stop_keys, args=(robot.stop,), daemon=True).start()
         if robot.page:
-            tell(robot, pool.submit(threading.get_ident).result())  # for the live page
+            tell(robot, pool.submit(threading.get_ident).result())
+            page = live_page(robot.sim)
+            pool.submit(lambda: robot.show(arm.read_arm(robot.bus))).result()
         if args.program:
             if robot.page:
-                print(f"The arm is on {robot.page.view.url}" + ", and waits there for you to let it move" * args.ask)
+                print(f"The arm is on http://localhost:{PAGE}" + ", and waits there for you to let it move" * args.ask)
             job = pool.submit(robot.run, args.program.read_text("utf-8"))
             while not job.done():  # on Windows Ctrl+C doesn't get through to job.result()
                 time.sleep(.2)
@@ -602,14 +606,16 @@ def main():
                 pool.submit(robot.tick).result()
         threading.Thread(target=idle, daemon=True).start()
         if robot.page:
-            print(f"The arm is on {robot.page.view.url}. In another terminal:  claude --mcp-config agent/mcp.json\n"
+            print(f"The arm is on http://localhost:{PAGE}. In another terminal:  claude --mcp-config agent/mcp.json\n"
                   "If you had them open already, reload the page and start Claude again")
             if robot.sim:
-                print(f"Something to ask it: {robot.ask}")
+                print(f"The desk is on {robot.page.view.url}. Something to ask it: {robot.ask}")
             print("Ctrl+C ends this." + " The arm goes on holding: let it go with  uv run keys.py --release  before you start this again." * args.real)
         serve(robot, pool)
     finally:
         robot.stop()
+        if page:
+            page.terminate()
         try:
             pool.submit(robot.leave).result(5)
         except TimeoutError:  # a program that sleeps or loops doesn't give the arm's thread back
