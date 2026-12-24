@@ -40,16 +40,17 @@ def show(hands, picture):
     pictures, places = [], []
     for r, angle, z in SHOWN:
         at = r * np.cos(np.radians(angle)), r * np.sin(np.radians(angle))
+        turn = max(TURN, angle - 110)  # further, and a camera on the wrist pulls its cable out
         if z:
-            q = hands.line([(*at, z)], TURN)[0]
+            q = hands.line([(*at, z)], turn)[0]
             hands.run(hands.go(q))
             hands.run(hands.settle(q))
             places.append(hands.tip())
         else:
-            places.append(hands.run(hands.touch(at, TURN)))
+            places.append(hands.run(hands.touch(at, turn)))
         pictures.append(picture())
         if not z:
-            hands.run(hands.go(hands.line([(*at, 60)], TURN)[0], .5))
+            hands.run(hands.go(hands.line([(*at, 60)], turn)[0], .5))
     hands.run(hands.park())
     return pictures, np.array(places)
 

@@ -208,6 +208,8 @@ class Robot:
         self.bus, kin = bus, bus.kin if self.sim else Kinematics.load(args.id)
         self.page = None if args.fast else Page(kin, self.sim)
         self.hands = Hands(bus, kin, clock, self.show if self.page else None)
+        if args.wrist is not None:
+            kin.lo[4], kin.hi[4] = np.clip([kin.lo[4], kin.hi[4]], -110, 40)  # deg. At -145 the camera's cable came out
         self.file, self.eye, self.said, self.places, self.moves = Path(args.eye), None, [], None, HERE / "moves"
         self.fingers = None  # where they are in the wrist camera's picture, for policy.py
         if self.file.exists():
@@ -225,9 +227,9 @@ class Robot:
         self.log = Path(args.log or HERE / "logs" / time.strftime("%Y-%m-%d_%H%M%S"))
         self.log.mkdir(parents=True, exist_ok=True)
         self.typist, self.program = None, ""
-        if not self.sim:
+        if not self.sim and args.wrist is None:  # for the keys the wrist has to turn further than the camera's cable goes
             self.typist = Typist(self.hands, Keyboard(), HERE.parent / "calibration" / "keyboard.json", self.interrupt)
-        elif "keyboard" in bus.at:
+        elif self.sim and "keyboard" in bus.at:
             self.typist = Typist(self.hands, bus, self.log / "keyboard.json", self.interrupt)
         self.calls, self.last = 0, self.camera()
         if self.page:

@@ -107,7 +107,7 @@ class Typist:
     def reach(self):
         """To where somebody can take hold of it."""
         yield from self.hands.jaw(0)
-        yield from self.hands.go(self.hands.line([(200, 0, 100)], 90)[0])
+        yield from self.hands.go(self.hands.line([(200, 0, 100)], -90)[0])
 
     def learn(self, say):
         """Gives way to a person's hands until they have pressed every key of SHOW with the fingertip."""

@@ -45,7 +45,7 @@ def follow(hands, goals, each, shut, fastest, sent):
     the jaws clamp, and 11 mm further they open. fastest: deg/s, whatever the model says. sent: a deque of what the arm was told in the last 0.2 s."""
     grip, now, clamped = hands.grip, sent[-1] if sent else hands.at(), 0
     for *to, jaws in goals:
-        to = now + np.clip(to - now, -fastest * each, fastest * each)
+        to = np.clip(now + np.clip(to - now, -fastest * each, fastest * each), hands.kin.lo, hands.kin.hi)
         x, y, z = hands.kin.fk(to)[0]
         if z < hands.high(x, y) - 15:
             yield dict(zip(ARM, read_arm(hands.bus)))  # or it would go on pressing
