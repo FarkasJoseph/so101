@@ -1,6 +1,6 @@
 """The arm's skills on keys, whatever window you are in. The arm holds where it is, and:
 
-    F1    clamp the gripper, or open it about 5 mm
+    F1    clamp the gripper, or open it about 5 mm. Not on nothing: that can wedge a finger in its socket
     F2    extend or retract the arm, the gripper at the same angle (up to about 45 deg down, where the wrist runs out)
     F3    F2 in DELAY_S seconds. F3 again before then cancels it
     F4    lower the gripper 3 inches straight down, or bring it back up

@@ -8,7 +8,7 @@ window so I don't have to click around with an iron in my hand:
 
 | Key | What the arm does |
 |---|---|
-| F1 | clamps the gripper really tight, or opens it about 5 mm |
+| F1 | clamps the gripper really tight, or opens it about 5 mm. Not on nothing: that can wedge a finger in its socket |
 | F2 | extends or retracts |
 | F3 | same as F2 but 5 seconds later |
 | F4 | goes straight down 3 inches, or back up |
