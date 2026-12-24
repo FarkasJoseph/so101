@@ -117,19 +117,24 @@ uv run agent/server.py --task email
 ```
 
 Ask it to `type an email to Sam that says I'm running ten minutes late`. Claude writes the email, and the arm types it with one
-fingertip, at about 0.8 s a key. I had 40 simulated arms type a line of 64 characters, each arm wrong in its own way, and all 40
+fingertip, at about 1.4 s a key. I had 24 simulated arms type a line of 64 characters, each arm wrong in its own way, and all 24
 got it right.
+
+**It works on my real arm and keyboard too.** On its first night it typed six texts, 205 characters, and every one was right in
+the end. About 20 letters came out wrong or twice on the way, and it took them back itself. One text needed two goes, because I leaned
+on Alt, and that stops it.
 
 The first time, somebody has to show it the keyboard: they lead its fingertip onto `1`, `-`, `Z`, `/` and the space bar, and the
 computer says which key went down. In simulation a simulated hand does that. The other 47 keys follow from those five. The
 computer also hears every key the arm presses, so the arm notices a wrong or doubled letter and takes it back.
 
-On your own keyboard it needs no camera. It hasn't touched a real one yet, only simulated keys through the same code:
+On your own keyboard it needs no camera:
 
 1. Put the keyboard in front of the arm, where it would be if the arm were the one sitting at it, with 13 cm between the arm's
    base and the space bar. 10 to 16 worked in simulation.
 2. Start it as [below](#on-the-real-arm), but with `uv run agent/server.py --real`.
-3. Ask Claude for the email. The page tells you when to show it the five keys.
+3. Ask Claude for the email. The page tells you when to show it the five keys. Press each with the arm's tip, and hold it down
+   for half a second.
 4. For capitals and signs like `?` and `!` the page then asks for Sticky Keys: press Shift five times and say yes. Windows
    keeps Shift for the next key from then on, and the arm has only one finger. Wait until the page asks, because Windows
    switches it off again when you press Shift together with another key.
@@ -145,8 +150,11 @@ is up to you.
 
 ## On the real arm
 
-**None of this has moved the real arm yet.** What talks to the servos ran against LeRobot's own code with simulated servos
-at the other end of the wire.
+**Only the typing has run on the real arm so far.** The rest has only moved a simulated one, through the same code.
+
+The motors taught me two things the simulation didn't have. One that has stood still for a while only looks where it is ten times
+a second, so its next move starts blind and jumps a few degrees too far. And every joint lags a little. `labs/sim_arm.py` now does
+both, and `hands.py` allows for them when it decides whether the arm has run into something.
 
 You need a webcam that looks at the desk from the front: about 45 cm out from the arm's base, 50 cm up, facing the arm. A
 $20 one on a stand will do. The laptop's own camera works too if the laptop faces the arm. In simulation the arm then lands

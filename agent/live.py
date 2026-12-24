@@ -198,7 +198,7 @@ class Story:
     def write(self, text, moved):
         """Has the arm type a text from the page. One at a time, and only what it can type."""
         signs = self.layout["signs"]
-        if self.sending or self.status[0] != "ready" or not 0 < len(text) <= 1000 or {*text} - {*signs, *signs.values(), " ", "\n"}:
+        if self.sending or self.status[0] not in ("ready", "stopped", "bumped") or not 0 < len(text) <= 1000 or {*text} - {*signs, *signs.values(), " ", "\n"}:
             return
         self.sending = True  # repr() makes a string of it, whatever is in it: never code
         threading.Thread(target=lambda: asyncio.run(self.run(f"write({text!r}{', moved=True' * bool(moved)})")), daemon=True).start()
@@ -261,11 +261,11 @@ class Story:
         if not s["up"]:
             return "lost", "offline", "check the arm's USB cable and its power"
         if s["stopped"]:
-            return "stopped", "stopped", "tell Claude when it may go on"
+            return "stopped", "stopped", "send a text, or tell Claude to go on"
         if s["button"]:  # it may have said what for
             return "you", "waiting", last.removeprefix("watch: ") if s["button"][1].startswith(("Go on", "Done")) else ""
         if not s["busy"]:
-            return ("bumped", "bumped", "look what it hit, then tell Claude") if s["bumped"] else ("ready", "ready", "")
+            return ("bumped", "bumped", "look what it hit, then send a text or tell Claude") if s["bumped"] else ("ready", "ready", "")
         if last.endswith("et go of it now"):
             return "moving", "moving", "let go of it now"
         if "show it where the keys are" in said:

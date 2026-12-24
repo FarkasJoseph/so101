@@ -144,7 +144,7 @@ function text(m) {
   line.scrollTop = line.children[2].offsetTop - line.offsetTop - line.clientHeight / 2;
 }
 
-// a text of one's own for the arm. The box is only there while the arm is ready, so what the arm presses can't get into it or send it
+// a text of one's own for the arm. The box is only there while the arm does nothing, so what the arm presses can't get into it or send it
 const box = $("#box"), draft = $("#box textarea"), PLAINER = [[/[\u2018\u2019\u201a\u2032]/g, "'"], [/[\u201c\u201d\u201e\u2033]/g, '"'], [/[\u2010-\u2015\u2212]/g, "-"], [/\u2026/g, "..."], [/\u00a0/g, " "], [/\r\n?/g, "\n"]];
 const plainer = text => PLAINER.reduce((text, [odd, plain]) => text.replace(odd, plain), text);
 let sendable = false, sentAt = -1e4;
@@ -158,7 +158,7 @@ function compose() {
     : text && `about ${seconds < 60 ? "" : `${Math.floor(seconds / 60)} min `}${seconds % 60} s` + (shifts && !sticky ? ". Needs Sticky Keys: press Shift five times" : ""));
 }
 function boxed(m) {
-  const t = m.state?.typing, on = !!t && m.status[0] === "ready" && !m.sending && performance.now() - sentAt > 1000;
+  const t = m.state?.typing, on = !!t && ["ready", "stopped", "bumped"].includes(m.status[0]) && !m.sending && performance.now() - sentAt > 1000;
   if (on === box.hidden) {
     if (on && t.there === draft.value) draft.value = "";  // that one is done
     box.hidden = !on, $("#line").hidden = on;

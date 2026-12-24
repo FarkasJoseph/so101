@@ -28,8 +28,8 @@ window so I don't have to click around with an iron in my hand:
 - `labs/` is one 15 to 20 minute thing to do with the arm for each lecture of ETH Zürich's Robot Learning course. There's a
   simulated arm to try them on first.
 - `pi/` is a tiny copy of Physical Intelligence's π1, only in simulation for now. You type what you want and it does it.
-- `agent/` puts Claude on the arm: you say what you want done on the desk, and it looks through a webcam and does it. I've
-  only run it in simulation so far.
+- `agent/` puts Claude on the arm: you say what you want done on the desk, and it looks through a webcam and does it. On
+  the real arm it has typed on my keyboard so far; the rest I've only run in simulation.
 - `model/` is TheRobotStudio's [SO-101 model](https://github.com/TheRobotStudio/SO-ARM100) for MuJoCo, under Apache 2.0.
 
 ## Running it

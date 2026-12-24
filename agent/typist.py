@@ -10,7 +10,7 @@ from os.path import commonprefix
 
 import numpy as np
 
-from hands import Refused
+from hands import Refused, Stopped
 from skills.compliant import compliant
 
 SHIFT = "shift"
@@ -26,6 +26,7 @@ ARROW = 0x27  # Windows' number for the right arrow key
 UP, PRESS = 12, 10  # mm over a key on the way from one to the next, and how far below it the arm aims to push it down: about 4 N
 FAST = 30  # deg/s. On the real arm that is 1.3 s a key
 TRIES = 10  # presses for one character, before it gives up
+DOZY = 2  # presses at the start of a text that may go unheard, because the keyboard was asleep
 STICKY = "write: Windows' Sticky Keys is off, and with one finger it needs that for capitals and signs like ? ! @ : . Press Shift five times and say yes"
 
 
@@ -157,7 +158,7 @@ class Typist:
 
     def type(self, text, check):
         """check() is called before each key, and can end it. `there` is what the computer has of the text, however this ends."""
-        self.there, self.shift, window, best, tries = "", 0, self.keyboard.window(), 0, 0
+        self.there, self.shift, self.dozy, window, best, tries = "", 0, DOZY, self.keyboard.window(), 0, 0
         yield from self.hands.jaw(0)
         yield from self.hands.wait(1)
         self.keyboard.pressed()  # until here somebody's hand could still be on the keys
@@ -176,7 +177,7 @@ class Typist:
             if self.shiftless(c):  # Windows switches it off by itself when Shift goes down together with another key
                 raise Refused(STICKY)
             went = yield from self.press(SHIFT if (c in SHIFTED) != bool(self.shift) else SHIFTED.get(c, c))
-            tries += 1 if went else 3  # it pushes harder every time that nothing goes down
+            tries = 0 if self.dozy else tries + (1 if went else 3)  # it pushes harder every time that nothing goes down
 
     def heard(self, key, down=True):
         """The keys that have gone down since the last time. key: the one it is after. down: the finger is down there."""
@@ -185,6 +186,9 @@ class Typist:
             self.there, self.shift = typed(self.there, self.shift, k)
             if not down or k not in KEYS or abs(apart(key, k)).max() > 1.7:  # that is past the keys around it
                 self.stop(k)
+                raise Stopped  # at once, or it would move the map for that key
+        if new:
+            self.dozy = 0
         return new
 
     def press(self, key):
@@ -212,7 +216,10 @@ class Typist:
         wrong = set(went) - {key}
         for other in wrong:  # away from it, by a quarter of the way to it
             self.map[:, 0] -= self.map[:, 1:] @ apart(key, other) / 4 / len(wrong)
-        if not went:  # it didn't get down there
+        if not went and self.dozy:
+            self.dozy -= 1
+            yield from h.wait(1)
+        elif not went:  # it didn't get down there
             self.map[2, 0] -= 3
         self.keep()
         if wrong & {"\t", "\n"}:
