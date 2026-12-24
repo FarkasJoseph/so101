@@ -16,10 +16,14 @@ CHANGED = 12  # how different two colours are: the eraser and the desk are 24 ap
 TURN = -90  # deg: the jaws side by side for a camera that faces the arm, the fixed finger on the picture's right. At 90 a wrist camera's plate hits the shoulder
 
 
+def level(desk, x, y):
+    """How high the desk is at (x, y), in the arm's idea of things: that also changes with how far out it reaches."""
+    return desk @ [1, np.hypot(x, y), y]
+
+
 class Eye:
     def __init__(self, camera, desk, size):
-        """camera: a rotation vector, a position (mm) and the log of the focal length (pixels). desk: its height is
-        desk[0] + desk[1] x + desk[2] y in the arm's idea of things. size: the picture's, (w, h)."""
+        """camera: a rotation vector, a position (mm) and the log of the focal length (pixels). desk: for level(). size: the picture's, (w, h)."""
         self.camera, self.desk, self.size = np.asarray(camera, float), np.asarray(desk, float), tuple(size)
         self.R, self.at, self.f = Rotation.from_rotvec(self.camera[:3]).as_matrix(), self.camera[3:6], np.exp(self.camera[6])
 
@@ -31,13 +35,17 @@ class Eye:
     def reach(self):
         """The part of the picture that shows the desk in the arm's reach, as 0 and 1."""
         ring = [(r * np.cos(a), r * np.sin(a)) for r, way in ((110, 1), (330, -1)) for a in np.radians(np.arange(-90, 91, 5))[::way]]
-        ring = self.pixel([(x, y, self.desk @ [1, x, y]) for x, y in ring])
+        ring = self.pixel([(x, y, level(self.desk, x, y)) for x, y in ring])
         return cv2.fillPoly(np.zeros(self.size[::-1], np.uint8), [np.int32(ring)], 1)
 
     def place(self, pixel, high=0.):
         """The place (x, y) that a pixel shows, `high` mm over the desk."""
-        ray, tilt = self.R @ np.r_[(np.asarray(pixel, float) - np.array(self.size) / 2) / self.f, 1], np.r_[-self.desk[1:], 1]
-        return (self.at + ray * (self.desk[0] + high - self.at @ tilt) / (ray @ tilt))[:2]
+        ray = self.R @ np.r_[(np.asarray(pixel, float) - np.array(self.size) / 2) / self.f, 1]
+        z = 0
+        for _ in range(4):
+            x, y, _ = self.at + ray * (z - self.at[2]) / ray[2]
+            z = level(self.desk, x, y) + high
+        return np.array([x, y])
 
 
 def changes(before, now, where):
@@ -81,7 +89,7 @@ def fit(pixels, places, size):
     pixels, places = np.asarray(pixels, float), np.asarray(places, float)
     low = places[[z == 0 for *_, z in SHOWN]] if len(places) == len(SHOWN) else places[places[:, 2] < 30]
     weight = np.where(places[:, 2:] < 30, 1, .3)
-    desk = np.linalg.lstsq(np.c_[np.ones(len(low)), low[:, :2]], low[:, 2], rcond=None)[0]
+    desk = np.linalg.lstsq(np.c_[np.ones(len(low)), np.hypot(*low.T[:2]), low[:, 1]], low[:, 2], rcond=None)[0]
     middle, ends = places.mean(0), []
     for turn in np.radians(range(0, 360, 45)):  # it looks at the middle of the places, from one side or another
         for up in np.radians([25, 65]):

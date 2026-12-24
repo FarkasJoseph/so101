@@ -23,6 +23,7 @@ from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
 
 from arm import ARM, MARGIN_DEG, half_range, read_arm, torque_on
+from eyes import level
 from skills import HZ, Refused
 from skills.compliant import SERVO_NM, compliant
 from skills.gripper import Gripper, setup
@@ -100,7 +101,7 @@ class Hands:
         self.ends = half + MARGIN_DEG - .1  # a servo ignores goals past these
         self.grip, self.stopped = Gripper(bus), False
         self.extra = np.zeros(5)  # deg added to every goal, from settle()
-        self.desk, self.shut = np.zeros(3), 0.  # the desk's height, c0 + c1 x + c2 y, and what the jaws read shut on nothing (mm)
+        self.desk, self.shut = np.zeros(3), 0.  # the desk's height, for level(), and what the jaws read shut on nothing (mm)
         self.held = None  # or a Held
 
     def run(self, skill):
@@ -132,7 +133,7 @@ class Hands:
 
     def high(self, x, y):
         """How high the desk is there (mm). The arm's idea of it: that is a few mm off, and not the same way everywhere."""
-        return self.desk @ [1, x, y]
+        return level(self.desk, x, y)
 
     def jaws(self, q):
         """The direction over the desk from the fixed jaw to the moving one (deg from x)."""
