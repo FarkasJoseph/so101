@@ -16,6 +16,7 @@ from hands import gap
 
 HERE = Path(__file__).parent
 FPS, SIZE = 25, (640, 360)
+START = 40  # mm between the fingertips when a job begins. What was left from the last one would say something about this one
 SHUT = -20  # mm: what the jaws are told when they clamp. A model that says less than 0 means that too
 CAMERAS = "camera1", "camera2"  # SmolVLA's names: the one that looks at the desk, and the one on the wrist
 
@@ -41,6 +42,7 @@ class Demo:
         self.folder = folder / f"{max([int(f.name) for f in folder.iterdir() if f.name.isdigit()], default=0) + 1:03d}"
 
     def __enter__(self):
+        self.hands.run(self.hands.jaw(START))
         self.folder.mkdir()
         self.rows, self.due, self.todo = [], 0, queue.Queue()
         self.writer = threading.Thread(target=self.write)
@@ -83,4 +85,4 @@ class Demo:
 
     def forget(self):
         """For when it went wrong: a model would learn that too."""
-        shutil.rmtree(self.folder)
+        shutil.rmtree(self.folder, ignore_errors=True)  # it may be gone already

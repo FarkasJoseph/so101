@@ -12,7 +12,7 @@ learns from that. Afterwards it works from the pictures alone: nobody tells it w
 
 ## Do it
 
-You need the webcam on its stand and the one on the wrist, a thing to pick up (an eraser, a small box), and something flat to
+You need the webcam on its stand and the one on the wrist, a thing to pick up (an eraser, or a small box, in a strong colour that isn't the desk's), and something flat to
 put it on in another colour (a sticky note). An Nvidia card with 6 GB is enough.
 
 **1. Record, about 25 minutes, and you stay next to it.** Start the arm as in [`agent/`](../agent/README.md#on-the-real-arm),

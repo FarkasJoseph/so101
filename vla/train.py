@@ -27,7 +27,7 @@ EVERY = 2  # it starts from every second picture: the one between looks the same
 def load(folder):
     """The recordings: what was asked, the pictures' files and [frames, where it was and what it was told, 6 numbers]."""
     return [(json.loads((one / "ask.json").read_text()), [one / f"{c}.mp4" for c in CAMERAS], torch.tensor(np.load(one / "arm.npy"), dtype=torch.float32))
-            for one in sorted(folder.iterdir())]
+            for one in sorted(folder.iterdir()) if (one / "ask.json").exists()]  # that is written last
 
 
 def make(asks, rows):
@@ -65,24 +65,28 @@ def main():
     ap.add_argument("--batch", type=int, default=8)
     args = ap.parse_args()
     out = HERE / "runs" / args.name
-    out.mkdir(parents=True)  # not over an older one
+    if (out / "asks.json").exists():
+        raise SystemExit(f"{out} is there already: move it, or delete it")
+    out.mkdir(parents=True, exist_ok=True)
     demos = load(HERE / "recordings" / args.name)
     asks = sorted({ask for ask, *_ in demos})
     net, before, after, stats = make(asks, torch.cat([rows for *_, rows in demos]))
     chunk = net.config.chunk_size
 
-    seen, states, goals, which = [], [], [], []
+    states, goals, which = [], [], []
+    size = sum(math.ceil(len(rows) / EVERY) for *_, rows in demos), len(CAMERAS), 64, 960
+    seen = torch.from_file(str(out / "seen"), True, math.prod(size), dtype=torch.bfloat16).view(size)  # on the disk: that is 3 GB
     scale = lambda x, k: (x - stats[k]["mean"]) / (stats[k]["std"] + 1e-8)  # as `before` will do it
     for n, (ask, files, rows) in enumerate(demos, 1):
         print(f"\rLooking at recording {n} of {len(demos)}", end="\n" * (n == len(demos)), flush=True)
-        seen.append(look(net, files))
         starts = torch.arange(0, len(rows), EVERY)
+        seen[len(which):len(which) + len(starts)] = look(net, files)
         ahead = starts[:, None] + torch.arange(chunk)
         states.append(scale(rows[starts, 0], "observation.state"))
         goals.append(scale(rows[ahead.clamp(max=len(rows) - 1), 1], "action"))  # after the end: stay there
         which += [asks.index(ask)] * len(starts)
     states, goals = [torch.nn.functional.pad(torch.cat(x), (0, 32 - 6)).cuda() for x in (states, goals)]  # it has room for bigger robots
-    seen, which = torch.cat(seen).pin_memory(), torch.tensor(which)
+    which = torch.tensor(which)
     words = before({"observation.state": torch.zeros(len(asks), 6), "task": asks})
     words = [words[f"observation.language.{k}"] for k in ("tokens", "attention_mask")]
 
@@ -101,7 +105,7 @@ def main():
     t0, losses = time.time(), []
     for step in range(1, args.steps + 1):
         i = torch.randint(len(seen), (args.batch,))
-        views, j, k = seen[i].cuda(non_blocking=True), i.cuda(), which[i].cuda()
+        views, j, k = seen[i].cuda(), i.cuda(), which[i].cuda()
         there = torch.ones(args.batch, dtype=torch.bool, device="cuda")
         with torch.autocast("cuda", torch.bfloat16):
             loss = net.model.forward([*views.unbind(1)], [there] * len(CAMERAS), words[0][k], words[1][k], states[j], goals[j])[..., :6].mean()
@@ -116,6 +120,8 @@ def main():
             for part in (net, before, after):
                 part.save_pretrained(out)
             (out / "asks.json").write_text(json.dumps(asks))
+    del seen, views
+    (out / "seen").unlink()
 
 
 if __name__ == "__main__":

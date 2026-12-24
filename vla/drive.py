@@ -10,7 +10,7 @@ import torch
 from lerobot.configs import PreTrainedConfig
 from lerobot.policies.factory import get_policy_class, make_pre_post_processors
 
-from demo import CAMERAS, FPS, SIZE, state
+from demo import CAMERAS, FPS, SIZE, START, state
 from hands import PARK, Refused
 from policy import follow
 from skills import HZ
@@ -22,20 +22,21 @@ LONGEST = 40  # s for one job
 class Policy:
     fingers = False  # it doesn't need to know where they are in the wrist's picture
 
-    def __init__(self, folder, hands, look, wrist):
-        """folder: one of runs/. look() and wrist() take the pictures of the desk and from the wrist (BGR)."""
+    def __init__(self, folder, hands, now):
+        """folder: one of runs/. now(): what the two cameras see (BGR)."""
         self.knows = " and ".join(f'"{ask}"' for ask in json.loads((folder / "asks.json").read_text()))
         config = PreTrainedConfig.from_pretrained(folder)
         config.device = "cuda" if torch.cuda.is_available() else "cpu"
         self.net = get_policy_class(config.type).from_pretrained(folder, config=config).eval()
         self.before, self.after = make_pre_post_processors(config, folder, preprocessor_overrides={"device_processor": {"device": config.device}})
-        self.hands, self.cameras = hands, (look, wrist)
+        self.hands, self.now = hands, now
 
     def plan(self, ask):
         """The goals from now on, 25 a second (deg, the jaws' in mm)."""
+        pictures = self.now()  # in the same order as in a recording: first these, then the joints
         see = {"observation.state": torch.tensor(state(self.hands), dtype=torch.float32), "task": ask}
-        for name, camera in zip(CAMERAS, self.cameras):
-            see[f"observation.images.{name}"] = torch.tensor(cv2.resize(camera(), SIZE, interpolation=cv2.INTER_AREA)[..., ::-1].copy()).permute(2, 0, 1) / 255
+        for name, im in zip(CAMERAS, pictures):
+            see[f"observation.images.{name}"] = torch.tensor(cv2.resize(im, SIZE, interpolation=cv2.INTER_AREA)[..., ::-1].copy()).permute(2, 0, 1) / 255
         with torch.inference_mode():
             return self.after(self.net.predict_action_chunk(self.before(see)))[0].float().cpu().numpy()
 
@@ -45,6 +46,7 @@ class Policy:
         if hands.holding():
             raise Refused("it is holding something: put that down first")
         yield from hands.go(PARK)
+        yield from hands.jaw(START)
         self.net.reset()
         for _ in range(LONGEST * FPS // STEPS):
             goals = self.plan(ask)[:STEPS]
@@ -57,4 +59,5 @@ class Policy:
             say(f"policy: it hadn't finished after {LONGEST} s")
         hands.extra = np.zeros(5)
         if hands.grip.closed:
-            yield from hands.jaw(40)
+            yield from hands.jaw(START)
+            hands.held = None

@@ -123,29 +123,36 @@ class Webcam:
     """Takes pictures all the time, so that there is always a fresh one."""
 
     def __init__(self, n):
-        self.im, self.n, self.fresh = None, 0, threading.Condition()
+        self.im, self.n, self.at, self.fresh = None, 0, 0, threading.Condition()
         threading.Thread(target=self.film, args=(n,), daemon=True).start()
         try:
             for _ in range(15):  # it starts out dark
                 self.picture()
         except OSError as e:
-            raise SystemExit(f"{e}. Does another program have it open?")
+            raise SystemExit(e)
 
     def film(self, n):
         cap = cv2.VideoCapture(n, cv2.CAP_DSHOW)
-        for what, v in ((cv2.CAP_PROP_FRAME_WIDTH, WIDTH), (cv2.CAP_PROP_FRAME_HEIGHT, HEIGHT), (cv2.CAP_PROP_AUTOFOCUS, 0)):
+        for what, v in ((cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG")),  # or USB is too slow for more than 10 a second
+                        (cv2.CAP_PROP_FRAME_WIDTH, WIDTH), (cv2.CAP_PROP_FRAME_HEIGHT, HEIGHT), (cv2.CAP_PROP_AUTOFOCUS, 0)):
             cap.set(what, v)  # focusing zooms a little, and eyes.py can't know
-        while (got := cap.read())[0] and got[1].shape == (HEIGHT, WIDTH, 3):
+        while (got := cap.read())[0] and got[1].shape == (HEIGHT, WIDTH, 3):  # not again once it is lost: its number may be another one's then
             with self.fresh:
-                self.im, self.n = got[1], self.n + 1
+                self.im, self.n, self.at = got[1], self.n + 1, time.monotonic()
                 self.fresh.notify_all()
 
     def picture(self):
         with self.fresh:
             n = self.n
             if not self.fresh.wait_for(lambda: self.n > n + 1, 8):  # the next one may have begun before now
-                raise OSError(f"The camera gives no {WIDTH} x {HEIGHT} picture")
+                raise OSError(f"The camera gives no {WIDTH} x {HEIGHT} picture. Does another program have it open?")
             return self.im
+
+    def now(self):
+        """The newest one, without waiting."""
+        if time.monotonic() - self.at > .5:
+            raise OSError("A camera has stopped sending pictures: check its cable and start the server again")
+        return self.im
 
 
 class Page:
@@ -196,7 +203,7 @@ class Robot:
             high, wrist = [n is not None and Webcam(n) for n in (args.camera, args.wrist)]
             self.camera = high.picture if high else lambda: cv2.putText(
                 np.zeros((HEIGHT, WIDTH, 3), np.uint8), "No camera, so it can only type", (300, 380), cv2.FONT_HERSHEY_SIMPLEX, 1.3, (255, 255, 255), 2)
-            self.wrist, self.now = wrist and wrist.picture, lambda: (high.im, wrist.im)  # now() doesn't wait for a fresh one
+            self.wrist, self.now = wrist and wrist.picture, lambda: (high.now(), wrist.now())
             self.webcams = [high, wrist]  # for the page
         self.bus, kin = bus, bus.kin if self.sim else Kinematics.load(args.id)
         self.page = None if args.fast else Page(kin, self.sim)
@@ -209,11 +216,12 @@ class Robot:
             self.hands.desk = self.eye.desk
         self.small, self.stuck, self.halted = None, 0, args.ask
         if args.policy:
-            if args.policy.is_dir():  # LeRobot's
+            if args.policy.is_dir():  # vla/train.py's
                 from drive import Policy
+                self.small = Policy(args.policy, self.hands, self.now)
             else:
                 from policy import Policy
-            self.small = Policy(args.policy, self.hands, self.camera, self.wrist)
+                self.small = Policy(args.policy, self.hands, self.camera, self.wrist)
         self.log = Path(args.log or HERE / "logs" / time.strftime("%Y-%m-%d_%H%M%S"))
         self.log.mkdir(parents=True, exist_ok=True)
         self.typist, self.program = None, ""

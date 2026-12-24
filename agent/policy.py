@@ -43,17 +43,21 @@ def own(at, to, up, high, size):
 def follow(hands, goals, each, shut, sent):
     """Takes the arm along a model's goals, rows of 5 angles (deg) and the jaws' opening (mm), `each` seconds apart. Below `shut` mm
     the jaws clamp, and 11 mm further they open. sent: a deque of what the arm was told in the last 0.2 s."""
-    grip, now = hands.grip, sent[-1] if sent else hands.at()
+    grip, now, clamped = hands.grip, sent[-1] if sent else hands.at(), 0
     for *to, jaws in goals:
         to = now + np.clip(to - now, -FASTEST * each, FASTEST * each)
         x, y, z = hands.kin.fk(to)[0]
         if z < hands.high(x, y) - 15:
+            yield dict(zip(ARM, read_arm(hands.bus)))  # or it would go on pressing
             raise Bumped("policy: the model wanted to go through the desk, so the arm holds there")
         if jaws < shut and not grip.closed:
             grip.toggle()  # a real clamp, which looks after its own heat
         elif jaws > shut + 11:
-            grip.closed, grip.squeezed = False, None
+            grip.closed, grip.squeezed, hands.held = False, None, None
             grip.goal(steps(jaws, grip.cal))
+        clamped = grip.closed and clamped + each
+        if clamped > .5 and not hands.held:
+            hands.holding()  # from now on Stop doesn't open the jaws
         for s in np.linspace(0, 1, round(HZ * each) + 1)[1:]:
             sent.append(np.clip(now + (to - now) * s, -hands.ends, hands.ends))
             yield dict(zip(ARM, sent[-1]))
@@ -149,4 +153,5 @@ class Policy:
         hands.extra = np.zeros(5)
         if hands.grip.closed:
             yield from hands.jaw(40)
+            hands.held = None
         return step

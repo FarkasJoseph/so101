@@ -32,6 +32,8 @@ def main(name):
         **{f"observation.images.{c}": dict(dtype="video", shape=(SIZE[1], SIZE[0], 3), names=["height", "width", "channels"]) for c in CAMERAS}},
         streaming_encoding=True, encoder_drop_on_full=False)
     for one in sorted((HERE / "recordings" / name).iterdir()):
+        if not (one / "ask.json").exists():  # it was cut off
+            continue
         ask, rows = json.loads((one / "ask.json").read_text()), np.load(one / "arm.npy").astype(np.float32)
         for (state, action), *pictures in zip(rows, *[film(one / f"{c}.mp4") for c in CAMERAS], strict=True):
             data.add_frame({"observation.state": state, "action": action, "task": ask, **{f"observation.images.{c}": p for c, p in zip(CAMERAS, pictures)}})

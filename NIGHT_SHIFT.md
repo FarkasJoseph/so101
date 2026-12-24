@@ -2,7 +2,47 @@
 
 Five things: labs for the ETH lectures, a DIY mini π1 in sim, a look at viser and pyroki, Claude on the arm (your message at
 14:45), and the arm typing an email on your keyboard (19:46). At 22:43 you offered the real arm, your keyboard and two webcams
-for that last one. Branch `night-shift`, nothing pushed. The real arm doesn't move and COM11 stays shut until you say go.
+for that last one, and at 01:44 on the 24th you said go. Branch `night-shift`, pushed at 04:46 when you asked for it.
+
+## Start here this weekend
+
+Every time, first: clear the desk around the arm, plug in its 12 V, stop anything else that talks to it, and run
+`uv run keys.py --release`. My programs change the gripper's limits, and that puts them back. All commands are from the repo's
+folder. STOP on the page and F1 in any window stop the arm. With a finger in the jaws: hand under the arm, pull the 12 V plug.
+
+**1. Labs 1 to 3**, for the three lectures you've seen, 15 to 20 minutes each. They haven't run on the real arm yet, but none
+of the 11 brings the wrist camera near the arm or the desk (I ran each one in simulation with the camera's plate on).
+
+```
+uv run labs/lab01_engineer_and_pupil.py     # paper, tape, a ruler, a felt-tip pen
+uv run labs/lab02_chicken_head.py           # a marker that stands on its end, your phone to film
+uv run labs/lab03_green_light.py            # nothing
+```
+
+Add `--sim` to try one on a simulated arm first. Each has 4 to 14 lines for you to write; `--solution` uses mine.
+
+**2. Claude on the arm.** Last night it picked up your eraser and put it down again, in one of two tries.
+
+```
+uv run agent/server.py --real --camera USB --wrist Innomaker      # then open http://localhost:8020
+claude --mcp-config agent/mcp.json                                # in a second terminal
+```
+
+Ask for something, like `put the eraser on the sticky note`. The page shows what it aims at, and you press the green button for
+each move. It works best with things 2 to 4 cm wide, 14 to 25 cm in front of the arm or to its right: the folded arm hides what
+is on its left from your camera. Expect it to be off by up to a centimetre. If the high camera has moved, or it keeps missing
+the same way, say `calibrate the camera` (two minutes, on a bare desk).
+
+**3. A real VLA.** You don't need a leader arm: the arm records its own examples. About 25 minutes of recording with you next to
+it, then a night (or TRAINTIME) of training on your laptop. [vla/README.md](vla/README.md) has the three commands.
+
+**4. The mini π1 on the real arm**, if you cut some coloured paper: cubes of about 24 mm and squares of 5 cm, in red, green, blue or
+yellow. Same as 2 with `--policy pi/runs/final-varied/model.pt`, then `calibrate the camera` once, so that Claude can mark the
+fingers in the wrist's picture. Then `put the red cube on the blue pad with the small model`. It only ever saw simulated rooms, so
+take this one as an experiment.
+
+**5. Typing again:** put the keyboard back, 13 cm between the arm's base and the space bar. The arm has to be shown four or five
+keys first, and the page says when.
 
 ## Plan
 

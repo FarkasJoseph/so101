@@ -1,5 +1,6 @@
 # Records examples for a model to learn from (../../vla): puts the thing on the note, puts it back somewhere else, and again.
-THING, NOTE = (743, 583), (500, 400)     # a pixel on each of them, as they lie now
+THING, NOTE = (743, 583), (500, 400)     # the middle of each of them, as they lie now. The thing can't be white, grey, black or the
+                                         # colour of the desk or the note
 ASK = "put the eraser on the note"       # what the model will know it by
 HIGH, TIMES = 12, 50                     # how high the thing is (mm), and how many examples to record
 FAR, SIDE = (140, 230), (-40, 25)        # where to put it back: mm from the base, and deg to the arm's left. Not where the folded arm hides it
@@ -27,7 +28,7 @@ def find(colour, high):
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((7, 7), np.uint8))
     blobs = [b for b in cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0] if cv2.contourArea(b) > 100]
     if not blobs:
-        raise SystemExit("I can't find it any more")
+        raise ValueError("I can't find it")
     return cv2.minAreaRect(max(blobs, key=cv2.contourArea))
 
 
@@ -39,34 +40,53 @@ def ends(rect):
     return spot(a, HIGH / 2), spot(b, HIGH / 2)
 
 
-first = colours(look())
-thing, note = [np.median(first[y - 4:y + 5, x - 4:x + 5], axis=(0, 1)) for x, y in (THING, NOTE)]
-goal = np.array(find(note, 0)[0])
+def somewhere():
+    "A spot to put it back, away from the note."
+    while True:
+        r, angle = rng.uniform(*FAR), np.radians(rng.uniform(*SIDE))
+        p = BASE + [r * np.cos(angle), r * np.sin(angle)]
+        if np.linalg.norm(p - goal) > 80:
+            return spot(p)
+
+
+x, y = THING
+thing = np.median(colours(look())[y - 4:y + 5, x - 4:x + 5], axis=(0, 1))
+goal = BASE + mm(NOTE)
+if np.linalg.norm(find(thing, HIGH / 2)[0] - BASE - mm(THING, HIGH / 2)) > 40:
+    raise SystemExit("I can't tell the thing from the arm, the desk or the note: take one in another colour")
 rng = np.random.default_rng()
-done = 0
-for _ in range(2 * TIMES):
-    if done == TIMES:
-        break
+done, wrong, example = 0, 0, None
+while wrong < 15:        # in a row
     try:
-        example = demo(ASK)
-        a, b = ends(find(thing, HIGH / 2))
-        with example:
-            pick(a, b, HIGH)
-            place(spot(goal))
         lies = find(thing, HIGH / 2)
-        if np.linalg.norm(lies[0] - goal) < 25:
-            done += 1
-            print(done, "recorded")
+        off = np.linalg.norm(lies[0] - goal)
+        if example:
+            if off < 25:
+                done, wrong = done + 1, 0
+                print(done, "recorded")
+            else:
+                example.forget()
+                print("It didn't end up on the note, so that one doesn't count")
+            example = None
+        if done == TIMES:
+            break
+        if off < 80:
+            pick(*ends(lies), HIGH)
+            place(somewhere(), turn=float(rng.uniform(-90, 90)))
         else:
-            example.forget()
-            print("It didn't end up on the note, so that one doesn't count")
-        while True:
-            r, angle = rng.uniform(*FAR), np.radians(rng.uniform(*SIDE))
-            away = BASE + [r * np.cos(angle), r * np.sin(angle)]
-            if np.linalg.norm(away - goal) > 80:
-                break
-        pick(*ends(lies), HIGH)
-        place(spot(away), turn=float(rng.uniform(-90, 90)))
+            example = demo(ASK)
+            with example:
+                pick(*ends(lies), HIGH)
+                place(spot(goal))
     except Exception as error:
-        print("That one doesn't count:", error)
+        wrong += 1
+        print("That didn't work:", error)
+        if example:
+            example.forget()
+            example = None
+        try:
+            place(somewhere())      # it may still hold it
+        except Exception:
+            drop()
+        wait(20)                    # a hot servo needs a few of these
 print("Recorded:", done)
