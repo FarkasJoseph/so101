@@ -9,6 +9,7 @@ from pathlib import Path
 
 import mujoco
 import numpy as np
+from scipy.spatial.transform import Rotation
 
 sys.path[:0] = [str(Path(__file__).parents[1]), str(Path(__file__).parents[1] / "labs")]
 from sim_arm import SimBus  # noqa: E402
@@ -32,7 +33,7 @@ class Thing:
     y: float = 0
     turn: float = 0
     z: float = 0  # what it stands on
-    shape: str = "box"  # box, rod (lying down), disc, or pad
+    shape: str = "box"  # box, rod (lying down), disc, pad, or chest: it has a drawer, that opens the way it is turned
 
     @property
     def grams(self):
@@ -51,10 +52,8 @@ def facing(back, up):
 
 
 class Table(SimBus):
-    def __init__(self, things, camera="stand", nudge=0., **sim):
-        """nudge: how far the camera is from where CAMERAS says, in cm and degrees. Nobody is told: that is what
-        calibrating is for."""
-        self.things, self.camera, self.nudge, self.drawn, self.small = things, camera, nudge, {}, None
+    def __init__(self, things, camera="stand", **sim):
+        self.things, self.camera, self.drawn, self.small = things, camera, {}, None
         super().__init__(**sim)
         self.eye = mujoco.Renderer(self.m, HEIGHT, WIDTH)
         self.at, self.named = {t.name: self.m.body(t.name).id for t in things}, {t.name: t for t in things}
@@ -82,6 +81,10 @@ class Table(SimBus):
             if t.shape == "pad":
                 body.add_geom(type=box, size=[long, wide, high], contype=0, conaffinity=0, **look)
                 continue
+            if t.shape == "chest":
+                body.pos[2] = o[2]
+                self.chest(body, t.name, RGB[t.color])
+                continue
             body.add_freejoint(name=t.name)
             look |= dict(mass=t.grams / 1000, friction=[1, .01, .0005], condim=6, solref=[.004, 1])  # .0005: a pen rolls, but not for ever
             if t.shape == "rod":
@@ -94,14 +97,29 @@ class Table(SimBus):
         w.add_light(pos=[.35, .35, 1.1], dir=[-.15, -.3, -1], diffuse=[.7] * 3, castshadow=True)
         spec.visual.global_.offwidth, spec.visual.global_.offheight = WIDTH, HEIGHT
         at, to, fovy = CAMERAS[self.camera]
-        at, to = np.array(at) + 10 * self.nudge * rng.normal(size=3), np.array(to) + 8 * self.nudge * rng.normal(size=3)
+        at, to = np.array(at) + 10 * rng.normal(size=3), np.array(to) + 8 * rng.normal(size=3)  # about 1 cm and 1 deg off, for calibrating to find
         w.add_camera(name="eye", pos=o + at / 1000, quat=facing(at - to, [0, 0, 1]), fovy=fovy)
         spec.body("gripper").add_camera(name="wrist", pos=[.004, -.075, -.030], quat=facing([0, -.075, .075], [0, -1, 0]), fovy=80)
 
+    def chest(self, body, name, color):
+        """7 x 7 x 4 cm. Its drawer comes out 45 mm, and has a fin on its front to pull it by."""
+        def block(on, x0, x1, y0, y1, z0, z1, rgba, **more):  # mm
+            lo, hi = np.array([x0, y0, z0]) / 1000, np.array([x1, y1, z1]) / 1000
+            on.add_geom(type=mujoco.mjtGeom.mjGEOM_BOX, pos=(lo + hi) / 2, size=(hi - lo) / 2, rgba=[*rgba, 1], mass=.005, **more)
+        wood, light = np.array(color) * .8, np.array(color)
+        for box in ((-35, 35, -33, -30, 0, 36), (-35, 35, 30, 33, 0, 36), (-35, -32, -30, 30, 0, 36), (-35, 35, -33, 33, 36, 39)):
+            block(body, *box, wood)
+        drawer = body.add_body(name=f"{name}/drawer")
+        drawer.add_joint(name=f"{name}/drawer", type=mujoco.mjtJoint.mjJNT_SLIDE, axis=[1, 0, 0], range=[0, .045], limited=True, frictionloss=1.5, damping=8)
+        for box in ((-31, 36, -28, 28, 1, 3), (-31, 36, -28, -26, 3, 20), (-31, 36, 26, 28, 3, 20), (-31, -29, -26, 26, 3, 20), (36, 39, -32, 32, 1, 34)):
+            block(drawer, *box, light)
+        block(drawer, 39, 60, -2, 2, 14, 20, RGB["grey"])
+        block(drawer, 58, 78, -4, 4, 4, 42, RGB["black"], name=f"{name}/fin", friction=[1, .01, .0005], condim=4, solref=[.004, 1])
+
     def picture(self):
-        """What the camera sees, (720, 1280, 3), RGB."""
+        """What the camera sees, (720, 1280, 3), BGR."""
         self.eye.update_scene(self.d, "eye")
-        return self.eye.render()
+        return self.eye.render()[..., ::-1]
 
     def wrist(self):
         """What the small camera on the gripper sees, (64, 64, 3), BGR. It is for policy.py."""
@@ -116,16 +134,30 @@ class Table(SimBus):
 
     def show(self, scene):
         """The things, on labs/view.py's page."""
-        for t in self.things:
-            name, color, (long, wide, high) = f"/things/{t.name}", tuple(int(255 * c) for c in RGB[t.color]), np.array(t.size) / 1000
+        for g in np.flatnonzero(np.isin(self.m.body_rootid[self.m.geom_bodyid], [*self.at.values()])):
+            name, size, color = f"/things/{g}", 2 * self.m.geom_size[g], tuple(int(255 * c) for c in self.m.geom_rgba[g, :3])
             if name not in self.drawn:
-                self.drawn[name] = (scene.add_box(name, color, (long, wide, high)) if t.shape in ("box", "pad") else
-                                    scene.add_cylinder(name, (wide if t.shape == "rod" else long) / 2, long if t.shape == "rod" else high, color))
-            b = self.at[t.name]
-            turn = self.d.geom_xmat[self.m.geom(t.name).id] if t.shape in ("rod", "disc") else self.d.xmat[b]
+                self.drawn[name] = (scene.add_box(name, color, size) if self.m.geom_type[g] == mujoco.mjtGeom.mjGEOM_BOX else
+                                    scene.add_cylinder(name, size[0] / 2, size[1], color))
             q = np.zeros(4)
-            mujoco.mju_mat2Quat(q, turn)
-            self.drawn[name].position, self.drawn[name].wxyz = self.place(t.name) / 1000, q
+            mujoco.mju_mat2Quat(q, self.d.geom_xmat[g])
+            self.drawn[name].position, self.drawn[name].wxyz = self.d.geom_xpos[g] - self.kin.origin / 1000, q
+
+    def gripper(self):
+        """Where a hand would hold it (m)."""
+        return self.d.site("gripperframe").xpos - self.kin.origin / 1000
+
+    def pull(self, to):
+        """A person's hand on the gripper, that wants it at to() (m) and turned as it is now. It pulls like a spring: 1 N for each mm
+        it is off, 25 at most, and 0.1 N.m for each degree, 2 at most."""
+        start, jp, jr = Rotation.from_quat(self.d.xquat[self.jaws], scalar_first=True), np.zeros((3, self.m.nv)), np.zeros((3, self.m.nv))
+        most = lambda v, top: v * min(1, top / max(np.linalg.norm(v), 1e-9))
+
+        def hand(t, q):
+            off = (start * Rotation.from_quat(self.d.xquat[self.jaws], scalar_first=True).inv()).as_rotvec()
+            mujoco.mj_jac(self.m, self.d, jp, jr, self.d.site("gripperframe").xpos, self.jaws)
+            return (jp.T @ most(1000 * (to() - self.gripper()), 25) + jr.T @ most(5.7 * off, 2))[:5]
+        self.hand = hand
 
     # --- the truth, for scoring only: nothing that drives the arm may look ---
 
@@ -133,9 +165,6 @@ class Table(SimBus):
         """Where a thing's middle really is (mm)."""
         return self.d.xpos[self.at[name]] * 1000 - self.kin.origin
 
-    def pixel(self, p):
-        """Where a point (mm) really is in the picture."""
-        c = self.m.camera("eye").id
-        x, y, z = (np.asarray(p, float) / 1000 + self.kin.origin / 1000 - self.d.cam_xpos[c]) @ self.d.cam_xmat[c].reshape(3, 3)
-        f = .5 * HEIGHT / np.tan(np.radians(self.m.cam_fovy[c]) / 2)
-        return np.array([WIDTH / 2 - f * x / z, HEIGHT / 2 + f * y / z])
+    def pulled(self, name):
+        """How far a chest's drawer is open (mm)."""
+        return self.d.joint(f"{name}/drawer").qpos[0] * 1000

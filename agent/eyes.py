@@ -5,8 +5,6 @@ lens also bends straight lines: leaving that out costs about half a millimetre.
 The places are the arm's own idea of where its tip was. That is up to a centimetre off, but much the same way each time it goes
 back to a place, so a camera that has learnt the arm's idea of the desk sends it back to what it saw.
 """
-import json
-
 import numpy as np
 from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
@@ -32,14 +30,6 @@ class Eye:
         """The place (x, y) that a pixel shows, `high` mm over the desk."""
         ray, tilt = self.R @ np.r_[(np.asarray(pixel, float) - np.array(self.size) / 2) / self.f, 1], np.r_[-self.desk[1:], 1]
         return (self.at + ray * (self.desk[0] + high - self.at @ tilt) / (ray @ tilt))[:2]
-
-    def save(self, path, **more):
-        path.write_text(json.dumps({"camera": list(self.camera), "desk": list(self.desk), "size": self.size, **more}, indent=1))
-
-    @classmethod
-    def load(cls, path):
-        c = json.loads(path.read_text())
-        return cls(c["camera"], c["desk"], c["size"])
 
 
 def show(hands, picture):

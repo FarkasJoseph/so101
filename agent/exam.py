@@ -15,10 +15,9 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-HERE = Path(__file__).parent
-sys.path[:0] = [str(HERE), str(HERE.parent)]
-from tasks import TASKS  # noqa: E402
+from tasks import TASKS
 
+HERE = Path(__file__).parent
 LONGEST = 900  # s for one task
 
 
@@ -57,7 +56,7 @@ def sit(task, seed, args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--tasks", default=",".join(t for t in TASKS if t not in ("tidy", "empty")))
+    ap.add_argument("--tasks", default=",".join(t for t in TASKS if t not in ("drawer", "tidy", "empty")))
     ap.add_argument("--seeds", type=int, default=1, help="desks for each task")
     ap.add_argument("--first", type=int, default=0, help="the first of them")
     ap.add_argument("--model", default="opus")
@@ -71,13 +70,14 @@ def main():
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     todo = [(t, s) for s in range(args.first, args.first + args.seeds) for t in args.tasks.split(",")]
+    done = []
     with ThreadPoolExecutor(args.at_once) as pool, open(args.out / "exam.jsonl", "a") as f:
         for r in pool.map(lambda job: sit(*job, args), todo):
+            done.append(r["done"])
             f.write(json.dumps(r) + "\n")
             f.flush()
             print(f"{r['task']:8s} {r['seed']:2d}  {'done' if r['done'] else 'NOT done'}  {r['programs']} programs, arm {r['arm_s']:.0f} s, all {r['wall_s']:.0f} s, ${r['dollars'] or 0:.2f}  {r['said'][:90]!r}", flush=True)
-    rows = [json.loads(line) for line in (args.out / "exam.jsonl").read_text().splitlines()]
-    print(f"{args.model}: {sum(r['done'] for r in rows)} of {len(rows)} done")
+    print(f"{args.model}: {sum(done)} of {len(done)} done")
 
 
 if __name__ == "__main__":

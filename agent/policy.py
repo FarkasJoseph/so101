@@ -64,7 +64,7 @@ class Policy:
         hands, grip, step = self.hands, self.hands.grip, ""
         if strange := [w for w in ask.split() if w not in data.ID]:
             raise Refused(f"policy: it has never heard {', '.join(dict.fromkeys(strange))}")
-        if hands.held:
+        if hands.holding():
             raise Refused("it is holding something: put that down first")
         yield from hands.go(READY - hands.kin.offsets)
         yield from hands.jaw(40)

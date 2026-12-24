@@ -6,8 +6,8 @@ from table import Thing
 REACH, SIDE = (125, 240), 50  # mm from the base, and deg to either side
 
 
-def cube(color, name=None):
-    return Thing(name or f"{color} cube", color, (24, 24, 24))
+def cube(color):
+    return Thing(f"{color} cube", color, (24, 24, 24))
 
 
 def pad(color):
@@ -18,9 +18,9 @@ def battery():
     return Thing("battery", "orange", (50, 14, 14), shape="rod")
 
 
-def scatter(rng, things, on={}):
+def scatter(rng, things, on):
     """Puts things down at random, with room for the jaws between them. on: {a thing: what it starts on top of}."""
-    named, room = {t.name: t for t in things}, lambda t: max(31, t.size[0] / 2 + 10)
+    named, room = {t.name: t for t in things}, lambda t: 125 if t.shape == "chest" else max(31, t.size[0] / 2 + 10)
     loose = [t for t in things if t.name not in on]
     put = []
     while len(put) < len(loose):
@@ -29,6 +29,8 @@ def scatter(rng, things, on={}):
             for _ in range(50):
                 r, a = rng.uniform(*REACH), np.radians(rng.uniform(-SIDE, SIDE))
                 t.x, t.y, t.turn = r * np.cos(a), r * np.sin(a), 0 if t.shape == "pad" else rng.uniform(0, 180)
+                if t.shape == "chest":  # far enough out, and its drawer to the arm, to have it in reach when it is open
+                    t.x, t.y, t.turn = 235 * np.cos(a), 235 * np.sin(a), np.degrees(a) + 180 + rng.uniform(-40, 40)
                 if all(np.hypot(t.x - o.x, t.y - o.y) > room(t) + room(o) for o in put):
                     put.append(t)
                     break
@@ -47,7 +49,7 @@ def on(table, a, b, near=25):
 def alone(table, a):
     """Is a on the desk itself, within reach?"""
     x, y, z = table.place(a)
-    return abs(z - table.named[a].size[2] / 2) < 4 and 90 < np.hypot(x, y) < 280
+    return abs(z - table.named[a].size[2] / 2) < 4 and 90 < np.hypot(x, y) < 330
 
 
 def order(table, names):
@@ -78,7 +80,7 @@ TASKS = {  # name: (what to ask, the things, what starts on what, the check)
     "swap": ("Swap the red cube and the blue cube: each has to end up where the other one is now.",
              lambda: [cube("red"), cube("blue"), pad("white")], {},
              lambda t: all(np.linalg.norm(t.place(f"{a} cube")[:2] - t.start[f"{b} cube"][:2]) < 15 and alone(t, f"{a} cube") for a, b in (("red", "blue"), ("blue", "red")))),
-    "line": ("Line the four cubes up from left to right as you see them, about 4 cm apart: red, yellow, green, blue.",
+    "line": ("Line the four cubes up from left to right as you see them, middles about 4 cm apart: red, yellow, green, blue.",
              lambda: [*map(cube, COLORS)], {},
              lambda t: order(t, [f"{c} cube" for c in ("red", "yellow", "green", "blue")])),
     "sizes": ("Put the longest thing on the red pad and the widest thing on the blue pad.",
@@ -87,6 +89,9 @@ TASKS = {  # name: (what to ask, the things, what starts on what, the check)
     "remote": ("The TV remote went dead. Put the thing I need on the green pad.",
                lambda: [battery(), Thing("eraser", "pink", (42, 18, 12)), Thing("bottle cap", "blue", (30, 30, 14), shape="disc"), cube("yellow"), pad("green"), pad("red")], {},
                lambda t: on(t, "battery", "green pad")),
+    "drawer": ("Put the red cube in the drawer and close the drawer.",
+               lambda: [Thing("chest", "white", (70, 66, 39), shape="chest"), cube("red"), cube("green")], {},
+               lambda t: t.pulled("chest") < 8 and np.linalg.norm(t.place("red cube")[:2] - t.place("chest")[:2]) < 30 and t.place("red cube")[2] < 25),
     "empty": ("Calibrate the camera.", lambda: [], {}, lambda t: None),
     "tidy": ("Tidy the desk up a bit.",
              lambda: [Thing("marker", "blue", (120, 14, 14), shape="rod"), Thing("eraser", "white", (42, 18, 12)), battery(), cube("red"), cube("green"), pad("grey")], {},

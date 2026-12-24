@@ -19,8 +19,9 @@ The arm is on http://localhost:8011. In a second terminal, in this folder:
 claude --mcp-config agent/mcp.json
 ```
 
-Then ask for something, like `tidy the desk up a bit`. `--task stack --seed 4` starts at another desk, and `tasks.py` has
-them all.
+Claude Code asks whether you trust this folder. In auto mode that's all it asks. Otherwise it also asks before it first uses each
+of the arm's tools. Then tell it what you want, like `tidy the desk up a bit`. `--task stack --seed 4` starts at another desk,
+and `tasks.py` has them all.
 
 ## How it works
 
@@ -34,8 +35,8 @@ them all.
 Claude never sends joint angles, and it gets no help with what it sees. The code does the geometry, and Claude decides.
 
 It writes programs because that did better on real robots: with the same model, 89 points out of 100 against 57.5 for one
-move at a time ([Robocurve](https://robocurve.org/)). Part of that gap may be time, since the one-move runs were cut off
-sooner.
+move at a time ([Robocurve](https://robocurve.org/)). Part of that gap may be the limits: the one-move runs were stopped after
+40 calls to the model, and the programs had 20 minutes and no such cap.
 
 Claude Code is the brain, and it gets the arm over MCP, the usual way to hand an agent tools. So it runs on a normal Claude
 plan, without an API key.
@@ -47,19 +48,20 @@ count.
 
 | | Done | Typical time | Would cost on the API |
 |---|---|---|---|
-| Opus 5.6 | 18 of 18 | 23 s | $0.07 |
+| Opus 5.6 | 18 of 18 | 25 s | $0.07 |
 | Sonnet 5.6 | 18 of 18 | 18 s | $0.03 |
 | Haiku 5.5 | 11 of 18 | 26 s | under a cent |
 | Opus 5.6, through a laptop's own webcam | 18 of 18 | 29 s | $0.10 |
 | Sonnet 5.6, through a laptop's own webcam | 18 of 18 | 36 s | $0.07 |
 
-The arm was simulated without waiting for it. On a real one, add about 40 s of moving. The tasks go from putting a cube on
-a pad to stacking three, swapping two, and working out which thing a dead remote needs. `exam.py` runs them again.
+The arm was simulated without waiting for it. On a real one, add about 40 s of moving. Claude ran at low effort here and had
+only the arm's tools, so in your own terminal it may take longer. The tasks go from putting a cube on a pad to stacking three,
+swapping two, and working out which thing a dead remote needs. `exam.py` runs them again.
 
 The simulated arm is wrong in the ways yours is: joint zeros a degree off, gears that stick, servos that sag. The desk is
 too clean, though. Real things are shiny, soft, or in each other's way, so expect less. The closest thing I found on a real
-SO-101 is [29 of 40 cubes](https://github.com/Yufeng1216/Lerobot_so101/blob/HEAD/docs/09_zero_shot_vlm.md), with Haiku 5.5
-and one move at a time.
+SO-101 is [29 of 40](https://github.com/Yufeng1216/Lerobot_so101/blob/HEAD/docs/09_zero_shot_vlm.md): a soft toy from five
+marked spots into a box, with Haiku 5.5, one move at a time, a camera above the desk and one on the wrist.
 
 ## With a small model under it
 
@@ -69,14 +71,40 @@ The mini π1 in [`pi/`](../pi/README.md) moves the arm by itself, from pictures.
 uv run agent/server.py --task sort --policy pi/runs/final-varied/model.pt
 ```
 
-Now a program can also call `policy("put red cube on red pad then blue cube on blue pad")`. The small model works out every
-move, ten a second, on the laptop's processor. Claude reads the desk, picks the sentences, and looks whether it worked.
+(Train that model first, as [`pi/`](../pi/README.md) says: about two hours.) Now a program can also call
+`policy("put red cube on red pad then blue cube on blue pad")`. The small model works out every move, ten a second, on the
+laptop's processor. Claude reads the desk, picks the sentences, and looks whether it worked.
+
+By itself the small model put one cube on its pad at 52 desks of 60. With Claude over it, and nothing but `policy()` to move the
+arm, all three cubes were sorted at 9 desks of 10, typically in 54 s. At one of those Claude saw that a cube was off and sent
+the small model back. At the tenth desk the model pushed a cube out of its own reach.
 
 For cubes on pads `pick` and `place` are still better. A learned model earns its place on what is hard to write down, like
 a cloth or a cable, once it has seen that done. On a real SO-101, SmolVLA finished 46% of its tries alone and 71% with an
-agent over it ([EmbodiedRSI](https://arxiv.org/abs/2610.10498)).
+agent over it, mostly because the agent understood the request better ([EmbodiedRSI](https://arxiv.org/abs/2610.10498)).
 
 This only works in simulation so far. The small model also looks through a camera on the wrist, and your arm has none yet.
+
+## Show it a move
+
+`pick`, `place` and `push` can't open a drawer. You can show Claude how, by hand and once:
+
+```
+uv run agent/server.py --task drawer
+```
+
+Ask it to `put the red cube in the drawer and close the drawer`. It takes hold of the handle and asks you, and the arm goes
+soft. In simulation your mouse is the hand: drag the gripper on the page by its arrows, then press **Done**. On the real arm you
+take the gripper and lead it.
+
+What it keeps, in `moves/`, is how the handle went from where the arm had hold of it, and a note Claude writes for whoever does
+it next. So the move also works for a drawer that stands elsewhere and opens another way. In my tests a simulated hand showed it
+once, at one desk. After that a new Claude, with only the move and its note, got the whole job done at 13 other desks of 13 with
+Opus 5.6, 10 of 10 with Sonnet 5.6, and 1 of 6 with Haiku 5.5. Without the move, Opus managed 0 of 5.
+
+It repeats what you did, at 20 degrees a second, and doesn't feel its way. When it meets something it stops there and says how
+far it got. The idea is from [RTGR](https://arxiv.org/abs/2612.20904), where a bigger arm learned three jobs like that, from one
+showing each.
 
 ## On the real arm
 
@@ -85,26 +113,33 @@ at the other end of the wire.
 
 You need a webcam that looks at the desk from the front: about 45 cm out from the arm's base, 50 cm up, facing the arm. A
 $20 one on a stand will do. The laptop's own camera works too if the laptop faces the arm. In simulation the arm then lands
-about 3 mm off, against under 1 mm.
+about 3 mm off, against about 1 mm.
 
 Windows can crop a webcam's picture to follow your face. Turn that off, in Settings, Bluetooth & devices, Cameras: a crop
 that moves spoils the calibration, and nothing would tell you.
 
-1. Clear the desk, put the arm in its rest pose, and stop `keys.py`.
+1. Clear the desk. Stop `keys.py`, let go with `uv run keys.py --release`, and put the arm in its rest pose. The same goes for
+   starting this a second time: `--release` puts the gripper's limits back, or the arm won't open.
 2. `uv run agent/server.py --real --camera 1`. Camera 0 is usually the laptop's own.
-3. Start Claude as above and say `calibrate the camera`. The arm shows its fingertip in 14 places, touching the desk in
-   eight of them, and Claude says where it sees it. It takes a minute or two, and once is enough until the camera moves.
+3. Start Claude as above, say `calibrate the camera`, and press **Go on** on the page. The arm shows its fingertip in
+   14 places, touching the desk in eight of them, and Claude says where it sees it. It takes a minute or two, and once is
+   enough until the camera moves.
 4. Put a block or a pen on the desk and ask for it.
 
-Before every move the page shows what Claude is aiming at, and waits for you to press **Let it move**. When you trust it,
-start it with `--no-ask`.
+Before every move the page shows what Claude is aiming at, and waits for you to press the green button, **Let it pick** for
+example. Only folding itself away it does without asking. When you trust it, start it with `--no-ask`.
 
-**To stop it:** the red button on the page, any of F1 to F6, Esc in Claude Code, or Ctrl+C in the server's window. The arm
-holds where it is. `uv run keys.py --release` lets it go.
+**To stop it:** the red button on the page, F1, F2, F3, F4 or F6 (not F5) in any window, or Ctrl+C in the server's. The arm
+holds where it is, with what it carries. If it was just picking something up, the jaws open. It moves again once you have pressed
+**Go on** on the page and told Claude to carry on. Esc in Claude Code stops it too, but only in a program's first two minutes:
+after that Claude Code lets it run on in the background.
+
+If the jaws have hold of something they shouldn't, like a finger, pull the arm's 12 V plug with a hand under the arm.
+Otherwise let it go with Ctrl+C in the server's window, then `uv run keys.py --release`.
 
 What it can't do:
 
-- Things wider than 5 cm, taller than about 7 cm, or outside 9 to 26 cm from its base.
+- Things wider than 5 cm, taller than about 7 cm, or outside 11 to 33 cm from its base. The 33 is from simulation.
 - See what is in its way. It carries things 8 cm above the desk and stops when it runs into something, after hitting it
   with 2 or 3 kg. Clear away anything tall or fragile.
 - Anything that needs feeling around: plugs, zips, screw caps. The best agents fail at those too.
@@ -128,4 +163,5 @@ It sorted the cubes at 40 desks out of 40 that it had never seen, in about 46 s 
 - `hands.py` has the moves, and `eyes.py` the camera's maths and calibration.
 - `policy.py` runs the small model.
 - `table.py` is the simulated desk, `tasks.py` what to ask for at it, and `exam.py` counts how often that works.
-- `programs/` has what is worth keeping, and `logs/` every picture and program, on this PC only.
+- `programs/` has what is worth keeping. `moves/`, what you have shown it, and `logs/`, every picture and program, stay on this
+  PC.
