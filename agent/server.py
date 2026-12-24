@@ -217,8 +217,11 @@ class Robot:
             self.hands.desk = self.eye.desk
         self.small, self.stuck, self.halted = None, 0, args.ask
         if args.policy:
-            if args.policy.is_dir():  # vla/train.py's
-                from drive import Policy
+            if args.policy.is_dir():
+                if (args.policy / "small.pt").exists():  # vla/small.py's
+                    from small import Policy
+                else:  # vla/train.py's
+                    from drive import Policy
                 self.small = Policy(args.policy, self.hands, self.now)
             else:
                 from policy import Policy
@@ -667,7 +670,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0, help="another number puts the things elsewhere")
     ap.add_argument("--view", choices=("stand", "laptop"), default="stand", help="where the simulated camera is")
     ap.add_argument("--fast", action="store_true", help="simulate as fast as it goes, without the page")
-    ap.add_argument("--policy", type=Path, help="a model for the agent to hand jobs to: a file that pi/train.py made, or a folder that vla/train.py made. On the real arm it also needs --wrist")
+    ap.add_argument("--policy", type=Path, help="a model for the agent to hand jobs to: a file that pi/train.py made, or a folder that vla/small.py or vla/train.py made. On the real arm it also needs --wrist")
     ap.add_argument("--wrist", type=webcam, help="which webcam is on the real arm's wrist, for --policy and demo()")
     ap.add_argument("--program", type=Path, help="run this program and stop: no agent needed")
     ap.add_argument("--eye", help="the camera's calibration")

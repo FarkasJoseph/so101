@@ -15,13 +15,13 @@ from hands import PARK, Refused
 from policy import follow
 from skills import HZ
 
-STEPS = 25  # of the goals it says, before it looks again: a second
 LONGEST = 40  # s for one job
 FASTEST = 100  # deg/s. The arm's own examples stay under 65
 
 
 class Policy:
     fingers = False  # it doesn't need to know where they are in the wrist's picture
+    steps = 25  # of the goals it says, before it looks again: a second
 
     def __init__(self, folder, hands, now):
         """folder: one of runs/. now(): what the two cameras see (BGR)."""
@@ -43,18 +43,19 @@ class Policy:
 
     def do(self, ask, say=print):
         """A skill for Hands. It is done when it has folded the arm away again, as it was at the end of every recording."""
-        hands, sent, away = self.hands, deque(maxlen=HZ // 5), False
+        hands, sent, away, shut, had = self.hands, deque(maxlen=HZ // 5), False, False, False
         if hands.holding():
             raise Refused("it is holding something: put that down first")
         yield from hands.go(PARK)
         yield from hands.jaw(START)
-        self.net.reset()
-        for _ in range(LONGEST * FPS // STEPS):
-            goals = self.plan(ask)[:STEPS]
-            yield from follow(hands, goals, 1 / FPS, 0, FASTEST, sent)
-            home = np.abs(goals[-1][:5] - PARK).max() < 5
+        for _ in range(LONGEST * FPS // self.steps):
+            goals = self.plan(ask)[:self.steps]
+            yield from follow(hands, goals, 1 / FPS, -5, FASTEST, sent)  # -20 is shut, and after a miss the examples open the jaws to 8
+            home, shut, had = np.abs(goals[-1][:5] - PARK).max() < 5, shut or goals[:, 5].min() < -5, had or hands.held
             if home and away and not hands.grip.closed:
-                break
+                if had or not shut:
+                    break
+                away = False  # the jaws shut on nothing, and it came home as if it were done: once more
             away = away or not home
         else:
             say(f"policy: it hadn't finished after {LONGEST} s")

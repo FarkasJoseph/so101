@@ -21,7 +21,7 @@ def film(file):
     """Its pictures, RGB."""
     cap = cv2.VideoCapture(str(file))
     while (got := cap.read())[0]:
-        yield got[1][..., ::-1]
+        yield cv2.cvtColor(got[1], cv2.COLOR_BGR2RGB)
 
 
 def main(name):
@@ -32,7 +32,7 @@ def main(name):
         **{f"observation.images.{c}": dict(dtype="video", shape=(SIZE[1], SIZE[0], 3), names=["height", "width", "channels"]) for c in CAMERAS}},
         streaming_encoding=True, encoder_drop_on_full=False)
     for one in sorted((HERE / "recordings" / name).iterdir()):
-        if not (one / "ask.json").exists():  # it was cut off
+        if not (one / "ask.json").exists():  # it was cut off, or went wrong
             continue
         ask, rows = json.loads((one / "ask.json").read_text()), np.load(one / "arm.npy").astype(np.float32)
         for (state, action), *pictures in zip(rows, *[film(one / f"{c}.mp4") for c in CAMERAS], strict=True):
