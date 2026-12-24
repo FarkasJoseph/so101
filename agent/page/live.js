@@ -145,7 +145,7 @@ function map(m) {
     $("#map svg").setAttribute("viewBox", "-.65 -.6 15.3 5.2");
     $("#map svg").append(...Object.values(caps), spots, ...Object.entries(t.keys).map(([key, [x, y]]) => svg("text", { x, y }, name(key))), tip);
   }
-  const got = new Set(m.state.said.flatMap(s => s.match(/^write: got (.*)/)?.[1].replace("the space bar", " ").toLowerCase() ?? [])), learning = !t.map;
+  const got = new Set(m.state.said.flatMap(s => s.match(/^write: got (the space bar|.)/)?.[1].replace("the space bar", " ").toLowerCase() ?? [])), learning = !t.map;
   for (const [key, cap] of Object.entries(caps)) {
     cap.classList.toggle("to", key === m.key || learning && got.has(key));
     cap.classList.toggle("hit", m.down.includes(key) && m.right);
