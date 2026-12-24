@@ -17,6 +17,7 @@ from skills import HZ
 
 STEPS = 25  # of the goals it says, before it looks again: a second
 LONGEST = 40  # s for one job
+FASTEST = 100  # deg/s. The arm's own examples stay under 65
 
 
 class Policy:
@@ -50,7 +51,7 @@ class Policy:
         self.net.reset()
         for _ in range(LONGEST * FPS // STEPS):
             goals = self.plan(ask)[:STEPS]
-            yield from follow(hands, goals, 1 / FPS, 0, sent)
+            yield from follow(hands, goals, 1 / FPS, 0, FASTEST, sent)
             home = np.abs(goals[-1][:5] - PARK).max() < 5
             if home and away and not hands.grip.closed:
                 break

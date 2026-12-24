@@ -96,6 +96,9 @@ turn and shift the picture until it looks like the one the model learned with, s
 the other side of the gripper works too: the arm is its own mirror image, so the model gets to see and to move everything
 mirrored. With the camera on that other side it finished 36 of 40 simulated jobs. It stops when the arm pushes against something.
 
+A model that isn't made for cubes is in [`vla/`](../vla/README.md): SmolVLA, taught by the arm's own picks. `--policy` takes
+that one too.
+
 ## Show it a move
 
 `pick`, `place` and `push` can't open a drawer. You can show Claude how, by hand and once:
@@ -159,11 +162,15 @@ is up to you.
 
 ## On the real arm
 
-**Only the typing has run on the real arm so far.** The rest has only moved a simulated one, through the same code.
+**The typing and one pick have run on the real arm so far.** The pick was my eraser: the first try closed beside it, off to the
+side where the camera had never been calibrated, and the second one took it, about a centimetre off centre. The rest has only
+moved a simulated arm, through the same code.
 
-The motors taught me two things the simulation didn't have. One that has stood still for a while only looks where it is ten times
-a second, so its next move starts blind and jumps a few degrees too far. And every joint lags a little. `labs/sim_arm.py` now does
-both, and `hands.py` allows for them when it decides whether the arm has run into something.
+The real arm taught me three things the simulation didn't have. A motor that has stood still for a while only looks where it is
+ten times a second, so its next move starts blind and jumps a few degrees too far. Every joint lags a little. `labs/sim_arm.py`
+now does both, and `hands.py` allows for them when it decides whether the arm has run into something. And in the air the arm's
+idea of where its tip is doesn't quite fit with the one on the desk: they are about a centimetre apart. So the camera is
+calibrated mostly on places where the arm touches the desk.
 
 You need a webcam that looks at the desk from the front: about 45 cm out from the arm's base, 50 cm up, facing the arm. A
 $20 one on a stand will do. The laptop's own camera works too if the laptop faces the arm. In simulation the arm then lands

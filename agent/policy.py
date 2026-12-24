@@ -29,7 +29,7 @@ SMALL, WRIST = (128, 96), (64, 64)  # its pictures of the desk, and from the wri
 JAWS = 40  # mm between the fingertips for FINGERS
 FINGERS = [(-11, 0, -104), (39, 0, -104), (0, 0, -50)]  # mm in the gripper's frame: the tips of the finger that stays and of the other one, and the hand
 LONGEST = 12  # s for each thing on the list
-FASTEST = 100  # deg/s, whatever a model says
+FASTEST = 220  # deg/s. It turns its wrist that fast, and does worse when it may not
 PUSHING = 10  # deg behind all it was told in the last 0.2 s: 14 of 16 simulated jobs stayed under 9, and the other two pushed on something
 
 
@@ -40,12 +40,12 @@ def own(at, to, up, high, size):
     return Eye([*Rotation.from_matrix(np.c_[x, np.cross(z, x), z]).as_rotvec(), *at, np.log(size[1] / 2 / np.tan(np.radians(high / 2)))], [0, 0, 0], size)
 
 
-def follow(hands, goals, each, shut, sent):
+def follow(hands, goals, each, shut, fastest, sent):
     """Takes the arm along a model's goals, rows of 5 angles (deg) and the jaws' opening (mm), `each` seconds apart. Below `shut` mm
-    the jaws clamp, and 11 mm further they open. sent: a deque of what the arm was told in the last 0.2 s."""
+    the jaws clamp, and 11 mm further they open. fastest: deg/s, whatever the model says. sent: a deque of what the arm was told in the last 0.2 s."""
     grip, now, clamped = hands.grip, sent[-1] if sent else hands.at(), 0
     for *to, jaws in goals:
-        to = now + np.clip(to - now, -FASTEST * each, FASTEST * each)
+        to = now + np.clip(to - now, -fastest * each, fastest * each)
         x, y, z = hands.kin.fk(to)[0]
         if z < hands.high(x, y) - 15:
             yield dict(zip(ARM, read_arm(hands.bus)))  # or it would go on pressing
@@ -56,8 +56,8 @@ def follow(hands, goals, each, shut, sent):
             grip.closed, grip.squeezed, hands.held = False, None, None
             grip.goal(steps(jaws, grip.cal))
         clamped = grip.closed and clamped + each
-        if clamped > .5 and not hands.held:
-            hands.holding()  # from now on Stop doesn't open the jaws
+        if clamped > .5 and z > hands.high(x, y) + 30 and not hands.held:
+            hands.holding()  # it is carrying: from now on Stop doesn't open the jaws
         for s in np.linspace(0, 1, round(HZ * each) + 1)[1:]:
             sent.append(np.clip(now + (to - now) * s, -hands.ends, hands.ends))
             yield dict(zip(ARM, sent[-1]))
@@ -149,7 +149,7 @@ class Policy:
             step = new
             if step == "nothing":
                 break
-            yield from follow(hands, goals[:8], .1, 18, sent)  # then it looks again
+            yield from follow(hands, goals[:8], .1, 18, FASTEST, sent)  # then it looks again
         hands.extra = np.zeros(5)
         if hands.grip.closed:
             yield from hands.jaw(40)
