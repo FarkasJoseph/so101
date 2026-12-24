@@ -132,10 +132,9 @@ class Webcam:
             raise SystemExit(e)
 
     def film(self, n):
-        cap = cv2.VideoCapture(n, cv2.CAP_DSHOW)
-        for what, v in ((cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG")),  # or USB is too slow for more than 10 a second
-                        (cv2.CAP_PROP_FRAME_WIDTH, WIDTH), (cv2.CAP_PROP_FRAME_HEIGHT, HEIGHT), (cv2.CAP_PROP_AUTOFOCUS, 0)):
-            cap.set(what, v)  # focusing zooms a little, and eyes.py can't know
+        cap = cv2.VideoCapture(n, cv2.CAP_DSHOW, [  # all at once: set() one after the other, it goes back to raw pictures, and USB is too slow for two cameras of those
+            cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"), cv2.CAP_PROP_FRAME_WIDTH, WIDTH, cv2.CAP_PROP_FRAME_HEIGHT, HEIGHT])
+        cap.set(cv2.CAP_PROP_AUTOFOCUS, 0)  # focusing zooms a little, and eyes.py can't know
         while (got := cap.read())[0] and got[1].shape == (HEIGHT, WIDTH, 3):  # not again once it is lost: its number may be another one's then
             with self.fresh:
                 self.im, self.n, self.at = got[1], self.n + 1, time.monotonic()
@@ -346,7 +345,7 @@ class Robot:
         for i, im in enumerate(pictures):
             cv2.imwrite(str(self.log / f"place{i + 1}.jpg"), im)
         # a webcam's noise makes big files, and an MCP client may refuse an answer over 1 MB
-        return [part for i, im in enumerate(pictures) for part in (f"{i + 1}:", jpeg(cv2.GaussianBlur(im, (5, 5), 0), 30))]
+        return [part for i, im in enumerate(pictures) for part in (f"{i + 1}:", jpeg(cv2.GaussianBlur(im, (5, 5), 0), 12))]
 
     def calibrated(self, tips, fingers):
         """Fits the camera to where the agent saw the tip in calibrate()'s pictures, and keeps it."""
