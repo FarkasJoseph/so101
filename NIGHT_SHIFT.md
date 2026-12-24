@@ -114,8 +114,8 @@ B2 goes first, because training needs the hours.
       place in the air is about a centimetre off from the one on the desk. Yours is in `calibration/eye.json`, made from
       last night's touches
 - [x] E5. The mini π1 with your wrist camera, which sits on the other side than its own. `607ac34`, in simulation
-- [ ] E6. A real VLA, taught by the arm's own picks. `5cdf623`, `6b6db90`: 8 of 20 in simulation. On today's real films it hasn't been
-      trained yet, that takes three hours
+- [ ] E6. A real VLA, taught by the arm's own picks. `5cdf623`, `6b6db90`: 8 of 20 in simulation. It has been training on today's
+      real films since 18:25 on the 24th, and will be in `vla/runs/play` by about 23:00
 
 **F. Christmas Eve by day: the arm plays by itself, with you next to it** (from 11:21)
 
@@ -132,8 +132,8 @@ B2 goes first, because training needs the hours.
       `agent/logs/research/`, on this PC only
 - [ ] F5. Left of, right of, in front of, behind and far from the note, all as the arm sees it. `dd4eb69`. The small model follows three
       of the words so far: it did 12 of 12 jobs by itself, on the note, right of it and far right of it.
-      [Film](agent/logs/films/small_model_12_of_12.mp4), on this PC only. The others need more recordings, with the note in another
-      place, and that waits for you
+      [Film](agent/logs/films/small_model_12_of_12.mp4), on this PC only. A newer one, `vla/runs/small_play_255`, also aims left of, far
+      left of and in front of the note, on recorded pictures. It hasn't moved the arm yet: that waits for you
 - [ ] F6. The scissors. A script picked them up by the neck and laid them down about 1 cm from where it aimed. Claude hasn't had them yet
 - [x] F7. Put things down where they should go: typically 4 mm off now, and 9 before. `f66d21f`, `3c424b8`, `28e1f09`. The desk's height
       was wrong on the arm's left, and the printed fingers bend when they squeeze, so the arm took the eraser for 15 mm wide when it is 22
