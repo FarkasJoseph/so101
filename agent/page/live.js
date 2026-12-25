@@ -151,7 +151,7 @@ $("#send").onclick = send;
 
 const shown = new Map();  // id → { t: what live.py said last, li: the conversation's line, how: the call stack }
 const doing = what => what.replace(/^(\w+?)e?\b/, (_, verb) => `${verb}${/^(put|grab)$/.test(verb) ? verb.at(-1) : ""}ing`);  // "take the pen" would sound like an order to whoever reads it
-const lasting = (from, to) => { const el = make("time"); if (from && to) put(el, secs(to - from)); else if (from) el.dataset.from = from; return el; };  // tick() goes on with those that aren't over
+const lasting = (from, to) => { const el = make("time"); if (from && !to) el.dataset.from = from; else if (from && to - from > .05) put(el, secs(to - from)); return el; };  // tick() goes on with those that aren't over
 function row(kind, who, from, to, ...inside) {
   return make("li", { className: kind + (from && !to ? " now" : "") }, make("b", { textContent: who ?? "" }), make("div", {}, ...inside), lasting(from, to));
 }

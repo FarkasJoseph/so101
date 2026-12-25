@@ -171,12 +171,12 @@ def sentence(line):
 
 
 def outcome(said, facts):
-    """What a program came to, as an answer: its last line, or all it has moved."""
+    """What a program came to, as an answer: its last line, or where all that it has moved is now."""
     lines = said.splitlines()
     if lines[-1].startswith("job: "):
         so = ", ".join(fact for fact, _ in facts)
         return "Done, and checked in a new picture" + f": {so}" * (not re.search(r"[(\[]|its own", so)) + "."  # not for pixels
-    moved = [line for line in lines if re.match("move: .* lies ", line)]
+    moved = {m[1]: line for line in lines if (m := re.match("move: in a new picture the (.*?) lies ", line))}.values()
     return " ".join(sentence(short(line, SAYS)) for line in (moved if lines[-1] in moved else lines[-1:]))
 
 
@@ -388,7 +388,7 @@ class Story:
         s = self.was
         if not s or time.monotonic() - self.at > LATE:
             return "off", "offline", "", ""
-        said, last, go = " ".join(s["said"]), s["said"][-1] if s["said"] else "", "go on" * s["names"]
+        said, last, go = " ".join(s["said"]), s["said"][-1] if s["said"] else "", "go on" * (s["names"] and not self.turn)
         _, what, lines = s["steps"][-1]
 
         def you(what):
@@ -396,7 +396,7 @@ class Story:
         if not s["up"]:
             return "lost", "offline", "Check the arm's USB cable and its power.", ""
         if s["stopped"]:
-            return "stopped", "stopped", "Say what next, or let it go on with that." if go else "Send a text, or tell Claude to go on.", go
+            return "stopped", "stopped", "" if self.turn else self.asks or ("Say what next, or let it go on with that." if go else "Send a text, or tell Claude to go on."), go
         if s["button"]:  # it may have said what for
             if not s["button"][1].startswith(("Go on", "Done")):
                 return you("What it goes for is marked in the picture.")

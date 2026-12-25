@@ -47,7 +47,7 @@ aside { grid-area: 1 / 2 / 3 / 3; }
 #talk .order > p:first-child { color: var(--mid); }
 #talk .order > p:first-child::before { content: "› "; color: var(--dim); }
 #talk .waits { opacity: .75; }
-.ready:has(#need:not([hidden])) #talk li:last-child span { display: none; }  /* what the last answer asks for stands right below it, with a button */
+:is(.ready, .stopped):has(#need:not([hidden])) #talk li:last-child span { display: none; }  /* what the last answer asks for stands right below it, with a button */
 #talk .doing { color: var(--now); }
 #talk .state { font-size: 15px; color: var(--dim); }
 #talk .note p { border-left: 3px solid var(--now); padding-left: 12px; }
