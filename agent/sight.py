@@ -213,6 +213,8 @@ class Sight:
         if len(masks) == 1 and best > .7:
             self.met.setdefault(name, dict(note="", size=None))["looks"] = self.looks(masks[0])
         for m in masks:
+            if any((m & t.seen).sum() > .6 * min(m.sum(), t.seen.sum()) for t in found):  # only a part of that one
+                continue
             ways = [Thing(m, side, self.eye.at, True) for side in sides or ()]  # it may lie, or stand on one end
             found.append(min(ways, key=lambda t: t.misfit(sides)) if sides else Thing(m, LOW * np.percentile(self.high[m], 80), self.eye.at))
         return [t for t in found if self.inside[cell(*t.at)]]
@@ -222,9 +224,9 @@ class Sight:
         edge = max(cv2.findContours(np.uint8(mask), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea)
         return [self.map[j, i] for i, j in cv2.approxPolyDP(edge, 1.5, True)[:, 0]]
 
-    def pixel(self, thing):
-        """The one in its middle."""
-        return tuple(int(v) for v in self.eye.pixel([*thing.at, level(self.eye.desk, *thing.at) + HIGH]))
+    def pixel(self, at):
+        """The one that shows that place (mm)."""
+        return tuple(int(v) for v in self.eye.pixel([*at, level(self.eye.desk, *at) + HIGH]))
 
     def find(self, name, at=None):
         """That thing, or the place that a pixel shows. at: the pixel it is near, for when there are several."""
@@ -235,7 +237,7 @@ class Sight:
         if not found:
             raise Refused(f"I can't see any {name} within reach")
         if len(found) > 1 and at is None:
-            raise Refused(f"there are {len(found)} things that could be the {name}, around the pixels {', '.join(str(self.pixel(t)) for t in found)}: take() and put() can be told "
+            raise Refused(f"there are {len(found)} things that could be the {name}, around the pixels {', '.join(str(self.pixel(t.at)) for t in found)}: take() and put() can be told "
                           "which, with `at`")
         return min(found, key=lambda t: 0 if at is None else np.linalg.norm(t.at - self.eye.place(at, HIGH)))
 

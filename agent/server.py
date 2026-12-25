@@ -100,14 +100,16 @@ NAMES = """Runs a program like the run tool does, but for one that goes by the n
 when things have moved since your last picture, and can be kept for later. It can call all that a program for run can, and
 
 move(name, where, name2) Take the first thing and put it down at the nearest free place that is `where` from the second: "on", "next to", "left of",
-                         "right of", "in front of", "behind", or "far left of" and so on. All as the arm sees it: its left is the picture's right, and
-                         in front of a thing is further away from the arm. name: a few plain words, like "scissors" or "pink eraser". name2: that, or a
-                         pixel (x, y), and then `where` can also be "at". The arm works out how to take it and how to turn it so that it fits. It
-                         looks afterwards whether that is so, and tries once more. An error if it still isn't
+                         "right of", "in front of", "behind", "far left of" and so on, or "away from". All as the arm sees it: its left is the picture's
+                         right, and in front of a thing is further away from the arm. name: a few plain words, like "scissors" or "pink eraser". name2:
+                         that, or a pixel (x, y), and then `where` can also be "at". The arm works out how to take it and how to turn it so that it
+                         fits. It looks afterwards whether that is so, and tries again. An error if it still isn't
 find(name)               The pixels in the middle of all things of that name, in a new picture: [(x, y), ...]
 lies(name, where, name2) Is it so? In a new picture
-job((name, where, name2), ...)  Sees to it that all of those are so at the end. It looks, moves what isn't right yet and looks again, until they are all so in
-                         one picture. For anything of more than one step. name can also be "every pen", for all that there are
+room(wide)               The pixel in the middle of an empty place for something that wide (mm)
+job((name, where, name2), ...)  Sees to it that all of those are so at the end. It looks, moves what isn't right yet or is in the way, and looks again, until
+                         all are so in one picture. For anything of more than one step, a swap too. name can also be "every pen", for all that there
+                         are. In place of one of those, two functions: whether something is so, and what makes it so
 take(name, at=None)      Only take hold of it. at: the pixel it is near, for when there are several
 put(where, name2, at=None, turn=None)  Put down what it took. turn: exactly how far to turn it, deg anticlockwise
 keep(f)                  Keep a function of this program, for all later ones: the look tool lists them. For what may be asked for again: write it with
@@ -407,8 +409,8 @@ class Robot:
         if self.wrist:
             world |= dict(demo=self.demo, miss=self.miss)
         if self.names:
-            world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, keep=self.keep, about=self.about, outline=self.outline,
-                          reach=self.reach, sink=self.sink, jaws=self.jaws, snap=self.snap)
+            world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, keep=self.keep, about=self.about,
+                          outline=self.outline, reach=self.reach, sink=self.sink, jaws=self.jaws, snap=self.snap)
             for f in self.moves.glob("*.py"):
                 exec(compile(f.read_text("utf-8"), f.name, "exec"), world)
         if self.typist:
@@ -592,14 +594,10 @@ class Robot:
 
     def take(self, name, at=None):
         self.fresh()
-        self.hold(self.grip(name, at), name, at)
-
-    def grip(self, name, at=None, then=None):
-        """How to take that thing. then: and how to put it there after that, (where, name), so that it doesn't take what it can't put there."""
-        return *self.names.grip(name, at), then and self.names.spot(*then)
+        self.hold(self.names.plan(name, at), name, at)
 
     def hold(self, todo, name, at=None, then=None):
-        """Does what grip() came up with. Returns the spot for lay()."""
+        """Does what plan() came up with. Returns the spot for lay()."""
         while True:
             (a, b, up, spot), thing = todo, self.names.took.thing
             self.aim(f"take the {name}", self.pixel(*a), self.pixel(*b), shapes=[(name, self.names.line(thing.seen))])
@@ -608,7 +606,7 @@ class Robot:
                 wide = self.hands.run(alongside(self.hands.pick(a, b, up, closer=None if self.names.took.lean else closer, lean=self.names.took.lean), self.mind(name, thing, up)))
                 break
             except Upset as why:
-                todo = self.replan(why, lambda: self.grip(name, at, then))
+                todo = self.replan(why, lambda: self.names.plan(name, at, then))
             except Refused:
                 self.learn(False)
                 raise
@@ -637,20 +635,24 @@ class Robot:
 
     def find(self, name):
         names = self.fresh()
-        return [names.pixel(t) for t in names.things(name)]
+        return [names.pixel(t.at) for t in names.things(name)]
 
     def lies(self, name, where, other):
         return self.fresh().so(name, where, other)
 
+    def room(self, wide):
+        return self.fresh().room(wide)
+
     def move(self, name, where, other, at=None):
         """at: the pixel that the first thing is near, for when there are several like it."""
-        for last in (False, True):
+        for last in (False, False, True):
             self.fresh()
-            todo = self.grip(name, at, (where, other))
+            todo = self.names.plan(name, at, (where, other))
             try:
                 spot = self.hold(todo, name, at, (where, other))
                 self.lay(spot, where, other)
-                if self.fresh().so(name, where, other, self.pixel(*spot[0])):
+                at = self.pixel(*spot[0])
+                if self.fresh().so(name, where, other, at):
                     return self.say(f"move: in a new picture the {name} lies {where} the {other}")
                 why = Refused(f"move: in a new picture the {name} doesn't lie {where} the {other}")
             except Refused as no:
@@ -660,24 +662,30 @@ class Robot:
             self.say(f"{why}. Trying again")
 
     def job(self, *facts):
-        """Goes round until they are all so in the same picture, whatever happens in between: a move can undo another one, and so can a person."""
-        tries = dict.fromkeys(facts, 0)
-        while wrong := {f: at for f in facts if (at := self.fresh().wrong(*f))}:
-            for name, where, other in sorted(wrong, key=tries.get):  # one that can't be done yet may have to wait for another
-                fact, one = (name, where, other), name.removeprefix("every ")
-                tries[fact] += 1
-                if tries[fact] > (3 if one == name else 12):
-                    raise Refused(f"job: the {one} doesn't stay {where} the {other}")
+        """Goes round until they are all so in the same picture, whatever happens in between: a move can undo another one, and so can a person. A fact is what
+        move() takes, or two functions: whether it is so, and what makes it so."""
+        tries, aside = [0] * len(facts), set()
+        while wrong := {i: at for i, f in enumerate(facts) if (at := not f[0]() if callable(f[0]) else self.fresh().wrong(*f))}:
+            # one that can't be done yet may have to wait for another, and if they all wait, one has to get out of the way
+            for i, away in [(i, False) for i in sorted(wrong, key=lambda i: tries[i])] + [(i, True) for i in wrong if i not in aside and not callable(facts[i][0])]:
+                (name, *rest), at = facts[i], wrong[i]
                 try:
-                    self.move(one, where, other, wrong[fact])
+                    if callable(name):
+                        rest[0]()
+                    else:
+                        self.move(self.names.one(name), *(("away from", at) if away else rest), at)
                     break
                 except Refused as no:
                     why = no
                     if self.hands.holding():
                         raise
-                    self.say(f"{no}. First the others")
+                    self.say(f"{no}. Something else first")
             else:
                 raise why
+            tries[i] += 1
+            aside |= {i} if away else set()
+            if tries[i] > (3 if callable(name) or self.names.one(name) == name else 12):
+                raise Refused(f"job: that doesn't stay so: {facts[i]}")
         self.say(f"job: all {len(facts)} are so, in one picture")
 
     def keep(self, skill):

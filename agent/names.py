@@ -8,12 +8,13 @@ import numpy as np
 
 from eyes import REACH
 from hands import FINGER, NEAR, UP, WIDEST, Refused, along, turned
-from sight import BASE, FLAT, SHAPE, Sight, cell, grow
+from sight import ANY, BASE, FLAT, SHAPE, SURE, Sight, cell, grow
 
 ROOM, TIP, BESIDE, GAP = 4, 14, 24, 8  # mm: what an outline can be off, how wide a fingertip is, what it needs beside a thing, and what stays free around one
 PALM = 40  # mm: how much of a tall thing fits between the fingers
 STANDS, LEAN = 50, 40  # mm: from this height on it takes things with the gripper leaning that far (deg), if it can. That forgives more
-STRAIGHT, FURTHER = 330, 50  # mm: so far out it can point down. Beyond that it leans that far (deg)
+FAR_OUT, FURTHER = 310, 50  # mm: things that lie beyond that it takes leaning that far (deg)
+RANGE = {0: (110, 330), LEAN: (130, 380), FURTHER: (205, REACH)}  # mm: how near its base and how far out it can take things or put them, leaning that far
 BODY, OVER = 45, 25  # mm: how far around its tip the arm is thicker than a finger, and how far over things it passes
 WAYS = {"in front of": 0, "left of": 90, "behind": 180, "right of": -90}  # deg, as the arm sees it: in front of a thing is further away from it
 FAR = 125  # mm from middle to middle: far left of it, and not just left
@@ -32,20 +33,21 @@ def moved(mask, turn, at, to):
 
 def lies(x, y, where, there, give=0):
     """How far (mm) a thing with its middle at (x, y) is from that other one, if it lies `where` from it. Otherwise inf. give: how many deg and mm it may
-    be off."""
+    be off. 0 is for planning: then `on` it is not at its very edge."""
     u, v = np.subtract(x, there.at[0]), np.subtract(y, there.at[1])
     far, way = np.hypot(u, v), where.removeprefix("far ")
     if way == "on":
         hull = cv2.convexHull(np.argwhere(there.foot)[:, ::-1])  # a thing on it may hide its middle
-        so = cv2.fillConvexPoly(np.zeros(SHAPE, np.uint8), hull, 1)[cell(x, y)] > 0
+        edge = 0 if give else int(np.sqrt(there.foot.sum()) / 5)
+        so = cv2.erode(cv2.fillConvexPoly(np.zeros(SHAPE, np.uint8), hull, 1), np.ones((2 * edge + 1, 2 * edge + 1)))[cell(x, y)] > 0
     elif way == "at":
         so = far < 15 + give
-    elif way == "next to":
-        so = far < 60 + 2 * np.sqrt(there.foot.sum())
+    elif way in ("next to", "away from"):
+        so = (far < 60 + 2 * np.sqrt(there.foot.sum())) == (way == "next to")
     elif way in WAYS:
         so = np.abs(turned(np.degrees(np.arctan2(v, u)) - WAYS[way])) < 30 + give
     else:
-        raise Refused(f"it doesn't know {where!r}, only on, next to, {', '.join(WAYS)}, far left of and so on, and at a pixel")
+        raise Refused(f"it doesn't know {where!r}, only on, next to, away from, {', '.join(WAYS)}, far left of and so on, and at a pixel")
     return np.where(so & (far > (FAR - give) * (way != where)), far, np.inf)
 
 
@@ -67,16 +69,15 @@ class Names(Sight):
         self.low = cv2.dilate(self.top, np.ones((31, 31), np.uint8)) == 0  # where it can come down, with some room to leave again
         self.hands.clear = lambda x, y, z: self.top[cell(x, y)] < max(z - OVER, 1)
 
-    def can(self, x, y, jaws):
-        """Can the gripper come down there, with its jaws along that direction (deg), or leaning? Give or take 5 deg: Hands.down() knows for sure."""
+    def can(self, x, y, jaws, lean=0):
+        """Can the gripper come down there, with its jaws along that direction, or leaning (deg)? Give or take 5 deg: Hands.down() knows for sure."""
         lo, hi, way = self.hands.kin.lo, self.hands.kin.hi, np.degrees(np.arctan2(y, x))
-        wrist = -90 if jaws is None else turned(jaws - way + 4.5)
-        far, most = np.hypot(x, y), REACH if jaws is None else STRAIGHT
-        return self.low[cell(x, y)] & (lo[4] + 3 < wrist) & (wrist < hi[4] - 3) & (lo[0] < -way) & (-way < hi[0]) & (110 < far) & (far < most)
+        wrist, far, (near, most) = -90 if lean else turned(jaws - way + 4.5), np.hypot(x, y), RANGE[lean]
+        return self.low[cell(x, y)] & (lo[4] + 3 < wrist) & (wrist < hi[4] - 3) & (lo[0] < -way) & (-way < hi[0]) & (near < far) & (far < most)
 
     def grips(self, thing, bare):
-        """[(how bad, where, direction of the jaws, width)] of the places where both fingers have room. Good is near its middle, narrow, and with sides
-        that are parallel there."""
+        """[(how bad, where, direction of the jaws, width, how far to lean)] of the places where both fingers have room. Good is near its middle, narrow, and
+        with sides that are parallel there."""
         to, out = np.array([150, 0]), []
         for jaws in range(0, 180, 10):
             flat, room = [moved(m, -jaws, thing.at, to) for m in (thing.foot, bare & ~thing.foot)]  # now the jaws close along x
@@ -88,8 +89,12 @@ class Names(Sight):
                     ends = [s[[0, -1]] + a for c in (col - TIP // 2 + 1, col, col + TIP // 2 - 1) if len(s := np.flatnonzero(flat[a:b, c]))]
                     off = np.array([(a + b - 1) / 2, col]) - BASE - to
                     where = thing.at + off[0] * along(jaws) + off[1] * along(jaws + 90)
-                    if len(ends) == 3 and any(self.can(*where, j) for j in (jaws, jaws + 180, None)):
-                        out.append((np.hypot(*off) + (b - a) / 2 + 2 * np.ptp(ends, axis=0).sum(), where, jaws, b - a))
+                    away = (b - a) / 2 + ROOM + NEAR + FINGER  # the fixed finger's place counts
+                    lean = LEAN if thing.high > STANDS else FURTHER if np.hypot(*where) > FAR_OUT else 0
+                    if abs(turned(2 * (jaws - np.degrees(np.arctan2(*where[::-1])) - 90))) > 30 or not self.can(*where, jaws, lean):  # then the jaws close across the way there
+                        lean = 0
+                    if len(ends) == 3 and (lean or any(self.can(*(where - away * along(j)), j) for j in (jaws, jaws + 180))):
+                        out.append((np.hypot(*off) + (b - a) / 2 + 2 * np.ptp(ends, axis=0).sum() - lean, where, jaws, b - a, lean))
         return out
 
     def on(self, thing, where, jaws):
@@ -125,11 +130,7 @@ class Names(Sight):
         self.around(thing)
         bare = self.bare | grow(thing.seen, ROOM)
         why = "its narrow parts are out of reach, too wide for the jaws, or without room for a finger on each side"
-        good = []
-        for off, where, jaws, wide in self.grips(thing, bare | self.paper):
-            on, across = self.on(thing, where, jaws), abs(turned(2 * (jaws - np.degrees(np.arctan2(where[1], where[0])) - 90))) < 30
-            lean = across * (LEAN if thing.high > STANDS else FURTHER if np.hypot(*where) > STRAIGHT - 20 else 0)
-            good.append((off - self.luck(name, on) - lean, where, jaws, wide, lean, on))
+        good = [(off - self.luck(name, on := self.on(thing, where, jaws)), where, jaws, *rest, on) for off, where, jaws, *rest in self.grips(thing, bare | self.paper)]
         for _, where, jaws, wide, lean, on in sorted(good, key=lambda g: g[0])[:12]:
             up = max(0, thing.high / 2 - 5 if lean == LEAN else thing.high - PALM)
             try:
@@ -143,6 +144,16 @@ class Names(Sight):
             return where - half, where + half, up
         raise Refused(f"I can't take the {name}: {why}")
 
+    def plan(self, name, at=None, then=None):
+        """grip(), and spot() after that if then says where: (where, name). So it takes nothing that it can't put there. From far out it may only put it nearer."""
+        grip = self.grip(name, at)
+        try:
+            return *grip, then and self.spot(*then)
+        except Refused:
+            if self.took.lean != FURTHER:
+                raise
+            return *grip, self.spot("at", self.room(100))
+
     def spot(self, where, name, at=None, turn=None):
         """Where to let go of what grip() was for, how far over the desk (mm), and how far to turn it (deg), so that it lies `where` from that
         thing, and on nothing else."""
@@ -155,6 +166,10 @@ class Names(Sight):
         else:
             free = bare | grow(self.paper, ROOM) if where == "at" else bare & ~there.seen
             self.around(thing)
+            if not np.isfinite(lies(self.x, self.y, where, there)[self.inside & (np.hypot(self.x, self.y) > RANGE[0][0])]).any():
+                raise Refused(f"everything {where} the {name} is out of the arm's reach")
+        lying = [m for s, m in self.all(*ANY) if s > SURE and (m & there.seen).sum() < .5 * (m | there.seen).sum()]  # and not the paper itself
+        free &= ~np.any([np.zeros(SHAPE, bool), *lying], 0) | grow(thing.seen, ROOM)
         (c, s), x, y = along(jaws), self.x - grip[0], self.y - grip[1]
         fingers = (np.abs(c * x + s * y) < wide / 2 + BESIDE) & (np.abs(c * y - s * x) < TIP / 2) & (up < 20)  # or they stay up there
         ahead = np.degrees(np.arctan2(grip[1], grip[0]))
@@ -164,7 +179,7 @@ class Names(Sight):
             x, y, w, h = cv2.boundingRect(np.uint8(shape))
             hits = cv2.filter2D(np.float32(~(free & self.inside)), -1, np.float32(shape[y:y + h, x:x + w]), anchor=(int(BASE[1] - x), int(160 + BASE[0] - y)))
             fits = np.argwhere(hits < .5) - BASE
-            fits = fits[self.can(*fits.T, None if lean else jaws + by)]
+            fits = fits[self.can(*fits.T, jaws + by, lean)]
             if lean:  # then it turns with the arm
                 fits = fits[np.abs(turned(np.degrees(np.arctan2(*fits.T[::-1])) - ahead - by)) < 15]
             if len(fits):
@@ -182,19 +197,34 @@ class Names(Sight):
                     why = f"{no}, for a place {where} the {name}"
         raise Refused(why)
 
+    def room(self, wide):
+        """The pixel in the middle of an empty place for something that wide (mm), where the arm can do the most."""
+        free = (cv2.distanceTransform(np.uint8(self.bare), cv2.DIST_L2, 5) > wide / 2 + GAP) & self.can(self.x, self.y, 0, FURTHER)
+        if not free.any():
+            raise Refused(f"there is no empty place for something {wide:.0f} mm wide")
+        far = np.where(free, np.hypot(self.x - 220, self.y), np.inf)
+        return self.pixel(np.array(np.unravel_index(far.argmin(), SHAPE)) - BASE)
+
     def landed(self, to, turn):
         """Where what was taken will lie then."""
         return moved(self.took.thing.foot, turn, self.took.at, np.asarray(to))
 
+    def one(self, name):
+        """What each of them is called: "pen" for "every pen"."""
+        return name.removeprefix("every ").removeprefix("all ")
+
     def wrong(self, name, where, other):
         """The pixel of what doesn't lie like that, if anything. name: also "every pen"."""
-        one = name.removeprefix("every ")
-        for thing in one != name and self.things(one) or [self.find(one)]:
-            if not self.so(one, where, other, at := self.pixel(thing)):
-                return at
+        one = self.one(name)
+        try:
+            for thing in one != name and self.things(one) or [self.find(one)]:
+                if not self.so(one, where, other, at := self.pixel(thing.at)):
+                    return at
+        except Refused:  # it can't see one of them. move() will say so, after the others
+            return 0, 0
 
     def so(self, name, where, other, at=None):
         """Does it lie there?"""
-        thing = self.find(name, at)
-        hidden = where == "on" and isinstance(other, str) and not self.things(other) and self.was.get(other)  # by what lies on it
+        thing, was = self.find(name, at), where == "on" and isinstance(other, str) and self.was.get(other)
+        hidden = was and sum(t.seen.sum() for t in self.things(other)) < .7 * was.seen.sum() and was  # by what lies on it
         return bool(np.isfinite(lies(*thing.at, where, hidden or self.find(other), give=15)))
