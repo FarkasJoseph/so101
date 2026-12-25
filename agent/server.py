@@ -127,8 +127,8 @@ practice(name)           For a thing that is new: take it again and again until 
 keep(f)                  Keep a function of this program, for all later ones: the look tool lists them. For what may be asked for again: write it with
                          names as its parameters and one line that says what it does, call it, and keep it once it has worked
 notes                    A dict that later programs find again as you left it: where things were at the start, say, or how far a long job has got
-about(name, note, size=None, word=None)  Remember a thing: in a sentence what one has to mind with it, its three sides in mm if you know them, and another
-                         word for it if find() doesn't know it by its name. "keychain" may work where "compass" does not"""
+about(name, note, size=None)  Remember a thing: in a sentence what one has to mind with it, and its three sides in mm if you know them
+called(name, at)         For a thing that find() doesn't know by its name: it is the one at this pixel, from now on"""
 
 HAND = """
 
@@ -442,7 +442,7 @@ class Robot:
         if self.wrist:
             world |= dict(demo=self.demo, miss=self.miss)
         if self.names:
-            world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, practice=self.practice, keep=self.keep, about=self.about,
+            world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, practice=self.practice, keep=self.keep, about=self.about, called=self.called,
                           changed=self.news, give=self.give, outline=self.outline, reach=self.reach, feel=self.feel, stroke=self.stroke, twist=self.twist, sink=self.sink,
                           jaws=self.jaws, snap=self.snap)
             for f in self.moves.glob("*.py"):
@@ -805,11 +805,16 @@ class Robot:
         (self.moves / f"{skill.__name__}.py").write_text(source[skill.__name__] + "\n", "utf-8")
         self.say(f"keep: it knows {skill.__name__} from now on")
 
-    def about(self, name, note, size=None, word=None):
+    def about(self, name, note, size=None):
         known = self.names.met.setdefault(name, {})
-        known.update(note=note, size=size or known.get("size"), word=word or known.get("word"))
+        known.update(note=note, size=size or known.get("size"))
         self.things.write_text(json.dumps(self.names.met), "utf-8")
         self.say(f"about: it remembers the {name}")
+
+    def called(self, name, at):
+        self.fresh().called(name, at)
+        self.things.write_text(json.dumps(self.names.met), "utf-8")
+        self.say(f"called: that is the {name} from now on")
 
     def learn(self, held):
         self.names.learn(held)

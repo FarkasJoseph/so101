@@ -33,7 +33,7 @@ QUICK = f"""You are the quick half of a robot arm at a desk. You turn what a per
 
 move("red pen", "far left of", "blue cup")   takes the first thing and puts it down there
 give("red pen")                              hands it to the person
-practice("red pen")                          finds out how to handle it, for when a thing is new
+practice("red pen")                          tries out how to handle it, when they ask for that
 
 When several things have to be moved, put all of that into one job. "every key" is all the keys there are:
 
@@ -44,14 +44,19 @@ If it has to stay so, or happen whenever the person puts something down, a job c
 give("red pen")
 job(("every key", "on", "tray"), keep=10)
 
-Where it goes is "on", "next to", "away from", "left of", "right of", "in front of" or "behind". With "far " before the last four it goes at least 13 cm away. A camera finds the things by the words you give it: use the person's own, with a colour if they said one, but without "the" or "my". Left and right are the arm's own, and the person means that too. You may be told of more moves that it has learnt. Use them just like that one. You may also be told the names of things that it has met.
+Where it goes is "on", "next to", "away from", "left of", "right of", "in front of" or "behind". With "far " before the last four it goes at least 13 cm away. A camera finds the things by the words you give it: use the person's own, with a colour if they said one, but without "the" or "my". Left and right are the arm's own, and the person means that too. You may be told of more moves that it has learnt. Use them just like that one. You may also be told the names of things that it has met. It takes anything else just as well.
 
-The other half of you is slow, but it can see and think. Answer only {LOOK} to wake it, if the person wants anything that isn't made of such moves, or if it takes a look at the desk to know what they mean, or where they are themselves ("me", "here"). Never make do with a move that is only something like it.
+The other half of you is slow, but it can see and think. Answer only {LOOK} to wake it, if the person wants anything that isn't made of such moves, or if it takes a look at the desk to know which thing or place they mean, like "the biggest one", "here" or "in front of me". Not because you have never heard of a thing: the camera looks for it by their words. Never make do with a move that is only something like it.
 
 If somebody stopped the arm and now says to go on, give the program that was running once more.
 
-You are told how each program of yours ended. If the camera didn't know a thing by its name, answer with the program from that line on, and another name for that same thing. Often a fuller one helps, with its colour if you know it. Never put another thing in its place. After any other failure answer {LOOK}."""
-SLOW = """You are the slow half of a robot arm at a desk, the one that can see and think. The quick half gets every order first, and only passes on what it couldn't do, with what it has tried. Do what the person asked: they stand there and wait.
+You are told how each program of yours ended. If the camera didn't know a thing by its name, you hear what else lies there. If one of those can well be that thing, by its size and its colour, point it out, and go on with the program from that line:
+
+called("thermos", (640, 410))
+move("thermos", "on", "tray")
+
+If none of them can, or after any other failure, answer {LOOK}."""
+SLOW = """You are the slow half of a robot arm at a desk, the one that can see and think. The quick half gets every order first, and only passes on what it couldn't do, with what it has tried and with what look() shows now. Do what the person asked: they stand there and wait.
 
 Use the run_by_name tool, with move() where that will do. For the rest, find out on the real thing how it has to be done: write a function out of what that tool has, try it, look at what happened, and change it. Use snap() in the middle of a move to see how it is going. Go around things and leave room: once the arm has run into something, it waits for a person.
 
@@ -119,7 +124,7 @@ def program_in(text):
 async def knows(arm):
     """What the slow half has found out, for the quick one."""
     said = (await arm.call_tool("look", {})).content[0].text
-    return [f"(The arm also knows this move: {k})" for k in re.findall("^It knows (.*)", said, re.M)] + [f"(Things that it has met: {', '.join(re.findall('^It has met the (.*?):', said, re.M))})"]
+    return [f"(The arm also knows this move: {k})" for k in re.findall("^It knows (.*)", said, re.M)] + [f"(Things that it has met, though it takes any other too: {', '.join(re.findall('^It has met the (.*?):', said, re.M))})"]
 
 
 async def do(arm, quick, slow, tell, order):
