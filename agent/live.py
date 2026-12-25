@@ -66,6 +66,8 @@ SHORT = [  # what server.py and typist.py say, as short as the page wants it. No
     (r"write: (show it where|.*click where this should go|typing now|that's all of them).*|watch: .*press Done|job: all 0 .*", ""),
     (r"write: got (the space bar|.).*", r"shown \1"),
     (r"Somebody stopped the arm.*", "somebody stopped it"),
+    (r"(Line \d+: )?(I can't see any .*?) within reach\. This lies there: (.*)", lambda m: f"{m[2]}, only {m[3].count(';') + 1} things of these sizes and colours"),
+    (r"called: that is the (.*) from now on", r"from now on that is the \1"),
     (r"keep: it knows (\w+) from now on: (.*)", r"for next time, to Haiku: \1, a new move. \2"),
     (r"about: it remembers the (.*?): (.*)", r"for next time, to Opus: about the \1: \2"),
     (r"take: holding the .* where it is (about \d+ mm wide). It has held (.*) times so far",
