@@ -588,7 +588,7 @@ class Story:
         if last == "write: typing now":
             return "typing", "typing", "", ""
         if what.startswith("watch"):
-            return you(sentence(last)) if last.endswith("until something changes") else ("moving", "watching", "", "")
+            return you(sentence(last)) if last.endswith("tries again soon") else ("moving", "watching", "", "")
         return "moving", "moving" if time.monotonic() - self.moved < 1 else "looking" if what.endswith("look") else "holding still", "", ""
 
     def see(self, s):
