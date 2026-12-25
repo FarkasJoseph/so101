@@ -435,11 +435,14 @@ class Robot:
         try:
             self.bus.is_connected or self.bus.connect(False)
             self.hands.grip.tick()
-            if self.names and self.eye:
-                self.names.glance(self.camera(), self.eye)
         except ConnectionError as e:  # a bumped cable
             print(f"Lost the arm, trying again: {e}")
             self.bus.disconnect(False)
+        if self.names and self.eye:
+            try:
+                self.names.glance(self.camera(), self.eye)
+            except (OSError, RuntimeError) as e:  # the camera, or a full graphics card: the next program says so too
+                print(f"Can't look ahead: {e}")
 
     def leave(self):
         """The arm goes on holding. The clamp eases, since nobody watches its heat from here on."""
