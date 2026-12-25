@@ -117,13 +117,15 @@ about(name, note, size=None)  Remember a thing: in a sentence what one has to mi
 What those can't do, the gripper can. Places are mm from the middle of the arm's base, x ahead, y to its left and z over the desk, for the middle
 between the ends of its two fingers:
 
-outline(name, at=None)   How a thing lies: a dict of x, y, long, wide, high, and turn, the direction of its long side (deg from x towards y)
+outline(name, at=None, wrist=False)  How a thing lies: a dict of x, y, long, wide, high, and turn, the direction of its long side (deg from x towards y).
+                         wrist: by the wrist's camera, from right where the arm is. Go 10 cm over the thing for that. It sees what is hidden from the other one
 reach(x, y, z, tilt=0, roll=-90)  Go there, with what it holds. tilt: 0 points the fingers straight down and 90 straight ahead, away from the base. What
                          pointed ahead on a thing it holds points up then. Level it gets 27 to 36 cm out, with z over 45. roll: the wrist, -110 to
                          40. At -90 the jaws close level with the desk, whatever the tilt. Pointing down, they close along roll + atan2(y, x)
 sink(z)                  Straight down to z, or until something stops it. Returns how high it is then
 jaws(mm)                 Open or shut them that far. 0 takes hold of what is between them. Returns how wide that is, and 0 is nothing
-snap(wrist=False)        One more picture for you, of right now: from the desk's camera, or from the one on the wrist. At most four in a program"""
+snap(wrist=False)        One more picture for you, of right now: from the desk's camera, or from the one on the wrist. At most four in a program
+mm(pixel, high=0, wrist=False)  Which place a pixel shows, `high` over the desk. wrist: a pixel of the last snap(wrist=True)"""
 
 TYPING = """
 
@@ -248,6 +250,8 @@ class Robot:
             kin.lo[4], kin.hi[4] = np.clip([kin.lo[4], kin.hi[4]], -110, 40)  # deg. At -145 the camera's cable came out
         self.file, self.eye, self.said, self.places, self.moves = Path(args.eye), None, [], None, HERE / "moves"
         self.fingers = None  # where they are in the wrist camera's picture, for policy.py
+        sits = self.file.with_name("wrist.json")  # how that camera sits in the gripper, for eyes.carried()
+        self.sits, self.close = json.loads(sits.read_text()) if self.wrist and sits.exists() else None, None
         if self.file.exists():
             saved = json.loads(self.file.read_text())
             self.eye, self.hands.shut, self.fingers = eyes.Eye(saved["camera"], saved["desk"], saved["size"]), saved["shut"], saved.get("fingers")
@@ -515,8 +519,15 @@ class Robot:
                 self.hands.grip.tick()
             self.page.offer = None
 
-    def mm(self, pixel, high=0):
-        return np.round(self.eye.place(pixel, high), 1)
+    def mm(self, pixel, high=0, wrist=False):
+        """wrist: the pixel is in the last snap(wrist=True)."""
+        return np.round((self.close if wrist else self.eye).place(pixel, high), 1)
+
+    def carried(self):
+        """The wrist's camera as an Eye, where it is now."""
+        if not self.sits:
+            raise Refused("nobody has worked out yet how the camera sits on the wrist")
+        return eyes.carried(self.sits, self.hands.tip(), self.hands.turn(), self.eye.desk)
 
     def pixel(self, x, y, high=0):
         return np.round(self.eye.pixel([x, y, self.hands.high(x, y) + high]), 1)
@@ -586,8 +597,9 @@ class Robot:
         while True:
             (a, b, up, spot), thing = todo, self.names.took.thing
             self.aim(f"take the {name}", self.pixel(*a), self.pixel(*b), shapes=[(name, self.names.line(thing.seen))])
+            closer = self.sits and (lambda: self.names.closer(self.wrist(), self.carried(), name, thing))
             try:
-                wide = self.hands.run(alongside(self.hands.pick(a, b, up), self.mind(name, thing, up)))
+                wide = self.hands.run(alongside(self.hands.pick(a, b, up, closer=closer), self.mind(name, thing, up)))
                 break
             except Upset as why:
                 todo = self.replan(why, lambda: self.grip(name, at, then))
@@ -675,8 +687,8 @@ class Robot:
         self.things.write_text(json.dumps(self.met, indent=1), "utf-8")
         self.say(f"about: it remembers the {name}")
 
-    def outline(self, name, at=None):
-        thing = self.fresh().find(name, at)
+    def outline(self, name, at=None, wrist=False):
+        thing = self.names.close(self.wrist(), self.carried(), name, self.hands.tip()[:2]) if wrist else self.fresh().find(name, at)
         _, (a, b), turn = cv2.minAreaRect(np.argwhere(thing.foot).astype(np.float32))
         x, y, long, wide, high, turn = (round(float(v)) for v in (*thing.at, max(a, b), min(a, b), thing.high, turned(turn if a > b else turn + 90)))
         return dict(x=x, y=y, long=long, wide=wide, high=high, turn=turn)
@@ -702,6 +714,7 @@ class Robot:
         return round(wide)
 
     def snap(self, wrist=False):
+        self.close = self.carried() if wrist and self.sits else self.close
         self.snaps.append(jpeg(self.wrist() if wrist else self.camera(), 70))
 
     def push(self, a, b):

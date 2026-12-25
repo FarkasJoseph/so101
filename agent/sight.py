@@ -4,6 +4,8 @@ of the desk seen from above, a pixel for each mm. Nothing in here knows any thin
 It needs vla/'s environment and an Nvidia card with 2 GB to spare. The first time it downloads SAM 3's small text half (2 GB,
 https://huggingface.co/vil-uob/sam3-litetext-s0) and https://huggingface.co/depth-anything/Depth-Anything-V2-Small-hf (100 MB).
 """
+from contextlib import contextmanager
+
 import cv2
 import numpy as np
 import torch
@@ -20,6 +22,7 @@ HIGH = 6  # mm over the desk: the map is right for things about that high
 READS = .65  # of the heights that the network sees are true, on the arm itself
 LOW = .8  # and to take a thing it goes by that much of its height: too low does little harm, and too high makes it miss
 FLAT = 30  # mm: the arm needn't mind what is lower
+WRONG = 20  # mm at most between where a thing is and where it was thought to be
 
 
 def cell(x, y):
@@ -71,10 +74,8 @@ class Sight:
         """Takes a new picture in, unless nothing has changed on the desk. Returns whether it did."""
         if self.im is not None and eye is self.eye and not changes(self.im, im, eye.reach()) and self.like(im):
             return False
-        self.im, self.eye = None, eye  # no picture, until it is through with this one
-        x, y = self.x.ravel(), self.y.ravel()
-        places = np.c_[x, y, level(eye.desk, x, y) + HIGH]
-        self.map, self.ahead = np.float32(eye.pixel(places)).reshape(*SHAPE, 2), ((places - eye.at) @ eye.R[:, 2]).reshape(SHAPE)
+        self.im = None  # no picture, until it is through with this one
+        self.through(eye)
         self.see(im)
         self.bare = cv2.morphologyEx(np.uint8(self.cover(DESK, SURE) & ~self.cover(ANY, HARDLY)), cv2.MORPH_CLOSE, np.ones((3, 3))) > 0  # without specks
         self.paper, self.hand = self.cover(PAPER, SURE), self.reaching()
@@ -87,6 +88,51 @@ class Sight:
         """Is the desk as bright as in the last picture, everywhere? changes() doesn't mind that, but then a dark thing on a dark desk could come and go."""
         off = cv2.absdiff(cv2.blur(self.im, (9, 9)), cv2.blur(im, (9, 9))).max(2)
         return (off * self.eye.reach()).max() < 35
+
+    def through(self, eye):
+        """From now on pictures are from there."""
+        x, y = self.x.ravel(), self.y.ravel()
+        places = np.c_[x, y, level(eye.desk, x, y) + HIGH]
+        self.eye, self.ahead = eye, ((places - eye.at) @ eye.R[:, 2]).reshape(SHAPE)
+        self.map = np.float32(np.where(self.ahead[..., None] > 20, eye.pixel(places).reshape(*SHAPE, 2), -1))  # what is behind it is in no picture
+
+    @contextmanager
+    def other(self, im, eye):
+        """For a while all() and find() go by another picture than the last look()'s, from there. The rest stays as it was."""
+        before = self.eye, self.ahead, self.map, self.seen, self.known
+        try:
+            if eye is not self.eye:
+                self.through(eye)
+            self.see(im)
+            yield
+        finally:
+            self.eye, self.ahead, self.map, self.seen, self.known = before
+
+    def close(self, im, eye, name, near):
+        """The thing of that name nearest to there, by a picture from the wrist's camera."""
+        with self.other(im, eye):
+            found = [Thing(m, min(self.sizes.get(name, [HIGH])), eye.at, True) for s, m in self.all(name) if s > SURE]
+        if not found:
+            raise Refused(f"the wrist's camera can't see any {name} from here")
+        return min(found, key=lambda t: np.linalg.norm(t.at - near))
+
+    def closer(self, im, eye, name, was):
+        """How far that thing is from where it was thought to be (mm), by a picture from the wrist's camera, which may miss a part of it."""
+        with self.other(im, eye):
+            found = [Thing(m, was.high, eye.at, True).foot for s, m in self.all(name) if s > SURE]
+            width, height = eye.size
+            open = (self.map > 0).all(2) & (self.map < (width, height)).all(2) & ~grow(self.cover(ITSELF, HARDLY), 3)
+        (i, j), (h, w) = [f(np.argwhere(was.foot), axis=0) for f in (np.min, np.ptp)]
+        if not found or i < WRONG or j < WRONG:
+            return np.zeros(2)
+        shape = np.float32(was.foot[i:i + h + 1, j:j + w + 1])
+
+        def under(mask):
+            """How much of that shape is on the mask, for each shift of it."""
+            return cv2.matchTemplate(np.float32(mask)[i - WRONG:i + h + 1 + WRONG, j - WRONG:j + w + 1 + WRONG], shape, cv2.TM_CCORR)
+        fits = [both / (under(open) + (m & open).sum() - both) for m in found for both in [under(m & open)]]  # as a part of all that either covers
+        best = max(fits, key=np.max)
+        return np.array(np.unravel_index(best.argmax(), best.shape)) - WRONG if best.max() > .6 else np.zeros(2)
 
     def see(self, im):
         """The picture that all() goes by from now on."""
@@ -102,16 +148,12 @@ class Sight:
     def upset(self, im, name, was):
         """What speaks against going on to that thing, if anything does. was: what find() said. im: a newer picture, with the arm over the desk: it can hide a
         part of the thing, but not make it show up elsewhere."""
-        before = self.seen, self.known
-        try:
-            self.see(im)
+        with self.other(im, self.eye):
             if self.reaching():
                 return "there is a hand in the arm's reach"
             now, there = [m for s, m in self.all(name) if s > SURE] if isinstance(name, str) else [], grow(was.seen, 8)
             if now and all((m & there).sum() < .75 * m.sum() for m in now):
                 return f"the {name} has moved"
-        finally:
-            self.seen, self.known = before
 
     def glance(self, im, eye):
         """Once a second while the arm is idle: looks as soon as the desk is quiet, so that the next job can begin at once."""

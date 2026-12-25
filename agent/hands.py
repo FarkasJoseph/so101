@@ -301,10 +301,15 @@ class Hands:
         for _ in range(round(seconds * HZ)):
             yield {}
 
-    def lower(self, rows):
-        """Down through the rows of down(). Returns how far over the desk the tip ended (mm), and whether something stopped it."""
+    def lower(self, rows, again=None):
+        """Down through the rows of down(). again(): asked for better ones at the first. Returns how far over the desk the tip ended (mm), and whether
+        something stopped it."""
         yield from self.over(rows[0])
         yield from self.settle(rows[0])
+        if again:
+            rows[:] = again()
+            yield from self.go(rows[0])
+            yield from self.settle(rows[0])
         blocked = yield from self.go(rows[1], (OVER - LOW) / DOWN, BLOCKED)
         if not blocked:
             blocked = yield from self.settle(rows[1], 3)
@@ -367,17 +372,19 @@ class Hands:
 
     # --- the skills ---
 
-    def pick(self, a, b, high=0, lift=True):
-        """high: how far over the desk to take it, for the top one of a stack. lift=False: only take hold of it, for a handle.
-        Returns how wide the thing in the jaws is (mm)."""
+    def pick(self, a, b, high=0, lift=True, closer=None):
+        """high: how far over the desk to take it, for the top one of a stack. lift=False: only take hold of it, for a handle. closer(): asked over the
+        thing, how far it is from where it was thought to be. Returns how wide the thing in the jaws is (mm)."""
         a, b = np.asarray(a, float), np.asarray(b, float)
         wide = np.linalg.norm(b - a)
         if self.holding():
             raise Refused("it is holding something already: put that down first")
         if wide > WIDEST:
             raise Refused(f"those points are {wide:.0f} mm apart, and the jaws only fit around {WIDEST}")
-        rows, turn = self.down((a + b) / 2, np.degrees(np.arctan2(*(b - a)[::-1])), wide / 2 + NEAR + FINGER, high and high + PRESS + 2)  # clear of what is under it
-        height, blocked = yield from alongside(self.lower(rows), self.jaw(wide + NEAR + FAR))  # they are open long before it is down
+        middle, away, up = (a + b) / 2, wide / 2 + NEAR + FINGER, high and high + PRESS + 2  # clear of what is under it
+        rows, turn = self.down(middle, np.degrees(np.arctan2(*(b - a)[::-1])), away, up)
+        again = closer and (lambda: self.down(middle + closer(), turn, away, up, exact=True)[0])
+        height, blocked = yield from alongside(self.lower(rows, again), self.jaw(wide + NEAR + FAR))  # they are open long before it is down
         if not blocked:
             yield from self.clamp()
         if lift or blocked or self.width() < LEAST:

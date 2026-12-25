@@ -22,15 +22,17 @@ def level(desk, x, y):
 
 
 class Eye:
-    def __init__(self, camera, desk, size):
-        """camera: a rotation vector, a position (mm) and the log of the focal length (pixels). desk: for level(). size: the picture's, (w, h)."""
-        self.camera, self.desk, self.size = np.asarray(camera, float), np.asarray(desk, float), tuple(size)
+    def __init__(self, camera, desk, size, bent=0.):
+        """camera: a rotation vector, a position (mm) and the log of the focal length (pixels). desk: for level(). size: the picture's, (w, h).
+        bent: how much the lens bends straight lines."""
+        self.camera, self.desk, self.size, self.bent = np.asarray(camera, float), np.asarray(desk, float), tuple(size), bent
         self.R, self.at, self.f = Rotation.from_rotvec(self.camera[:3]).as_matrix(), self.camera[3:6], np.exp(self.camera[6])
 
     def pixel(self, p):
         """Where a place (x, y, z mm) is in the picture. Takes one or many."""
         c = (np.asarray(p, float) - self.at) @ self.R  # right, down, ahead
-        return c[..., :2] / c[..., 2:] * self.f + np.array(self.size) / 2
+        u = c[..., :2] / c[..., 2:]
+        return u * (1 + self.bent * (u ** 2).sum(-1, keepdims=True)) * self.f + np.array(self.size) / 2
 
     def reach(self):
         """The part of the picture that shows the desk in the arm's reach, as 0 and 1."""
@@ -40,12 +42,22 @@ class Eye:
 
     def place(self, pixel, high=0.):
         """The place (x, y) that a pixel shows, `high` mm over the desk."""
-        ray = self.R @ np.r_[(np.asarray(pixel, float) - np.array(self.size) / 2) / self.f, 1]
+        u = seen = (np.asarray(pixel, float) - np.array(self.size) / 2) / self.f
+        for _ in range(9 * bool(self.bent)):
+            u = seen / (1 + self.bent * u @ u)
+        ray = self.R @ np.r_[u, 1]
         z = 0
         for _ in range(4):
             x, y, _ = self.at + ray * (z - self.at[2]) / ray[2]
             z = level(self.desk, x, y) + high
         return np.array([x, y])
+
+
+def carried(camera, tip, turn, desk):
+    """The wrist's camera as an Eye, for when the tip is there (mm) and the gripper is turned like that (a matrix). camera: how it sits in the gripper, as an
+    Eye has it, and how much its lens bends."""
+    turned = Rotation.from_matrix(turn @ Rotation.from_rotvec(camera[:3]).as_matrix()).as_rotvec()
+    return Eye([*turned, *(tip + turn @ np.asarray(camera[3:6])), camera[6]], desk, (1280, 720), camera[7])
 
 
 def changes(before, now, where):
