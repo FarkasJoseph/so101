@@ -149,7 +149,8 @@ twist(deg)               Turn what it holds on the spot, anticlockwise from abov
                          how far it got: less if that is stuck. Something tall: go in over it from 5 cm higher, then feel() down around it
 jaws(mm)                 Open or shut them that far, up to 95. 0 takes hold of what is between them. Returns how wide that is, and 0 is nothing. From 60
                          on, the finger that moves ends higher up than the other: by 1 cm at 65, 2 at 80. So take something that wide that much lower
-snap(wrist=False)        One more picture for you, of right now: from the desk's camera, or from the one on the wrist. At most four in a program
+snap(wrist=False)        One more picture for you, of right now: from the desk's camera, or from the one on the wrist. At most four in a program. The
+                         program gets it too, as look() returns it
 mm(pixel, high=0, wrist=False)  Which place a pixel shows, `high` over the desk. wrist: a pixel of the last snap(wrist=True)"""
 
 TYPING = """
@@ -885,7 +886,9 @@ class Robot:
 
     def snap(self, wrist=False):
         self.close = self.carried() if wrist and self.sits else self.close
-        self.snaps.append(jpeg(self.wrist() if wrist else self.camera(), 70))
+        im = self.wrist() if wrist else self.camera()
+        self.snaps.append(jpeg(im, 70))
+        return im.copy()
 
     def push(self, a, b):
         self.aim("push", a, b)
