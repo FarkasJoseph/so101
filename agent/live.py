@@ -353,6 +353,9 @@ class Story:
             status = self.where()
             if status[0] != self.status[0] and status[0] in ("off", "lost"):
                 self.add("state", dict(off="the arm's server has gone", lost="the arm has lost its cable or its power")[status[0]])
+                if status[0] == "off":  # and so has what ran there
+                    with self.lock:
+                        self.see(self.was | dict(busy=False))
             self.status = status
             down = self.down if time.monotonic() - self.pressed_at < .3 else []
             self.message = json.dumps(dict(status=status, down=down, right=self.right, state=self.was, spots=self.spots[-80:], awake=self.awake, busy=bool(self.turn), now=time.time(),
@@ -420,7 +423,9 @@ class Story:
         was = self.was or dict(busy=False)
         if s["busy"] and (not self.running or s["run"] != self.running[2]):  # another program: the order's, or somebody else's, like Claude's in a terminal
             mine = [p for p in self.turn["parts"] if not p["over"]] if self.turn else []
-            entry = self.turn if mine else self.add("program", "", part(None, s["program"]))
+            last, its = self.running[:2] if self.running else (dict(kind=""), None)
+            again = last["kind"] == "program" and its["code"] == s["program"] and s["run"] - (last["ended"] or s["run"]) < 3  # until now that one waited for Go on
+            entry = self.turn if mine else last if again else self.add("program", "", part(None, s["program"]))
             entry["began"] = entry["began"] or s["run"]
             p = next((p for p in mine if p["code"] == s["program"]), entry["parts"][-1])  # Opus may have called several at once
             if self.running and self.running[1] is not p:
