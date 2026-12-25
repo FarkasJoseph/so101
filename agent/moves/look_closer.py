@@ -10,6 +10,11 @@ def look_closer(name, x, y):
             why = no
     else:
         raise why
-    if not (seen := [o for o in outlines(name, wrist=True) if o["whole"]]):
+    seen = [o for o in outlines(name, wrist=True) if o["whole"]]
+    if not seen:  # a blank back is missed from so near: once more from higher up and further behind
+        far = np.clip(far - 65, 130, 250)
+        reach(far * np.cos(a), far * np.sin(a), 130)
+        seen = [o for o in outlines(name, wrist=True) if o["whole"]]
+    if not seen:
         raise RuntimeError(f"the wrist's camera can't see any {name} there")
     return min(seen, key=lambda o: np.hypot(o["x"] - x, o["y"] - y))

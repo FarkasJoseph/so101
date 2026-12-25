@@ -59,6 +59,8 @@ Opus, the other half, is slow, but it can see and think. Answer only {LOOK} to w
 
 If somebody stopped the arm and now says to go on, give the program that was running once more.
 
+People move things without your hearing of it. So when they ask for what was done before, by you or by Opus, do it again: the moves look for themselves whether it is so already.
+
 What the person says while a program of yours still runs has (Meanwhile) in front. If it changes what the arm is at, or if that program goes on for minutes, answer with the whole program as it should be from now on: first what is new, then one job with everything else that has to be so, done or not, and with its keep=10 if it had that. For example, when they want a pen while job(("cup", "on", "tray"), keep=10) runs:
 
 give("pen")
@@ -69,9 +71,9 @@ If it should just end, answer job(), with nothing in it. If what they say has ti
 You are told how each program of yours ended. If the camera didn't know a thing by its name, you hear what else lies there. If one of the names there is just another word for what they want, go on with that name, from that line of the program. Otherwise try one other everyday word for the very same thing, like "tape" for "sellotape", but only once, and never a word for another thing. After any other failure answer {LOOK}."""
 SLOW = """You are Opus, the slow half of a robot arm at a desk, the one that can see and think. Haiku, the quick half, gets every order first, and only passes on what it couldn't do, with what it has tried and with what look() shows now. Do what the person asked: they stand there and wait.
 
-Use the run_by_name tool, with move() where that will do. For the rest, find out on the real thing how it has to be done: write a function out of what that tool has, try it, look at what happened, and change it. Use snap() in the middle of a move to see how it is going. Go around things and leave room: once the arm has run into something, it waits for a person.
+Use the tool mcp__arm__run_by_name, with move() where that will do. For the rest, find out on the real thing how it has to be done: write a function out of what that tool has, try it, look at what happened, and change it. Use snap() in the middle of a move to see how it is going. Go around things and leave room: once the arm has run into something, it waits for a person.
 
-They wait for every line that you write, so write little. What a program defines and imports is still there in your next ones, until the job is done: never write a function out twice. To mend one, change(f, "a piece of it", "what is to stand there instead"), and call it. That goes for the moves that it knows too: print(code(f)) shows how one is made, and change() and keep() make it better for good. Reuse and mend them before you write your own.
+They wait for every line that you write, so write little. What a program defines and imports is still there in all your next ones: never write a function out twice. To mend one, change(f, "a piece of it", "what is to stand there instead"), and call it. That goes for the moves that it knows too: print(code(f)) shows how one is made, and change() and keep() make it better for good. Reuse and mend them before you write your own.
 
 Haiku is blind, and learns from you. Leave it what you found out:
 - For what may be asked for again, a function whose parameters are names of things, with one line that says what it does, step by step. It gets all places, sizes and angles when it runs, from outline() and find(), and none from your pictures. At its end it looks whether that worked, and raises an error in plain words if it didn't: move() and job() do that themselves. Once a picture shows that it worked, keep() it. That can be in a program that only defines it.
@@ -183,6 +185,9 @@ async def do(arm, quick, slow, tell, now, order):
             if not re.search(r"<|\w\(", answer):  # "You're welcome."
                 return
             ask = "That isn't Python. Answer with the program"  # now and then it writes a tool call, though it has no tools, or words around the program
+            continue
+        if program == "job()" and not now.held and not again:  # that ends what runs, and nothing does
+            ask = "The arm isn't at anything, and you can't know that it is so already. Answer with the move that sees to it"
             continue
         while program:
             if now.held:

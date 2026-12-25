@@ -341,7 +341,7 @@ class Robot:
             self.names, self.looks = Names(self.hands, bus if self.sim else None), ThreadPoolExecutor(1)
         self.log = Path(args.log or HERE / "logs" / time.strftime("%Y-%m-%d_%H%M%S"))
         self.log.mkdir(parents=True, exist_ok=True)
-        self.typist, self.program, self.defined = None, "", {}  # defined: what the programs for this order have, as source
+        self.typist, self.program, self.defined = None, "", {}  # defined: what the programs so far have, as source
         self.steps, self.facts = [[time.time(), "", []]], []  # for the live page: [since when, what it does, what it said about that], and [what it sees to, is it so]. None: nobody has looked
         self.then, self.wanted = "", False  # what it does next, and whether somebody waits for it to end its watching
         if not self.sim and args.wrist is None:  # for the keys the wrist has to turn further than the camera's cable goes
@@ -547,7 +547,7 @@ class Robot:
         world["notes"] = json.loads(notes.read_text("utf-8")) if notes.exists() else {}
         self.given, self.world = dict(world), world
         try:
-            for name, code in self.defined.items():  # by the earlier programs for this order
+            for name, code in self.defined.items():  # by the earlier programs
                 exec(compile(code, name, "exec"), world)
             self.defined |= definitions(program)
             if names:
@@ -1003,7 +1003,7 @@ class Robot:
         return run
 
     def code(self, skill):
-        """The source of a function that a program for this order has defined, or of a move that it knows."""
+        """The source of a function that a program has defined, or of a move that it knows."""
         kept = self.moves / f"{skill.__name__}.py"
         if skill.__name__ not in self.defined and not kept.exists():
             raise Refused(f"there is no source of {skill.__name__}(): it is built in")
@@ -1019,7 +1019,7 @@ class Robot:
     def keep(self, skill):
         source = {name: code for name, code in self.defined.items() if "def " in code}
         if skill.__name__ not in source or not skill.__doc__:
-            raise Refused("keep() is for a function that you have written or changed for this order, with a line that says what it does")
+            raise Refused("keep() is for a function that you have written or changed, with a line that says what it does")
         exec(source[skill.__name__], alone := dict(self.given))  # as all later programs will
         if lost := {n for n in skill.__code__.co_names if n in skill.__globals__ and n not in alone}:
             raise Refused(f"keep: a later program won't have {', '.join(sorted(lost))}: put that into the function")
@@ -1028,6 +1028,7 @@ class Robot:
         if file.exists():
             file.replace(file.with_suffix(".before"))  # in case the new one is worse
         file.write_text(source[skill.__name__].strip() + "\n", "utf-8")
+        del self.defined[skill.__name__]  # from now on it is one of the moves
         self.say(f"keep: it knows {skill.__name__} from now on: {skill.__doc__}")
 
     def about(self, name, note, size=None):
@@ -1287,7 +1288,6 @@ def serve(robot, pool):
         async def order(words: str):
             """For the quick half, before it does anything: what the person has said. All programs from then on are for that, so back() can undo them together."""
             robot.memory.asked(words)
-            robot.defined = {}
 
         @mcp.tool()
         async def moved(name: str | None = None):

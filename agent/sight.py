@@ -173,6 +173,8 @@ class Sight:
             top, foot = [cv2.convexHull(np.float32([eye.place(p, z) for p in edge[::len(edge) // 60 + 1]])) for z in (high, 0)]
             size, both = cv2.intersectConvexConvex(top, foot)  # its sides stick out towards the camera in one, and away from it in the other
             box = (x, y), (long, wide), turn = cv2.minAreaRect(both if size > 60 else top)
+            if np.hypot(x, y) < 70:  # the arm's own foot
+                continue
             if long < wide:
                 long, wide, turn = wide, long, turn + 90
             whole = bool(edge.min() > 3 and (edge.max(0) < np.array(eye.size) - 4).all())

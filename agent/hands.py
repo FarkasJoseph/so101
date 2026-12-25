@@ -49,6 +49,7 @@ WIDEST, LEAST = 72, 3  # mm: what fits between the jaws, and what counts as hold
 STUCK = 12  # mm the jaws are behind when they won't open. The motor's own lag makes that up to 8
 BLOCKED = 15  # mm the tip hangs behind on its way down when it has landed on something. Friction alone makes that up to 9
 TWIST, STUCK_AT = 40, 6  # deg/s for turning a lid, and how many deg a joint can be behind in a stroke before something must be in its way
+DOZES = 1.5  # s that the servo which turns the wrist may take to start, when it has held still for long
 BUMP = 3  # deg more than at its start that a joint is behind when the arm has run into something, about 7 N at 25 cm
 
 
@@ -311,8 +312,14 @@ class Hands:
             if landing and self.kin.fk(now)[0][2] - max(self.kin.fk(w + self.extra)[0][2] for w in sent) > blocked:
                 yield self.goals(now)  # stop pushing
                 return True
-            off, way = np.array(sent) - now, np.sign(sent[-1] - sent[0])  # ahead is fine: a joint that has stood still starts with a jump
-            if not landing and (np.where(way, off * way, np.abs(off)).min(0) - slack).max() > bump:
+            way = np.sign(sent[-1] - sent[0])  # ahead is fine: a joint that has stood still starts with a jump
+            behind = lambda: np.where(way, (np.array(sent) - now) * way, np.abs(np.array(sent) - now)).min(0) - slack
+            for _ in range(round(DOZES * HZ)):
+                if landing or behind().max() <= bump or behind().argmax() != 4 or abs(now[4] - was[4]) > 1:
+                    break
+                yield self.goals(sent[-1])  # only the wrist's turn hasn't begun: the rest waits for it
+                now = read_arm(self.bus)
+            if not landing and behind().max() > bump:
                 yield self.goals(now)
                 raise Bumped("the arm ran into something on its way, and holds there")
         return False

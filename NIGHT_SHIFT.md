@@ -14,6 +14,11 @@ the evening new things to learn ([G](#plan)). The work was done on branch `night
 - **`Pick up the domino whose sum is 6 and place it on the note`** has no move of its own. Opus reads the dots, points at the right
   domino and has it moved: 20 of 20 runs on 10 layouts, in simulation only. It took 16 s from the sentence to the end, and 11 s
   since a thing that Opus has pointed at keeps its name while the arm's shadow moves over it.
+- **The same order on the real arm, three times:** 105 s, 72 s and 31 s. The first time Opus wrote `count_dots()` and
+  `domino_with_sum()`, and laid the 5|1 on the note. The second time the count was one dot short from far off, so the move took
+  nothing, and Opus taught it to count again from close by. The third time Haiku did it without Opus.
+- **Dominoes on the real arm in the evening:** it took 11 minutes and two false alarms to find out why they tipped over (the finger
+  that stays still dragged them along), and then three of three stood and fell. The other two lay where it doesn't get at them.
 - **Three rounds of dominoes in a row**, each in another place, from plain sentences: 2 of 2 times, in simulation only. A round
   took 48 to 213 s. Haiku tries the function that Opus kept, and Opus mends it where that fails.
 - **The wrist camera sees up to the edge of its picture.** There the old lens formula was off by 51 mm in the middle case, on real
