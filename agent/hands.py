@@ -336,14 +336,14 @@ class Hands:
         return z - self.high(x, y), blocked
 
     def jaw(self, mm):
-        """The jaws to mm apart, without a squeeze."""
+        """The jaws to mm apart, without a squeeze. Returns once they are nearly there, or after a moment if something holds them back a little."""
         cal, now = self.grip.cal, self.grip.read("Present_Position")
         self.grip.closed, self.grip.squeezed = False, None
-        for s in np.linspace(0, 1, HZ // 2)[1:]:  # at any pace: the motor isn't faster
-            self.grip.goal(round(now + (steps(mm, cal) - now) * s))
+        for goal in np.linspace(now, steps(mm, cal), max(2, round(abs(mm - gap(now, cal)))))[1:]:  # a mm a tick at any pace: the motor isn't faster
+            self.grip.goal(round(goal))
             yield {}
-        for _ in range(HZ // 2):  # the motor lags behind, and more on a long way
-            if mm - gap(now := self.grip.read("Present_Position"), cal) < STUCK:
+        for k in range(HZ // 2):  # the motor lags behind, and more on a long way
+            if mm - gap(now := self.grip.read("Present_Position"), cal) < (5 if k < HZ // 5 else STUCK):
                 return
             yield {}
         self.grip.goal(now)  # or it would push on, and burn
@@ -358,19 +358,18 @@ class Hands:
         """squeeze(), until they stop."""
         if not self.grip.closed:
             self.squeeze()
-        was = np.inf
-        for _ in range(10):
-            yield from self.wait(.2)
-            now = self.grip.read("Present_Position")
-            if abs(now - was) < 3:
+        seen = deque(maxlen=HZ // 10)
+        for k in range(2 * HZ):
+            seen.append(self.grip.read("Present_Position"))
+            if k > HZ // 5 and abs(seen[0] - seen[-1]) < 3:  # they take a moment to get going
                 break
-            was = now
+            yield {}
 
     def meet(self):
         """Shuts the jaws on nothing, a mm at a time, until they only just press on each other. Returns what they read there."""
         for mm in range(8, -15, -1):
             yield from self.jaw(mm)
-            yield from self.wait(.1)
+            yield from self.wait(.5)
             now = gap(self.grip.read("Present_Position"), self.grip.cal)
             if now > mm + 2:
                 break
