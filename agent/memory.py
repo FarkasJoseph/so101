@@ -22,6 +22,7 @@ move the wrong thing. So this follows only what the arm has had between its jaws
     What the jaws hold goes where they put it.
     What else has moved in the meantime the arm has pushed, unless it saw somebody.
 """
+import contextlib
 import json
 import time
 from itertools import groupby
@@ -73,7 +74,10 @@ def apart(a, b):
 class Memory:
     def __init__(self, file, clock=time):
         self.file, self.clock = file, clock
-        self.lines = [json.loads(line) for line in file.read_text("utf-8").splitlines()] if file.exists() else []
+        self.lines = []
+        for line in file.read_text("utf-8", "replace").splitlines() if file.exists() else ():
+            with contextlib.suppress(ValueError):  # the PC froze while it was written
+                self.lines.append(json.loads(line))
         self.known = {}  # {what the diary calls it: Known}, what has moved last at the end: that lies on top. A second pen is "pen #2"
         for line in self.lines:
             if "what" in line:
@@ -91,7 +95,7 @@ class Memory:
     def write(self, **line):
         self.lines.append(dict(when=self.now(), **line))
         with open(self.file, "a", encoding="utf-8") as f:
-            f.write(json.dumps(self.lines[-1]) + "\n")
+            f.write("\n" + json.dumps(self.lines[-1]))  # not in a line that was cut off
 
     # --- what happens ---
 

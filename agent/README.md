@@ -22,7 +22,7 @@ You need an Nvidia card with 3 GB to spare, [uv](https://docs.astral.sh/uv/), an
 starts a simulated arm at a desk with things on it. The first time it downloads 2 GB:
 
 ```
-uv run --project vla agent/server.py --names --task sort
+uv run --project vla agent/server.py --names --task one
 ```
 
 Open http://localhost:8020 and type `put the red cube on the blue pad`. `--task stack --seed 4` starts at another desk, and `tasks.py`
@@ -42,7 +42,7 @@ has them all.
 | `let's play noughts and crosses`, `draw a Christmas tree` | games that lie ready in `moves/`. There are dominoes too, and it can copy what you build |
 | anything else | wakes Opus |
 
-You can go on talking while it moves. `no, on the green one` changes what it is doing within about two seconds, and `when you're done, hand me the
+You can go on talking while it moves. `no, on the yellow one` changes what it is doing within about two seconds, and `when you're done, hand me the
 pen` waits its turn. While Opus is at work, all that you say waits until it is done, and only Stop ends it.
 
 **To stop it:** the red button on the page, or F1, F2, F3, F4 or F6 in any window. `stop` in the box does it too. It holds where it is, with

@@ -36,18 +36,21 @@ def lies(x, y, where, there, give=0):
     be off. 0 is for planning: then `on` it is not at its very edge."""
     u, v = np.subtract(x, there.at[0]), np.subtract(y, there.at[1])
     far, way = np.hypot(u, v), where.removeprefix("far ")
+
+    def under():
+        """Where the other one lies. Something on it may hide its middle."""
+        return cv2.fillConvexPoly(np.zeros(SHAPE, np.uint8), cv2.convexHull(np.argwhere(there.foot)[:, ::-1]), 1)
     if way == "on":
-        hull = cv2.convexHull(np.argwhere(there.foot)[:, ::-1])  # a thing on it may hide its middle
-        top = cv2.fillConvexPoly(np.zeros(SHAPE, np.uint8), hull, 1)
+        top = under()
         so = (grow(top, max(0, int(there.high / 5))) if give else ~grow(1 - top, ROOM))[cell(x, y)]  # up there it sees worse
     elif way == "at":
         so = far < 15 + give
     elif way == "next to":
-        so = far < 60 + 2 * np.sqrt(there.foot.sum())
+        so = (far < 60 + 2 * np.sqrt(there.foot.sum())) & (under()[cell(x, y)] == 0)  # what lies on it isn't beside it
     elif way == "away from":
         so = far > 80 + 2 * np.sqrt(there.foot.sum()) - give
     elif way in WAYS:
-        so = np.abs(turned(np.degrees(np.arctan2(v, u)) - WAYS[way])) < 30 + give
+        so = (np.abs(turned(np.degrees(np.arctan2(v, u)) - WAYS[way])) < 30 + give) & (under()[cell(x, y)] == 0)
     else:
         raise Refused(f"it doesn't know {where!r}, only on, next to, away from, {', '.join(WAYS)}, far left of and so on, and at a pixel")
     return np.where(so & (far > (FAR - give) * (way != where)), far, np.inf)

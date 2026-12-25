@@ -264,6 +264,13 @@ def until(done, skill):
         yield goals
 
 
+def save(file, what):
+    """All of it or nothing: the PC may freeze in the middle of a write."""
+    new = file.with_suffix(".new")
+    new.write_text(json.dumps(what, default=lambda v: np.round(v, 1).tolist()), "utf-8")
+    new.replace(file)
+
+
 class Upset(Refused):
     """Somebody has got in the way of what the arm was about to do."""
 
@@ -382,7 +389,7 @@ class Robot:
             self.last = self.camera()
         except OSError as gone:  # with the picture before that, or nobody would hear of it
             self.say(gone)
-        picture, text, snaps, self.snaps = jpeg(self.last, 70 if self.snaps else 90), "\n".join(self.said)[-8000:], self.snaps[-4:], []  # over 1 MB it wouldn't get through
+        picture, text, snaps, self.snaps = jpeg(self.last, 70 if self.snaps else 90), "\n".join(self.said)[0 if tool == "look" else -8000:], self.snaps[-4:], []  # over 1 MB it wouldn't get through
         for i, im in enumerate([picture, *snaps]):
             (self.log / f"{self.calls:03d}{f'_{i}' * (i > 0)}.jpg").write_bytes(im.data)
         line = dict(at=time.strftime("%Y-%m-%d %H:%M:%S"), tool=tool, asked=asked, said=text, picture=f"{self.calls:03d}.jpg")
@@ -528,7 +535,7 @@ class Robot:
             line = [f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename == "<program>"] or [getattr(e, "lineno", "?")]
             self.say(f"Line {line[-1]}: {e if isinstance(e, Refused) else repr(e)}. The program ended there.")
         if world["notes"] or notes.exists():
-            notes.write_text(json.dumps(world["notes"], default=lambda v: np.round(v, 1).tolist()), "utf-8")
+            save(notes, world["notes"])
         self.fold()
         if self.hands.holding():
             self.say(f"The arm still holds what is about {self.hands.held.wide:.0f} mm wide.")
@@ -640,10 +647,12 @@ class Robot:
         if self.page:
             self.begin("wait for you")
             pressed = self.page.button(label)
-            while not pressed() and not self.hands.stopped:
+            while not pressed() and not self.hands.stopped and not self.hands.enough:
                 time.sleep(.2)
                 self.hands.grip.tick()
             self.page.offer = None
+            if self.hands.enough and not pressed():
+                raise Left
 
     def mm(self, pixel, high=0, wrist=False):
         """wrist: the pixel is in the last snap(wrist=True)."""
@@ -946,18 +955,18 @@ class Robot:
     def about(self, name, note, size=None):
         known = self.names.met.setdefault(name, {})
         known.update(note=note, size=size or known.get("size"))
-        self.things.write_text(json.dumps(self.names.met), "utf-8")
+        save(self.things, self.names.met)
         self.say(f"about: it remembers the {name}: {note}")
 
     def called(self, name, at):
         self.fresh().called(name, at)
-        self.things.write_text(json.dumps(self.names.met), "utf-8")
+        save(self.things, self.names.met)
         self.say(f"called: that is the {name} from now on")
 
     def learn(self, held):
         self.names.learn(held)
         self.memory.takes(self.names, held)
-        self.things.write_text(json.dumps(self.names.met), "utf-8")
+        save(self.things, self.names.met)
 
     def outline(self, name, at=None, wrist=False):
         thing = self.names.close(self.wrist(), self.carried(), name, self.hands.tip()[:2]) if wrist else self.fresh().find(name, at)

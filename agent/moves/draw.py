@@ -39,11 +39,12 @@ def draw(lines, paper="piece of paper"):
             path += [(*line[0], UP + 8), *[(*p, UP - 2) for p in line], (*line[-1], UP + 8)]  # 2 mm into the paper: the arm gives like a spring
         try:
             stroke(path, LEAN, speed=20)
+            end = "that is the drawing"
             break
         except Exception as no:
-            print(no)
+            end = no
     reach(*corner, UP + 3, LEAN)
     print("Please take the pen by its top: it lets go in five seconds")
     wait(5)
     jaws(32)
-    print("that is the drawing")
+    print(end)
