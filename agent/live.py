@@ -216,7 +216,8 @@ def sentence(line):
 def outcome(said, facts, holds):
     """What a program came to, as an answer: all that it has seen to, whether that was checked, and how it ended. holds: whether the arm still has something in its jaws."""
     lines = [line for line in said.splitlines() if not line.startswith(("There is a hand", "It stopped on the way"))] or ["The desk now:"]
-    moved = {m[1]: short(f"{m[1]} {m[2]}") for m in re.finditer("^move: in a new picture the (.*?) lies (.*)", said, re.M)}
+    moved = {m[1]: short(f"{m[1]} {m[2]}") for m in re.finditer("^move: in a new picture the (.*?) lies (.*)", said, re.M)
+             if not any(fact.startswith(f"{m[1]} ") for fact, _ in facts)}  # that is where it lies in the end
     so, unsure = [*moved.values(), *(fact for fact, so in facts if so and "its own" not in fact)], [fact for fact, so in facts if so is None]
     done, end, all_so = "Done, and checked in a new picture", short(lines[-1], SAYS), lines[-1].startswith("job: all ")
     if all_so and not re.search("^(take|put|jaws): ", said, re.M):
@@ -638,7 +639,10 @@ class Story:
                 new |= dict(code=s["program"], says=says, over=None if s["busy"] else time.time())
                 entry["ended"] = new["over"]
             if any(p[k] != v for k, v in new.items()):
+                stale = p["came"] and outcome(p["came"][1], p["facts"], was.get("holds"))  # the program's answer can get here before its last facts
                 p |= new
+                if stale and entry["answer"] == stale:
+                    entry["answer"] = outcome(p["came"][1], p["facts"], s["holds"])
                 self.touch(entry)
         if (t := s.get("typing")) and (before := was.get("typing")):
             self.typing(before, t)
