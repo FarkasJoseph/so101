@@ -157,10 +157,17 @@ B2 goes first, because training needs the hours.
 - [x] G4. The film of it learning: `agent/logs/films/learning/christmas_eve.mp4`, on this PC only
 - [ ] G5. The candle's lid. `e96dd52`, `705a4e4`, `925f4a3`. It grips the lid and turns it without slipping, but the jar has to be held or taped, or it turns along. In
       simulation it turned a lid 1.4 times in 45 s, 5 of 5 times. Say `unscrew the candle's lid`
-- [ ] G6. Which architecture to bet on: four advocates, a battle and a judge. Running
-- [ ] G7. A new page, on which you can follow what each layer thinks and hands on, tested on viewers who don't know the project. Running
-- [ ] G8. Nine projects side by side, each built, attacked and repaired: faster motion, eyes at camera rate, a formal memory, steering by the wrist camera, trying things out
-      in simulation first, touch, speech, lessons from the log, demos for tomorrow. Running
+- [x] G6. Which architecture to bet on. `844ea0c`: four advocates, a battle and a judge. Code first, language models on top of it, and no VLA in the middle.
+      [agent/ARCHITECTURE.md](agent/ARCHITECTURE.md) has the verdict and the answers to your questions
+- [x] G7. The arm repeated its moves because it thought that things had moved: two looks at the desk mixed up their maps. `e96dd52`, 12 of 12 times before and 0 of 12 since
+- [x] G8. A new page: what you say, what the arm sees and does, and who did what. `bb7b6df`
+- [ ] G9. The same page, until somebody who has never seen it can tell what each layer was given, thinks and hands on. Three newcomers got 58 of 89 questions right. Running
+- [x] G10. Words in the middle of a job change that job. `6d0940c`: in simulation the arm broke off within 2.2 s, and 10 of 10 times the desk came out right
+- [x] G11. Faster motion. `307a5df`: it goes past its poses without stopping. In simulation one move takes 13 s where it took 17 s, at the same top speed. It also pushes less when something is in its way
+- [ ] G12. Eight more projects side by side, each built, attacked and repaired: eyes at camera rate, a memory of who moved what, steering by the wrist camera, trying things out
+      in simulation first, touch, speech, lessons from the log, demos for today. Running
+- [ ] G13. Three more out of what six readers found out about where to go next (`agent/logs/research/next.md`, on this PC only): build what a photo shows, make room between things
+      that touch, and the public test for the SO-101. Running
 
 ## Decisions I made for you
 
