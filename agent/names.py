@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 
 from eyes import REACH
-from hands import FINGER, NEAR, UP, WIDEST, Refused, along, turned
+from hands import FINGER, NEAR, PRESS, UP, WIDEST, Refused, along, turned
 from sight import ANY, BASE, DESK, FLAT, HAND, HARDLY, ITSELF, PAPER, SHAPE, SURE, Sight, cell, grow
 
 ROOM, TIP, BESIDE, GAP = 4, 14, 24, 8  # mm: what an outline can be off, how wide a fingertip is, what it needs beside a thing, and what stays free around one
@@ -215,7 +215,7 @@ class Names(Sight):
         for far, to, by in sorted(places):
             if far < np.inf:
                 try:
-                    rows, _ = self.hands.down(to, jaws + by, wide / 2 + FINGER, up, True, lean)
+                    rows, _ = self.hands.down(to, jaws + by, wide / 2 + FINGER, up - PRESS * bool(lean), True, lean)  # as place() will
                     self.hands.way(over, rows[0])
                     self.hands.way(rows[0], self.hands.home)
                     return np.array(to), up, by
