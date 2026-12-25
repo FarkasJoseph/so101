@@ -36,7 +36,9 @@ and `tasks.py` has them all.
 
 Claude needs some seconds to think, and by then a picture can be old. So before a program starts, plain code compares the desk with the
 last picture Claude got. If something has moved, the arm stays where it is and Claude gets the new picture. On the real arm Claude can also
-wait for that: ask for `when I put the pen down, bring it to the note`. While the arm moves, nothing watches the desk yet.
+wait for that: ask for `when I put the pen down, bring it to the note`. While the arm moves by name (`--names`), `watch.py` watches the desk with
+every picture of the camera: when a hand reaches in, or what the arm is going for isn't where it lay, the arm stops, looks again and goes on
+from there.
 
 Claude never sends joint angles, and it gets no help with what it sees. The code does the geometry, and Claude decides.
 

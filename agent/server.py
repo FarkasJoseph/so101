@@ -41,7 +41,7 @@ from kinematics import Kinematics  # noqa: E402
 from sim_arm import SimClock  # noqa: E402
 from table import HEIGHT, WIDTH, Table  # noqa: E402
 from tasks import TASKS, desk  # noqa: E402
-from tell import PAGE, borrow, tell  # noqa: E402
+from tell import PAGE, borrow, overhear, tell  # noqa: E402
 from typist import PLAIN, SHIFTED, SHOW, Keyboard, Typist  # noqa: E402
 
 PORT = 8013
@@ -306,6 +306,12 @@ class Robot:
         self.things = (self.log if self.sim else HERE) / "things.json"
         if self.names and self.eye:
             self.names.met = json.loads(self.things.read_text("utf-8")) if self.things.exists() else {}
+            if self.webcams:
+                from watch import Watch
+                heard = overhear(bus)  # only this thread can ask the servos
+                bus.sync_read("Present_Position", num_retry=3)
+                self.names.watch = Watch(self.hands, lambda: [heard["Present_Position"][j] for j in arm.ARM])
+                threading.Thread(target=self.names.watch.run, args=(self.webcams[0],), daemon=True).start()
             self.names.look(self.last, self.eye)  # the first look takes seconds
         if self.page:
             self.page.aim(self.last, [])
@@ -383,14 +389,22 @@ class Robot:
         while clock() < end:
             self.wait(.1)
             if self.changed():
-                before = None
-                while before is None or eyes.changes(before, now, self.eye.reach()):  # until whoever does that is done
-                    before = self.camera()
-                    self.wait(1)
-                    now = self.camera()
+                self.calm()
                 if where := self.changed():  # and not just a hand that came and went
                     return where
         return []
+
+    def calm(self):
+        """Waits until whoever does something on the desk is done: until nothing has changed there for a second. A fifth of one is enough if a watcher sees no hand."""
+        if watch := self.names and self.names.watch:
+            while watch.quiet < (30 if watch.hand else 6):
+                self.wait(.03)
+            return
+        before = None
+        while before is None or eyes.changes(before, now, self.eye.reach()):
+            before = self.camera()
+            self.wait(1)
+            now = self.camera()
 
     def wait_for_change(self, seconds):
         self.said, self.hands.stopped = ["Nothing has changed."], False
@@ -541,6 +555,7 @@ class Robot:
                 return self.hands.run(alongside(self.hands.park(back), self.mind(None, None, -np.inf)))
             except Upset as why:
                 self.say(f"It stopped on the way, because {why}")
+                self.calm()
                 self.fresh(fold=False)
 
     def cool(self):
@@ -609,24 +624,29 @@ class Robot:
                 return self.names
             if i == 0:
                 self.say("There is a hand in the arm's reach: it waits until that is gone")
-            self.wait(.3)
+            self.calm()
         raise Refused("there is still a hand in the arm's reach")
 
     def mind(self, name, thing, up):
-        """Runs alongside a move and looks at the desk all the while. Upset once there is a hand in the arm's reach, or that thing has moved. It ends when the
-        fingers come down to `up` (mm over the desk): then the arm hides too much."""
-        with ThreadPoolExecutor(1) as looks:
-            while self.webcams and self.names and self.names.im is not None and self.hands.tip()[2] > up + CLEAR:
-                self.names.held = self.hands.tip() if self.hands.held else None
-                look = looks.submit(self.names.upset, self.webcams[0].im, name, thing)
-                while not look.done():
-                    yield {}
-                if why := look.result():
-                    raise Upset(why)
+        """Runs alongside a move and asks the watcher all the while. Upset once there is a hand in the arm's reach, or that thing isn't where it lay. It ends when
+        the fingers come down to `up` (mm over the desk): then the arm hides too much."""
+        watch = self.names and self.names.watch
+        if watch and isinstance(name, str):
+            watch.follow(name, thing.seen)
+        while watch and self.hands.tip()[2] > up + CLEAR:
+            if why := watch.upset(name):
+                raise Upset(why)
+            yield {}
 
-    def replan(self, why, plan):
-        """After an Upset the arm goes home and looks from there: what it holds would hide a hand that is near it."""
+    def replan(self, why, plan, name, at):
+        """After an Upset: looks again and goes on from there. Only if the arm may hide a part of the thing does it go home first."""
         self.say(f"It stopped on the way, because {why}")
+        self.calm()
+        try:
+            if not self.fresh(fold=False).hides(name, at):
+                return plan()
+        except Refused:  # it hides all of it, or the free places
+            pass
         self.fresh()
         return plan()
 
@@ -651,7 +671,7 @@ class Robot:
                 wide = self.hands.run(alongside(self.hands.pick(a, b, up, closer=None if self.names.took.lean else closer, lean=self.names.took.lean), self.mind(name, thing, up)))
                 break
             except Upset as why:
-                todo = self.replan(why, lambda: self.names.plan(name, at, then, turn))
+                todo = self.replan(why, lambda: self.names.plan(name, at, then, turn), name, at)
             except Refused:
                 self.learn(False)
                 raise
@@ -672,7 +692,7 @@ class Robot:
                 tip = self.hands.run(alongside(self.hands.place(to, up, by), self.mind(name, self.names.find(name, at), up)))
                 break
             except Upset as why:
-                spot = self.replan(why, lambda: self.names.spot(where, name, at, turn))
+                spot = self.replan(why, lambda: self.names.spot(where, name, at, turn), name, at)
             except Refused:  # it lost it on the way
                 self.learn(False)
                 raise
