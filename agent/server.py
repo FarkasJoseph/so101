@@ -12,6 +12,7 @@ the usual way to hand it tools, so another one that speaks MCP can drive too.
 import argparse
 import ast
 import asyncio
+import ctypes
 import json
 import os
 import socket
@@ -675,6 +676,7 @@ class Robot:
             except Refused:  # it lost it on the way
                 self.learn(False)
                 raise
+        self.near = self.pixel(*to)
         self.say(f"put: let go of it {where} the {name}" + f", turned by {by:.0f} deg" * bool(by) + ", but it came down on something early" * bool(tip > up + 8))
 
     def find(self, name):
@@ -693,9 +695,8 @@ class Robot:
             self.fresh()
             todo = self.names.plan(name, at, (where, other), turn)
             try:
-                spot = self.hold(todo, name, at, (where, other), turn)
-                self.lay(spot, where, other, turn=turn)
-                at = self.pixel(*spot[0])
+                self.carry(todo, name, where, other, turn, at)
+                at = self.near
                 if self.fresh().so(name, where, other, turn, at):
                     return self.say(f"move: in a new picture the {name} lies {where} the {other}")
                 why = Refused(f"move: in a new picture the {name} doesn't lie {where} the {other}" + " like that" * (turn is not None))
@@ -704,6 +705,9 @@ class Robot:
             if last or self.hands.holding():
                 raise why
             self.say(f"{why}. Trying again")
+
+    def carry(self, todo, name, where, other, turn=None, at=None):
+        self.lay(self.hold(todo, name, at, (where, other), turn), where, other, turn=turn)
 
     def job(self, *facts, keep=0):
         """Sees to it that they are all so, and that they stay so for `keep` minutes: whenever somebody has changed something on the desk, it looks again. A fact
@@ -725,8 +729,8 @@ class Robot:
 
     def make(self, facts):
         """Goes round until they are all so in the same picture, whatever happens in between: a move can undo another one, and so can a person."""
-        tries, aside = [0] * len(facts), set()
-        while wrong := [(i, at) for i, f in enumerate(facts) for at in ([None] * (not f[0]()) if callable(f[0]) else self.fresh().wrong(*f))]:
+        tries, aside, just = [0] * len(facts), set(), None
+        while wrong := self.wrong(facts, just) or self.wrong(facts):
             # one that can't be done yet may have to wait for another, and if they all wait, one has to get out of the way
             for (i, at), away in [(w, False) for w in sorted(wrong, key=lambda w: tries[w[0]])] + [(w, True) for w in wrong if len(wrong) > 1 and w[0] not in aside and w[1]]:
                 name, *rest = facts[i]
@@ -734,7 +738,8 @@ class Robot:
                     if callable(name):
                         rest[0]()
                     else:
-                        self.move(self.names.one(name), *(("away from", at) if away else rest), at=at)
+                        self.go_on(self.names.one(name), *(("away from", at) if away else rest), at=at)
+                    just = i
                     break
                 except Refused as no:
                     why = no
@@ -742,12 +747,34 @@ class Robot:
                         raise
                     self.say(f"{no}. Something else first")
             else:
-                raise why
+                if just is None:
+                    raise why
+                just = None  # the arm may have hidden a free place
+                continue
             tries[i] += 1
             aside |= {i} if away else set()
             if tries[i] > (3 if callable(name) or self.names.one(name) == name else 12):
                 raise Refused(f"job: that doesn't stay so: {facts[i]}")
         self.say(f"job: all {len(facts)} are so, in one picture")
+
+    def wrong(self, facts, just=None):
+        """[(which fact isn't so, the pixel of what lies wrong, or None if it can't tell)], from home. just: the one that it has seen to a moment ago. Then the arm
+        needn't fold back in between: it looks from where it is, and leaves out that one and all that it may hide."""
+        if just is None:
+            return [(i, at) for i, f in enumerate(facts) for at in ([None] * (not f[0]()) if callable(f[0]) else self.fresh().wrong(*f))]
+        names = self.fresh(fold=False)
+        return [(i, at) for i, f in enumerate(facts) if i != just and not callable(f[0]) for at in names.wrong(*f) if at is not None and not names.hides(f[0], at) and not names.hides(f[2])]
+
+    def go_on(self, name, where, other, turn=None, at=None):
+        """move(), but at first by the last look, and without another one at the end: job() looks anyway."""
+        todo = self.names.plan(name, at, (where, other), turn)
+        try:
+            self.carry(todo, name, where, other, turn, at)
+        except Refused as no:
+            if self.hands.holding():
+                raise
+            self.say(f"{no}. Trying again")
+            self.move(name, where, other, turn, at)
 
     def practice(self, name):
         """Takes it and puts it elsewhere, each time turned another way, until that has worked three times in a row. So it finds out which grips hold."""
@@ -1089,6 +1116,7 @@ def main():
 
     bus = None
     if args.real:
+        ctypes.windll.kernel32.SetPriorityClass(ctypes.c_void_p(-1), 0x8000)  # above normal: on a busy PC, planning a grip took 3 s in place of .1
         input("Clear the desk around the arm, put the arm in its rest pose, then press Enter. ")
         try:
             bus = arm.open_arm(args.serial, args.id)

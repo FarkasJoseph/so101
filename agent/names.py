@@ -8,7 +8,7 @@ import numpy as np
 
 from eyes import REACH
 from hands import FINGER, NEAR, UP, WIDEST, Refused, along, turned
-from sight import ANY, BASE, DESK, FLAT, HAND, ITSELF, PAPER, SHAPE, SURE, Sight, cell, grow
+from sight import ANY, BASE, DESK, FLAT, HAND, HARDLY, ITSELF, PAPER, SHAPE, SURE, Sight, cell, grow
 
 ROOM, TIP, BESIDE, GAP = 4, 14, 24, 8  # mm: what an outline can be off, how wide a fingertip is, what it needs beside a thing, and what stays free around one
 PALM = 40  # mm: how much of a tall thing fits between the fingers
@@ -256,6 +256,10 @@ class Names(Sight):
             if thing.high < .7 * there.high:  # it lies beside it
                 return False
         return bool(np.isfinite(lies(x, y, where, there, give=15)) and (turn is None or abs((now - turn + same / 2) % same - same / 2) < 15))
+
+    def hides(self, name, at=None):
+        """May the arm hide a part of that, where it is now?"""
+        return bool((grow(self.cover(ITSELF, HARDLY), 10) & self.find(self.one(name) if isinstance(name, str) else name, at).seen).any())
 
     def whole(self, name, at=None):
         """find(), but if something was put on that thing and hides a part of it: how it was before."""
