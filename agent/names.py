@@ -16,7 +16,7 @@ WAYS = {"in front of": 0, "left of": 90, "behind": 180, "right of": -90}  # deg,
 FAR = 125  # mm from middle to middle: far left of it, and not just left
 TURNS, TURNING = range(-150, 181, 30), 4  # deg: how it may turn a thing to make it fit, and how many of them are as bad as being a mm further off
 
-Took = namedtuple("Took", "thing at jaws wide up over bare")  # what, where it was taken, their direction, its width there, how far up, from which pose, and what is bare without it
+Took = namedtuple("Took", "thing at jaws wide up over bare")  # what, where it was taken, their direction, its width there, how far up, from which pose, and what was bare then
 
 
 def moved(mask, turn, at, to):
@@ -88,6 +88,8 @@ class Names(Sight):
 
     def grip(self, name, at=None):
         """The two points for Hands.pick(), and how far over the desk to take it (mm)."""
+        if self.hands.holding():
+            raise Refused("it is holding something already: put that down first")
         thing = self.find(name, at)
         self.around(thing)
         up, bare = max(0, thing.high - PALM), self.bare | grow(thing.seen, ROOM)
@@ -100,7 +102,7 @@ class Names(Sight):
             except Refused as no:
                 why = no
                 continue
-            self.took = Took(thing, where, turn, wide, up, rows[0], bare)
+            self.took = Took(thing, where, turn, wide, up, rows[0], self.bare)
             half = (wide / 2 + ROOM) * along(jaws)
             return where - half, where + half, up
         raise Refused(f"I can't take the {name}: {why}")
@@ -108,8 +110,8 @@ class Names(Sight):
     def spot(self, where, name, at=None, turn=None):
         """Where to let go of what grip() was for, how far over the desk (mm), and how far to turn it (deg), so that it lies `where` from that
         thing, and on nothing else."""
-        thing, grip, jaws, wide, up, over, bare = self.took
-        there = self.find(name, at)
+        thing, grip, jaws, wide, up, over, then = self.took
+        there, bare = self.find(name, at), self.bare | grow(thing.seen, ROOM) if self.bare is then else self.bare
         if where == "on":
             up, free = up + max(0, there.high), bare | grow(there.seen | self.paper, ROOM)
             self.around(thing, there)

@@ -69,9 +69,9 @@ class Sight:
 
     def look(self, im, eye):
         """Takes a new picture in, unless nothing has changed on the desk. Returns whether it did."""
-        if self.im is not None and eye is self.eye and not changes(self.im, im, eye.reach()):
+        if self.im is not None and eye is self.eye and not changes(self.im, im, eye.reach()) and self.like(im):
             return False
-        self.im, self.eye = im, eye
+        self.im, self.eye = None, eye  # no picture, until it is through with this one
         x, y = self.x.ravel(), self.y.ravel()
         places = np.c_[x, y, level(eye.desk, x, y) + HIGH]
         self.map, self.ahead = np.float32(eye.pixel(places)).reshape(*SHAPE, 2), ((places - eye.at) @ eye.R[:, 2]).reshape(SHAPE)
@@ -79,9 +79,14 @@ class Sight:
         self.bare = cv2.morphologyEx(np.uint8(self.cover(DESK, SURE) & ~self.cover(ANY, HARDLY)), cv2.MORPH_CLOSE, np.ones((3, 3))) > 0  # without specks
         self.paper, self.hand = self.cover(PAPER, SURE), self.reaching()
         self.high = self.heights(self.near(im))
-        own = grow(self.cover(ITSELF, SURE), 12)
+        self.im, own = im, grow(self.cover(ITSELF, SURE), 12)
         self.shown = [(f"{np.percentile(self.high[m], 80):.0f} mm", self.line(m)) for s, m in self.all(*ANY) if (m & own).mean() < .5 * m.mean()]  # for the page
         return True
+
+    def like(self, im):
+        """Is the desk as bright as in the last picture, everywhere? changes() doesn't mind that, but then a dark thing on a dark desk could come and go."""
+        off = cv2.absdiff(cv2.blur(self.im, (9, 9)), cv2.blur(im, (9, 9))).max(2)
+        return (off * self.eye.reach()).max() < 35
 
     def see(self, im):
         """The picture that all() goes by from now on."""
@@ -154,7 +159,8 @@ class Sight:
         if not found:
             raise Refused(f"I can't see any {name} within reach")
         if len(found) > 1 and at is None:
-            raise Refused(f"there are {len(found)} things that could be the {name}, around the pixels {', '.join(str(self.pixel(t)) for t in found)}: say which with `at`")
+            raise Refused(f"there are {len(found)} things that could be the {name}, around the pixels {', '.join(str(self.pixel(t)) for t in found)}: take() and put() can be told "
+                          "which, with `at`")
         return min(found, key=lambda t: 0 if at is None else np.linalg.norm(t.at - self.eye.place(at, HIGH)))
 
     def near(self, im):

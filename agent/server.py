@@ -338,14 +338,12 @@ class Robot:
 
     def run_fresh(self, program, names=False):
         """run(), but not on an old picture: somebody may have moved something since, or be reaching in. A program that goes by names doesn't mind."""
-        if self.halted:
-            self.safely(lambda: None)  # waits for Go on first: until then somebody may clear the way
-            if self.halted:  # stopped again, or it ran into something
-                return self.answer("run", program)
+        if self.halted and not self.safely(lambda: True):  # it waits for Go on first: until then somebody may clear the way
+            return self.answer("run", program)  # stopped again, or it ran into something
         if where := not names and self.changed():
             self.said = [f"Your program hasn't started: the desk has changed since your last picture, around {', '.join(map(str, where))}. This is how it is now."]
             return self.answer("run", program)
-        return self.run(program)
+        return self.run(program, names)
 
     def wait_for_change(self, seconds):
         end, self.hands.stopped, self.said = time.monotonic() + seconds, False, ["Nothing has changed."]
@@ -362,9 +360,9 @@ class Robot:
                     break
         return self.answer("wait_for_change")
 
-    def run(self, program):
+    def run(self, program, names=False):
         self.program = program  # for the live page
-        self.safely(lambda: self.follow(program))
+        self.safely(lambda: self.follow(program, names))
         return self.answer("run", program)
 
     def safely(self, job, first=""):
@@ -391,8 +389,8 @@ class Robot:
             self.say(f"Lost the arm: {e}")
             self.bus.disconnect(False)  # tick() connects again
 
-    def follow(self, program):
-        """Runs a program, puts the arm away, and says what happened."""
+    def follow(self, program, names=False):
+        """Runs a program, puts the arm away, and says what happened. names: it goes by what it sees now."""
         world = dict(__name__="__main__", pick=self.pick, place=self.place, push=self.push, grab=self.grab, drop=self.drop, watch=self.watch,
                      again=self.again, wait=self.wait, look=self.see, mm=self.mm, pixel=self.pixel, np=np, cv2=cv2, print=self.say)
         if self.small:
@@ -406,7 +404,10 @@ class Robot:
                 exec(compile(f.read_text("utf-8"), f.name, "exec"), world)
         if self.typist:
             world["write"] = self.write
+        self.given = dict(world)
         try:
+            if names:
+                self.fresh()
             exec(compile(program, "<program>", "exec"), world)
         except (Exception, SystemExit) as e:
             line = [f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename == "<program>"] or [getattr(e, "lineno", "?")]
@@ -465,7 +466,7 @@ class Robot:
         if self.names and self.eye:
             try:
                 self.names.glance(self.camera(), self.eye)
-            except (OSError, RuntimeError) as e:  # the camera, or a full graphics card: the next program says so too
+            except Exception as e:  # the camera, or a full graphics card: the next program says so too
                 print(f"Can't look ahead: {e}")
 
     def leave(self):
@@ -599,18 +600,15 @@ class Robot:
         self.lay(self.names.spot(where, name, at, turn), where, name, at, turn)
 
     def lay(self, spot, where, name, at=None, turn=None):
-        def plan():
-            self.names.took = self.names.took._replace(bare=self.names.bare)
-            return self.names.spot(where, name, at, turn)
         while True:
             to, up, by = spot
             self.aim(f"put it {where} the {name}", self.pixel(*to), shapes=[("", self.names.line(self.names.landed(to, by)))])
             try:
-                self.hands.run(alongside(self.hands.place(to, up, by), self.mind(name, self.names.find(name, at), up)))
+                tip = self.hands.run(alongside(self.hands.place(to, up, by), self.mind(name, self.names.find(name, at), up)))
                 break
             except Upset as why:
-                spot = self.replan(why, plan)
-        self.say(f"put: let go of it {where} the {name}" + f", turned by {by} deg" * bool(by))
+                spot = self.replan(why, lambda: self.names.spot(where, name, at, turn))
+        self.say(f"put: let go of it {where} the {name}" + f", turned by {by} deg" * bool(by) + ", but it came down on something early" * bool(tip > up + 8))
 
     def find(self, name):
         names = self.fresh()
@@ -638,6 +636,9 @@ class Robot:
         source = {n.name: ast.get_source_segment(self.program, n) for n in ast.parse(self.program).body if isinstance(n, ast.FunctionDef)}
         if skill.__name__ not in source or not skill.__doc__:
             raise Refused("keep() is for a function of this very program, with a line that says what it does")
+        exec(source[skill.__name__], alone := dict(self.given))  # as all later programs will
+        if lost := {n for n in skill.__code__.co_names if n in skill.__globals__ and n not in alone}:
+            raise Refused(f"keep: a later program won't have {', '.join(sorted(lost))}: put that into the function")
         self.moves.mkdir(exist_ok=True)
         (self.moves / f"{skill.__name__}.py").write_text(source[skill.__name__] + "\n", "utf-8")
         self.say(f"keep: it knows {skill.__name__} from now on")
