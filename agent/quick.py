@@ -118,7 +118,8 @@ class Half:
             for part in said["message"]["content"] if self.layer == 2 and said["type"] in ("assistant", "user") else []:
                 if part["type"] == "tool_result":
                     came = [dict(type="text", text=part["content"])] if isinstance(part["content"], str) else part["content"]
-                    tell(0, "\n".join(c["text"] for c in came if c["type"] == "text"), pictures=[base64.b64decode(c["source"]["data"]) for c in came if c["type"] == "image"])
+                    pictures = [base64.b64decode(c["source"]["data"]) for c in came if c["type"] == "image"]
+                    tell(0, "\n".join(c["text"] for c in came if c["type"] == "text"), pictures=pictures)
                     calls -= 1
                     if not calls:
                         tell(2)
@@ -157,8 +158,8 @@ async def knows(arm):
 
 
 async def do(arm, quick, slow, tell, now, order):
-    """tell(layer, got=...) says that this one is at work from now on, and what it was given for that. tell(layer, text) or tell(layer, program=...) says what it came up
-    with, tell(0) that the code runs that, and tell(0, text, pictures=...) what came back from it. now: see meanwhile()."""
+    """tell(layer, got=...) says that this one is at work from now on, and what it was given for that. tell(layer, text) or tell(layer, program=...) says what
+    it came up with, tell(0) that the code runs that, and tell(0, text, pictures=...) what came back from it. now: see meanwhile()."""
     ask, tries = order, 0
     for again in range(3):
         answer = await asyncio.to_thread(quick.ask, ask, tell)

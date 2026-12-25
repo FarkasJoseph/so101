@@ -59,7 +59,7 @@ NUMBERS = [  # what a program of Claude's prints, for somebody who doesn't think
     (r"(at|away from) the \(\d+, \d+\)", r"\1 the marked place"),
     (r"^(.*?):? ?\[\]$", lambda m: f"no {m[1]}" if m[1] else "not found"),
     (r"^\{\}$", ""),
-    (r"^([^\d\[]*?):? ?\[\(\d+, \d+\)\]", r"\1 found"),
+    (r"^([^\d\[]*?):? ?\[\(\d+, \d+\)\]", lambda m: f"{m[1]} found".strip()),
     (r"(?<![\[,]) \(\d+, \d+\)", ""),
 ]
 SHORT = [  # what server.py and typist.py say, as short as the page wants it. Nothing at all where the state says it already
@@ -68,7 +68,8 @@ SHORT = [  # what server.py and typist.py say, as short as the page wants it. No
     (r"Somebody stopped the arm.*", "somebody stopped it"),
     (r"keep: it knows (\w+) from now on: (.*)", r"for next time, to Haiku: \1, a new move. \2"),
     (r"about: it remembers the (.*?): (.*)", r"for next time, to Opus: about the \1: \2"),
-    (r"take: holding the .* where it is (about \d+ mm wide). It has held (.*) times so far", r"holding it where it is \1. The code remembers this grip: \2 have held so far"),
+    (r"take: holding the .* where it is (about \d+ mm wide). It has held (.*) times so far",
+     r"holding it where it is \1. The code remembers this grip: \2 have held so far"),
     (r"(.*)\. The (program ended there|next program first).*", r"\1"),
     (r"(Line \d+: )?(RuntimeError|ValueError)\('(.*)'\)", r"\1\3"),
     (rf"(Line \d+: )?({MOVES}): ", r"\1"),
@@ -84,15 +85,17 @@ SAYS = [  # and what the last line of a program comes to, for somebody who asked
     (r"(Line \d+: )?(.*)\. The (program ended there|next program first).*", r"\2"),
     (rf"({MOVES}): ", ""),
 ]
-WRONG = re.compile("Trying again|Another way|until something changes|ended there(?!, because somebody wants)|Somebody stopped|next program first|nothing between|nobody took|was stuck|Lost the arm")
+WRONG = re.compile("Trying again|Another way|until something changes|ended there(?!, because somebody wants)|Somebody stopped|next program first|"
+                   "nothing between|nobody took|was stuck|Lost the arm")
 NEWS = {  # what quick.py puts in front of an order: how it begins, and what that is
-    "(That ended with": "how the last program ended", "(Opus took": "Opus's last answer", "(The arm also knows": "the learnt moves", "(Things that": "the names of the things it has met",
-    "(The person asked": "what Haiku ran before and how that ended"}
+    "(That ended with": "how the last program ended", "(Opus took": "Opus's last answer", "(The arm also knows": "the learnt moves",
+    "(Things that": "the names of the things it has met", "(The person asked": "what Haiku ran before and how that ended"}
 CALLS = dict(  # what a program can call, in words. {0}: the first thing that it is about
-    move="put {0} {1} {2}", take="take {0}", put="put it {0} {1}", give="hand you {0}", practice="find out which grips hold {0}", find="look for {0}", outline="measure {0}",
-    lies="look whether {0} lies {1} {2}", changed="wait until somebody changes something", keep="keep a new move for later", about="write down something about {0}", pick="pick something up",
-    place="put it down", push="push something", grab="take hold of something", drop="let go", reach="go somewhere over the desk", sink="go down", feel="feel its way somewhere",
-    stroke="go along a line", twist="turn what it holds", jaws="open or shut the jaws", snap="take a picture for Opus", look="look at the desk", write="type a text")
+    move="put {0} {1} {2}", take="take {0}", put="put it {0} {1}", give="hand you {0}", practice="find out which grips hold {0}", find="look for {0}",
+    outline="measure {0}", lies="look whether {0} lies {1} {2}", changed="wait until somebody changes something", keep="keep a new move for later",
+    about="write down something about {0}", pick="pick something up", place="put it down", push="push something", grab="take hold of something", drop="let go",
+    reach="go somewhere over the desk", sink="go down", feel="feel its way somewhere", stroke="go along a line", twist="turn what it holds",
+    jaws="open or shut the jaws", snap="take a picture for Opus", look="look at the desk", write="type a text")
 
 
 def names():
@@ -214,8 +217,8 @@ def outcome(said, facts, holds):
 
 
 def plain(program, moves):
-    """What a program does, in words: its calls one after the other, and of a function what that says of itself. moves: {name: that} of those that it has learnt. The page
-    has the program itself too, since this goes by a rule and can miss something."""
+    """What a program does, in words: its calls one after the other, and of a function what that says of itself. moves: {name: that} of those that it has
+    learnt. The page has the program itself too, since this goes by a rule and can miss something."""
     try:
         steps = ast.parse(program).body
     except SyntaxError:
@@ -225,17 +228,20 @@ def plain(program, moves):
     def thing(arg):
         if not isinstance(arg, ast.Constant):
             return "a free place" if "room(" in ast.unparse(arg) else "a marked place" if isinstance(arg, ast.Tuple) else "something"
-        return str(arg.value) if re.fullmatch(r"(every|all) .*|on|at|behind|(far )?(left|right) of|in front of|next to|away from|.*\d", str(arg.value)) else f"the {arg.value}"
+        bare = re.fullmatch(r"(every|all) .*|on|at|behind|(far )?(left|right) of|in front of|next to|away from|.*\d", str(arg.value))
+        return f"{'' if bare else 'the '}{arg.value}"
 
     def words(call):
         if call.func.id == "job":
             facts = [CALLS["move"].format(*map(thing, fact.elts)) if len(getattr(fact, "elts", ())) > 2 else "see to something" for fact in call.args]
-            return " and ".join(facts or ["put down what it still holds"]) + "".join(f", and keep it so for {ast.unparse(k.value)} min" for k in call.keywords if k.arg == "keep")
+            keep = [f", and keep it so for {ast.unparse(k.value)} min" for k in call.keywords if k.arg == "keep"]
+            return " and ".join(facts or ["put down what it still holds"]) + "".join(keep)
         if call.func.id in moves:
             does = re.split(r"(?<=[\w)])\.(?: |$)|\n", moves[call.func.id])[0]
             return ast.get_source_segment(program, call) + f": {does[:1].lower()}{does[1:]}" * bool(does)
         return CALLS[call.func.id].format(*map(thing, call.args), *["something"] * 3)
-    calls = [n for step in steps if not isinstance(step, ast.FunctionDef) for n in ast.walk(step) if isinstance(n, ast.Call) and getattr(n.func, "id", "") in {"job", *moves, *CALLS}]
+    calls = [n for step in steps if not isinstance(step, ast.FunctionDef) for n in ast.walk(step)
+             if isinstance(n, ast.Call) and getattr(n.func, "id", "") in {"job", *moves, *CALLS}]
     said = [*dict.fromkeys(map(words, sorted(calls, key=lambda n: (n.lineno, n.col_offset))))]
     return ("; then " if any(": " in words for words in said) else ", then ").join(said[:4]) + ", and more" * (len(said) > 4) or "only work something out"
 
@@ -243,14 +249,16 @@ def plain(program, moves):
 def gist(got):
     """What Haiku or Opus got with somebody's words, in short."""
     news = [what for begins, what in NEWS.items() if re.search(rf"^{re.escape(begins)}", got, re.M)]
-    return ("your words, said while the arm is at something" if "(Meanwhile)" in got else "your order" if news else "your order and nothing else") + ", with " * bool(news) + ", ".join(news)
+    what = "your words, said while the arm is at something" if "(Meanwhile)" in got else "your order" if news else "your order and nothing else"
+    return what + ", with " * bool(news) + ", ".join(news)
 
 
 def part(layer, program="", says="", got=None):
-    """What a layer got (in short and in full) and comes up with, words or a program, and for a program then what the server does and what came back. program: one that is
-    there already. says: what that does, in words."""
+    """What a layer got (in short and in full) and comes up with, words or a program, and for a program then what the server does and what came back.
+    program: one that is there already. says: what that does, in words."""
     now = time.time()
-    return dict(layer=layer, got=got, gives=None, thinks=False, text="", code=program, says=says, came=None, began=now, ended=now if program else None, facts=[], steps=[], then="", rows=[], over=None)
+    return dict(layer=layer, got=got, gives=None, thinks=False, text="", code=program, says=says, came=None, began=now, ended=now if program else None,
+                facts=[], steps=[], then="", rows=[], over=None)
 
 
 class Story:
@@ -269,7 +277,8 @@ class Story:
         self.spots = []  # where the tip landed, in keys
         self.into, self.loop = None, None  # quick.py's meanwhile(), and where that runs
         self.orders, self.awake = Queue(), None  # for quick.py's layers. None: they sleep until somebody clicks into the box. False: they are waking up
-        self.turn, self.next, self.asks = None, None, ""  # the order that is at work, what takes its place once the arm is up, and what the last one needs from somebody
+        self.turn, self.asks = None, ""  # the order that is at work, and what the last one needs from somebody
+        self.next = None  # what somebody has said since, that takes its place once the arm is up
         self.moves, self.seen = {}, {}  # what each learnt move does, and the pictures that Opus got
         self.running = None  # the server's program: (its entry, its part, when it began)
         self.lock = threading.RLock()  # the server and quick.py tell this on threads of their own
@@ -352,7 +361,7 @@ class Story:
                 return self.touch(entry)
 
     def tell(self, layer, text="", program="", got="", thinks=False, pictures=(), entry=None):
-        """quick.py says which layer is at work from now on, or what came of that: see its do(). entry: what these words are about, if not the order that is at work."""
+        """quick.py says which layer is at work from now on, or what came of that: see its do(). entry: what that is about, if not the order that is at work."""
         with self.lock:
             now, entry = time.time(), entry or self.turn
             parts = entry["parts"]
@@ -382,10 +391,8 @@ class Story:
         self.seen = dict([*self.seen.items(), *zip(ids, pictures)][-200:])
         lines = [re.sub(r"^Line \d+: ", "", short(line)) for line in text.splitlines() if not line.startswith(("This is a simulation", "The desk now"))]
         last = ([""] + [line for line in lines if line])[-1]
-        if re.search("^It (knows|has met) ", text, re.M):
-            brief = "what the arm has learnt so far"
-        else:
-            brief = "that this is kept for next time" if last.startswith("for next time") else last and f"“{last}”"
+        brief = ("what the arm has learnt so far" if re.search("^It (knows|has met) ", text, re.M)
+                 else "that this is kept for next time" if last.startswith("for next time") else last and f"“{last}”")
         p |= dict(came=[brief, text, ids, bool(WRONG.search(text.splitlines()[-1]))], over=time.time())
         entry["answer"] = outcome(text, p["facts"], self.was and self.was.get("holds"))
         self.touch(entry)
@@ -479,8 +486,8 @@ class Story:
                 self.away = self.touch(self.away) and None
             self.status = status
             down = self.down if time.monotonic() - self.pressed_at < .3 else []
-            self.message = json.dumps(dict(status=status, down=down, right=self.right, state=self.was, spots=self.spots[-80:], awake=self.awake, busy=bool(self.turn), asks=self.question(), now=time.time(),
-                                           key=status[0] == "typing" and wanted(self.was["typing"])))
+            self.message = json.dumps(dict(status=status, down=down, right=self.right, state=self.was, spots=self.spots[-80:], awake=self.awake, busy=bool(self.turn),
+                                           asks=self.question(), now=time.time(), key=status[0] == "typing" and wanted(self.was["typing"])))
             self.n += 1
 
     def hear(self, sender, s):
@@ -547,7 +554,8 @@ class Story:
         if s["button"]:  # it may have said what for
             if not s["button"][1].startswith(("Go on", "Done", "Let it come")):
                 return you("What it goes for is marked in the picture.")
-            return you(sentence(re.sub("^(watch|write): ", "", last)) or f"Next: {self.running[1]['says']}\nIs the way clear? The arm moves as soon as you press this.")
+            coming = f"Next: {self.running[1]['says']}\nIs the way clear? The arm moves as soon as you press this."
+            return you(sentence(re.sub("^(watch|write): ", "", last)) or coming)
         if not s["busy"]:
             if s["bumped"]:
                 return "bumped", "bumped", "It ran into something. Look what it hit, and clear the way.", go
@@ -594,7 +602,8 @@ class Story:
                       for since, what, said in s["steps"] if said or time.time() - since > .3]
             new = dict(facts=s["facts"], steps=steps[-200:], then=s.get("then", ""))  # it may play for hours
             if entry["kind"] == "program":
-                new |= dict(code=s["program"], says=p["says"] if p["code"] == s["program"] else plain(s["program"], self.moves), over=None if s["busy"] else time.time())
+                says = p["says"] if p["code"] == s["program"] else plain(s["program"], self.moves)
+                new |= dict(code=s["program"], says=says, over=None if s["busy"] else time.time())
                 entry["ended"] = new["over"]
             if any(p[k] != v for k, v in new.items()):
                 p |= new
@@ -714,16 +723,17 @@ def site(webcams, story):
         return Response(webcam.frame, media_type="image/jpeg", headers={"Cache-Control": "no-store", "Cross-Origin-Resource-Policy": "same-origin"})
 
     async def seen(request):
-        frame = story.seen.get(request.path_params["n"])
-        return Response(frame, media_type="image/jpeg", headers={"Cross-Origin-Resource-Policy": "same-origin"}) if frame else PlainTextResponse("That one isn't here any more.", 404)
+        if frame := story.seen.get(request.path_params["n"]):
+            return Response(frame, media_type="image/jpeg", headers={"Cross-Origin-Resource-Policy": "same-origin"})
+        return PlainTextResponse("That one isn't here any more.", 404)
 
     async def note(request):
         story.add("note", (await request.body()).decode("utf-8", "replace"))
         return PlainTextResponse("It is on the page.\n")
 
     mimetypes.add_type("text/javascript", ".js")  # Windows may have another idea
-    pages = Starlette(routes=[WebSocketRoute("/feed", feed), *(Route(f"/{which}.jpg", picture) for which in webcams), Route("/seen/{n:int}.jpg", seen), Route("/note", note, methods=["POST"]),
-                              Mount("/model", StaticFiles(directory=HERE.parent / "model")), Mount("/", Files(directory=HERE / "page", html=True))])
+    pages = Starlette(routes=[WebSocketRoute("/feed", feed), *(Route(f"/{which}.jpg", picture) for which in webcams), Route("/note", note, methods=["POST"]),
+                              Route("/seen/{n:int}.jpg", seen), Mount("/model", StaticFiles(directory=HERE.parent / "model")), Mount("/", Files(directory=HERE / "page", html=True))])
 
     async def app(scope, receive, send):
         if scope["type"] == "lifespan" or ours(scope):

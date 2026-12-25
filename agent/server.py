@@ -304,7 +304,8 @@ class Robot:
         self.log = Path(args.log or HERE / "logs" / time.strftime("%Y-%m-%d_%H%M%S"))
         self.log.mkdir(parents=True, exist_ok=True)
         self.typist, self.program = None, ""
-        self.steps, self.facts, self.then = [[time.time(), "", []]], [], ""  # for the live page: [since when, what it does, what it said about that], [what a job sees to, is it so], and what comes next
+        self.steps, self.facts = [[time.time(), "", []]], []  # for the live page: [since when, what it does, what it said about that], and [what a job sees to, is it so]
+        self.then = ""  # and what it does next
         if not self.sim and args.wrist is None:  # for the keys the wrist has to turn further than the camera's cable goes
             self.typist = Typist(self.hands, Keyboard(), HERE.parent / "calibration" / "keyboard.json", self.interrupt)
         elif self.sim and "keyboard" in bus.at:
@@ -689,7 +690,8 @@ class Robot:
         """Does what plan() came up with. Returns the spot for lay()."""
         while True:
             (a, b, up, spot), thing = todo, self.names.took.thing
-            self.aim(f"take the {name}", self.pixel(*a), self.pixel(*b), shapes=[(name, self.names.line(thing.seen))], then=then and f"{down(*then)}, and look whether that is right")
+            after = then and f"{down(*then)}, and look whether that is right"
+            self.aim(f"take the {name}", self.pixel(*a), self.pixel(*b), shapes=[(name, self.names.line(thing.seen))], then=after)
             closer = self.sits and thing.high > TALL and (lambda: self.names.closer(self.wrist(), self.carried(), name, thing))
             try:
                 wide = self.hands.run(alongside(self.hands.pick(a, b, up, closer=None if self.names.took.lean else closer, lean=self.names.took.lean), self.mind(name, thing, up)))

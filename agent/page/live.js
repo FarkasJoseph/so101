@@ -15,9 +15,9 @@ const tell = what => line.send(JSON.stringify(what));
 // --- the pictures ---
 
 const twin = new Twin($("#twin div"), name), places = [$("#high"), $("#low")], busy = [];
-const own = [-Infinity, -Infinity];
+const own = [-Infinity, -Infinity];  // when the robot's own pictures came last, from the desk and from its wrist: these go before the webcams'
 let webcams = [{}, {}];
-const robots = place => performance.now() - own[place] < (webcams[place].wrong === "isn't used" ? 1e9 : 2000);  // the robot's own pictures, from the desk and from its wrist, go before the webcams'
+const robots = place => performance.now() - own[place] < (webcams[place].wrong === "isn't used" ? 1e9 : 2000);
 async function picture(data) {
   const i = new Uint8Array(data, 0, 1)[0], place = i > 1 ? i - 2 : i === 0 && webcams[1].lent ? 1 : i;
   if (i > 1) own[place] = performance.now();
@@ -111,7 +111,10 @@ document.onmousedown = e => { if (e.target.closest("button, summary")) e.prevent
 const box = $("#box textarea"), PLAINER = [[/[\u2018\u2019\u201a\u2032]/g, "'"], [/[\u201c\u201d\u201e\u2033]/g, '"'], [/[\u2010-\u2015\u2212]/g, "-"], [/\u2026/g, "..."], [/\u00a0/g, " "], [/\r\n?/g, "\n"]];
 const types = () => !!last?.state?.typing && (!last.state.names || $("#type").checked);
 let sendable = true;
-const turn = () => { const all = [...shown.values()].filter(e => e.how && e.t.kind === "order"); return (all.findLast(e => !e.t.ended) ?? all.at(-1))?.t; };  // the order that is at work, or was last
+function turn() {  // the order that is at work, or was last
+  const all = [...shown.values()].filter(e => e.how && e.t.kind === "order");
+  return (all.findLast(e => !e.t.ended) ?? all.at(-1))?.t;
+}
 function boxed({ state: s, status: [which], busy, awake, asks }) {
   const off = which === "off" || !s, mute = !off && !s.names && !s.typing, hot = Object.entries(s?.heard.Present_Temperature ?? {}).filter(([, C]) => C >= 50);
   const at_it = !off && s.busy && s.steps.some(([, what]) => what === "type");  // then the box is away: what the arm types must not get in there
@@ -123,10 +126,13 @@ function boxed({ state: s, status: [which], busy, awake, asks }) {
   $("#keys").hidden = off || !s.typing || at_it;
   $("#type").parentNode.hidden = $("#layers").hidden = !off && !s.names, $("#moved").parentNode.hidden = !types();
   const say = off ? "the arm's server isn't running" : mute ? "start the server with --names to tell it here what to do" : types() ? "what the arm should type"
-    : awake === false ? "it is waking up: some seconds. You can write already" : asks ? "your answer" : busy ? turn()?.parts.at(-1)?.layer === 1 ? "say what should be different, or what comes next" : "what next? That waits until this is done" : `tell it what to do${PHONE.matches ? "" : ", like: put the eraser on the note"}`;
+    : awake === false ? "it is waking up: some seconds. You can write already" : asks ? "your answer"
+    : busy ? turn()?.parts.at(-1)?.layer === 1 ? "say what should be different, or what comes next" : "what next? That waits until this is done"
+    : `tell it what to do${PHONE.matches ? "" : ", like: put the eraser on the note"}`;
   if (box.placeholder !== say) box.placeholder = say;
   sendable = !off && !(types() && (s.busy || busy)), $("#state span").className = "";  // a text to type can't wait its turn
-  put($("#state span"), off && box.value ? "it can't be sent now, and stays in the box" : !off && types() ? compose(s.typing) : hot.map(([joint, C]) => `${JOINTS[joint]} ${C} °C`).join(", "));
+  put($("#state span"), off && box.value ? "it can't be sent now, and stays in the box" : !off && types() ? compose(s.typing)
+    : hot.map(([joint, C]) => `${JOINTS[joint]} ${C} °C`).join(", "));
 }
 function compose({ signs, sticky }) {
   const text = box.value, can = new Set([...Object.keys(signs), ...Object.values(signs), " ", "\n"]);
@@ -165,41 +171,49 @@ function lasting(from, to, el = make("time")) {  // tick() goes on with those th
 }
 const WHO = ["the code", "Haiku", "Opus"];
 const more = (gist, ...all) => make("details", {}, make("summary", {}, gist), ...all);  // the rest at a click
-const full = (gist, text, pictures = []) => more(gist, make("p", { textContent: text }), ...pictures.map(n => make("img", { src: `seen/${n}.jpg`, loading: "lazy" })));
+const full = (gist, text, pictures = []) =>
+  more(gist, make("p", { textContent: text }), ...pictures.map(n => make("img", { src: `seen/${n}.jpg`, loading: "lazy" })));
 function back(last, text, pictures) {  // what came back from a program: a picture or more, and the end of what it said
   const n = text.split("\n").length, lines = n > 1 && last.startsWith("“") ? `${n} lines, the last ${last}` : last;
   return full([["", "a picture"][pictures.length] ?? `${pictures.length} pictures`, lines].filter(Boolean).join(" and "), text, pictures);
 }
-const thinking = (t, p) => t.parts.some(q => q.layer === p.layer && q.came) ? "thinks about what came back" : p.layer === 1 ? "turns that into moves" : "works out how to do that";
+const thinking = (t, p) => t.parts.some(q => q.layer === p.layer && q.came) ? "thinks about what came back"
+  : p.layer === 1 ? "turns that into moves" : "works out how to do that";
 const step = (what, note) => [what, make("small", { textContent: note })];
 const facts = all => all.map(([fact, so]) => make("span", { className: so ? "so" : "" }, `${so ? "✓" : so === null ? "◐" : "○"} ${fact}`, so === null ? make("small", { textContent: "moved, not checked yet" }) : ""));
 function program(says, text, bad) {  // in words, and then the line that it is at, or ended at: see tick()
-  const long = text.includes("\n"), line = make("div", { className: long && bad ? "line no" : "line", code: text, rest: long ? bad ? text.split("\n")[bad - 1].trim() : "" : says.includes(text) ? "" : text });
-  put(line, line.rest);
-  return [long ? more(says, code(text, bad)) : says, line];
+  const long = text.includes("\n"), rest = !long ? says.includes(text) ? "" : text : bad ? text.split("\n")[bad - 1].trim() : "";
+  return [long ? more(says, code(text, bad)) : says, make("div", { className: long && bad ? "line no" : "line", textContent: rest, code: text, rest })];
 }
 function rows(t) {  // the lines of the log: [class, who to whom, from, to, the function that draws it, what that gets]
   const all = [];
   t.parts.forEach((p, i) => {
     const who = WHO[p.layer] ?? "you", last = p.text.replace(/\n+/g, "\n");
     if (p.got) all.push(["", `you to ${who}`, 0, 0, full, ...p.got]);
-    const nth = t.parts.slice(0, i + 1).filter(q => q.code && p.says && q.says === p.says).length;
-    if (p.code) all.push(["program", t.kind === "order" ? `${who} to the code` : "from elsewhere", p.layer && p.began, p.ended, program, (nth > 1 ? `the ${nth}${["nd", "rd"][nth - 2] ?? "th"} time: ` : "") + (p.says ?? p.code.split("\n").at(-1)), p.code.trimEnd(), p.steps.map(([, , note]) => +/^Line (\d+): /m.exec(note)?.[1]).find(n => n)]);
-    else if (!p.ended) all.push(["", who, p.began, 0, String, thinking(t, p)]);
+    if (p.code) {
+      const nth = t.parts.slice(0, i + 1).filter(q => q.code && q.says === p.says).length, again = nth > 1 ? `the ${nth}${["nd", "rd"][nth - 2] ?? "th"} time: ` : "";
+      const bad = p.steps.map(([, , note]) => +/^Line (\d+): /m.exec(note)?.[1]).find(n => n);
+      all.push(["program", t.kind === "order" ? `${who} to the code` : "from elsewhere", p.layer && p.began, p.ended, program, again + p.says, p.code.trimEnd(), bad]);
+    } else if (!p.ended) all.push(["", who, p.began, 0, String, thinking(t, p)]);
     else if (p.gives) all.push(["", `${who} to Opus`, p.began, p.ended, full, `${last}: ${p.gives[0]}`, p.gives[1]]);
     else if (p.thinks) all.push(["short thought", who, p.began, p.ended, full, `thought: ${last}`, last]);
     else all.push([p.text === t.answer ? "" : "words", `${who} to you`, p.began, p.ended, String, p.text === t.answer ? "the answer" : last]);
     if (p.facts.length) all.push(["step facts", "", 0, 0, facts, p.facts]);
     const kept = [];
     for (let i = 0, n; i < p.steps.length; i += n) {
-      for (n = 1; p.steps[i + n]?.[1] === p.steps[i][1];) n++;  // the same again and again is one line
-      const same = p.steps.slice(i, i + n), notes = same.flatMap(([, , note]) => note.replace(/^Line \d+: /gm, "").split("\n")).filter(note => note && !(note.startsWith("for next time") && kept.push(note)));
-      const none = notes.filter(note => note.startsWith("no ")), found = none.length > 3 ? [...notes.filter(note => !none.includes(note)), `${none.length} other names not found`] : notes;
-      all.push([`step${same.some(([, , , wrong]) => wrong) ? " no" : ""}`, "", p.steps[i][0], p.steps[i + n]?.[0] ?? p.over, step, p.steps[i][1] + (n > 1 ? `, ${n} times` : ""), found.join(found.some(note => note.length > 40) ? "\n" : ", ")]);
+      const [from, what] = p.steps[i];
+      for (n = 1; p.steps[i + n]?.[1] === what;) n++;  // the same again and again is one line
+      const same = p.steps.slice(i, i + n), said = same.flatMap(([, , note]) => note.replace(/^Line \d+: /gm, "").split("\n")).filter(note => note);
+      kept.push(...said.filter(note => note.startsWith("for next time")));
+      const none = said.filter(note => note.startsWith("no ")), notes = said.filter(note => !kept.includes(note) && !(none.length > 3 && none.includes(note)));
+      if (none.length > 3) notes.push(`${none.length} other names not found`);
+      all.push([`step${same.some(([, , , wrong]) => wrong) ? " no" : ""}`, "", from, p.steps[i + n]?.[0] ?? p.over, step, what + (n > 1 ? `, ${n} times` : ""),
+        notes.join(notes.some(note => note.length > 40) ? "\n" : ", ")]);
     }
     if (p.then && !p.over) all.push(["step then", "", 0, 0, String, `next: ${p.then}`]);
     for (const { kind, text } of p.rows) all.push([`step ${kind}`, "", 0, 0, String, text]);
-    for (const [, to, what] of kept.map(note => /^for next time, to (\w+): ([^]*)/.exec(note))) all.push(["words", `${who} to ${to === who ? "itself" : to}`, 0, 0, String, `for next time: ${what}`]);
+    for (const [, to, what] of kept.map(note => /^for next time, to (\w+): ([^]*)/.exec(note)))
+      all.push(["words", `${who} to ${to === who ? "itself" : to}`, 0, 0, String, `for next time: ${what}`]);
     if (p.came) all.push([p.came[3] ? "short no" : "short", `the code to ${who}`, 0, 0, back, ...p.came.slice(0, 3)]);
   });
   return all;
@@ -209,7 +223,8 @@ function draw(ol, rows) {  // only the lines that are new: in the others somebod
   for (const li of [...ol.children]) if (!sums.includes(li.sum)) li.remove();
   rows.forEach(([kind, who, from, to, inside, ...what], i) => {
     if (ol.children[i]?.sum === sums[i]) return;
-    const li = make("li", { className: kind + (from && !to ? " now" : ""), sum: sums[i] }, make("b", { textContent: who }), make("div", {}, ...[inside(...what)].flat()), lasting(from, to));
+    const li = make("li", { className: kind + (from && !to ? " now" : ""), sum: sums[i] });
+    li.append(make("b", { textContent: who }), make("div", {}, ...[inside(...what)].flat()), lasting(from, to));
     ol.insertBefore(li, ol.children[i] ?? null);
     middle($(".bad", li));
   });
@@ -220,13 +235,15 @@ function blank() {
   return { asked, at, said, took, li: make("li", {}, asked, at, said, took) };
 }
 function entry(t) {
-  const e = shown.get(t.id) ?? blank(), { li, asked, at, said, took } = e, p = t.parts.at(-1), text = t.text || (p?.says ?? p?.code.split("\n")[0]), waits = t.kind === "order" && !t.began;
+  for (const p of t.parts) p.says ??= p.code.trimEnd().split("\n").at(-1);  // an old recording has no words for it
+  const e = shown.get(t.id) ?? blank(), { li, asked, at, said, took } = e, p = t.parts.at(-1), text = t.text || p?.says, waits = t.kind === "order" && !t.began;
   shown.set(t.id, Object.assign(e, { t }));
   if (t.kind === "dropped") return li.remove();
   if (p && t.began && !e.how) {
     const aside = t.ended && turn()?.ended === null;  // somebody said that while the arm is at something else
     if (!aside) for (const { how } of shown.values()) if (how) how.open = false;  // the earlier ones fold up
-    e.how = make("details", { className: "how", open: !aside, ontoggle: () => e.how.querySelectorAll(".bad").forEach(middle) }, make("summary", {}, make("span"), make("time")), make("ol"));
+    e.how = make("details", { className: "how", open: !aside, ontoggle: () => e.how.querySelectorAll(".bad").forEach(middle) });
+    e.how.append(make("summary", {}, make("span"), make("time")), make("ol"));
     attach(e);
   }
   if (e.how) put($("summary span", e.how), text), lasting(t.began, t.ended, $("summary time", e.how)), draw($("ol", e.how), rows(t));
@@ -238,8 +255,9 @@ function entry(t) {
   if (t.kind === "order" && !waits) {
     const [, answer, asks] = /^([^]*?)(\bPlease\b[^]*)?$/.exec(t.answer), words = t.parts.findLast(p => p.layer === 2 && p.text && !p.thinks)?.text;
     const now = !p ? "" : !p.ended ? `${WHO[p.layer]} ${thinking(t, p)}` : p.steps.length ? doing(p.steps.at(-1)[1] || "start") : "starting as soon as the arm is up";
-    if (t.ended) said.replaceChildren(make("b", { textContent: t.by ? `${WHO[t.by]}: ` : "" }), answer.replace(/\n+/g, "\n"), make("span", { textContent: asks ?? "" }));
-    else said.replaceChildren(...words ? [make("b", { textContent: "Opus: " }), `${words}\n`] : [], make("i", { textContent: now }), make("small", { textContent: p?.then && !p.over ? `. Next: ${p.then}` : "" }));
+    const next = p?.then && !p.over ? `. Next: ${p.then}` : "", by = who => make("b", { textContent: who ? `${WHO[who]}: ` : "" });
+    if (t.ended) said.replaceChildren(by(t.by), answer.replace(/\n+/g, "\n"), make("span", { textContent: asks ?? "" }));
+    else said.replaceChildren(...words ? [by(2), `${words}\n`] : [], make("i", { textContent: now }), make("small", { textContent: next }));
     lasting(t.began, t.ended, took);
   }
   if (!li.parentNode) $("#talk").append(li);
@@ -248,16 +266,22 @@ function entry(t) {
 const layers = [...document.querySelectorAll("#layers li")], at = {};  // at: the line that a program is at
 function tick({ now, state: s, awake }) {  // the clocks, what waits, who is at what, and the line that a program is at
   for (const el of document.querySelectorAll("time[data-from]")) put(el, secs(Math.max(0, now - el.dataset.from)));
-  const watches = s?.busy && s.steps.at(-1)[1].startsWith("watch the desk");
-  for (const { t, at } of shown.values()) if (t.kind === "order" && !t.began) at.lastChild.hidden = !!t.parts.length, put(at.firstChild, !awake ? "it is waking up" : t.parts.length ? "Haiku reads it" : watches ? "waits until the watching is over. Stop ends that now" : "waits until that is done");
+  const until = s?.busy && s.steps.at(-1)[1].startsWith("watch the desk") ? "waits until the watching is over. Stop ends that now" : "waits until that is done";
+  for (const { t, at } of shown.values()) if (t.kind === "order" && !t.began) {
+    at.lastChild.hidden = !!t.parts.length;
+    put(at.firstChild, !awake ? "it is waking up" : t.parts.length ? "Haiku reads it" : until);
+  }
   const t = turn(), parts = t?.parts ?? [], spent = [0, 0, 0];
   for (const p of parts) if (p.layer) spent[p.layer] += (p.ended ?? now) - p.began;
-  const waited = parts.flatMap(p => p.steps.map(([from, what], i) => what === "wait for you" ? (p.steps[i + 1]?.[0] ?? p.over ?? now) - from : 0)).reduce((a, b) => a + b, 0);
+  let waited = 0;
+  for (const p of parts) p.steps.forEach(([from, what], i) => { if (what === "wait for you") waited += (p.steps[i + 1]?.[0] ?? p.over ?? now) - from; });
   if (t) spent[0] = Math.max(0, (t.ended ?? now) - t.began - spent[1] - spent[2] - waited);  // the code has all the rest
   layers.forEach((li, i) => {
-    const p = i ? parts.findLast(p => p.layer === i) : parts.findLast(p => p.code), busy = p && (i ? !p.ended : !p.over);
+    const p = parts.findLast(p => i ? p.layer === i : p.code), busy = p && !(i ? p.ended : p.over);
     li.className = busy ? "now" : "", put($("time", li), spent[i] > .05 ? `${secs(spent[i])} in all` : "");
-    put($("p", li), !p ? t && i ? "not needed so far" : "" : i ? busy ? thinking(t, p).replace("how to do that", `“${t.text}”`) : p.code ? `asked the code: ${p.says}` : p.gives ? "handed it to Opus" : p.text : busy ? doing(p.steps.at(-1)?.[1] || "start") : p.came?.[0] ? `said ${p.came[0]}` : "");
+    put($("p", li), !p ? t && i ? "not needed so far" : ""
+      : !i ? busy ? doing(p.steps.at(-1)?.[1] || "start") : p.came?.[0] ? `said ${p.came[0]}` : ""
+      : busy ? thinking(t, p).replace("how to do that", `“${t.text}”`) : p.code ? `asked the code: ${p.says}` : p.gives ? "handed it to Opus" : p.text);
   });
   const line = s?.line && [...document.querySelectorAll(".line")].findLast(el => el.code === s.program.trimEnd());
   if (line === at.line && s?.line === at.n) return;
@@ -361,7 +385,9 @@ function details({ status: [which], state: s, key }) {
 
 let heard = 0;
 function lost(which = "off") { const m = { ...last, status: [which, "offline", "", ""], state: last?.state }; header(m), boxed(m); }
-setInterval(() => { if (performance.now() - heard > 1500) lost(performance.now() - heard < 5000 ? "late" : "off"); }, 500);  // live.py says something twice a second at least
+setInterval(() => {  // live.py says something twice a second at least
+  if (performance.now() - heard > 1500) lost(performance.now() - heard < 5000 ? "late" : "off");
+}, 500);
 
 function missing() {  // what is said in a picture's place
   webcams.forEach(({ wrong = "" }, i) => {
