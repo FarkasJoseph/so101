@@ -170,20 +170,20 @@ function lasting(from, to, el = make("time")) {  // tick() goes on with those th
   else delete el.dataset.from, put(el, from && to - from > .05 ? secs(to - from) : "");
   return el;
 }
-const WHO = ["the code", "Haiku", "Opus"];
+const WHO = ["The code", "Haiku", "Opus"];
 const more = (gist, ...all) => make("details", {}, make("summary", {}, gist), ...all);  // the rest at a click
 const full = (gist, text, pictures = []) =>
   more(gist, make("p", { textContent: text }), ...pictures.map(n => make("img", { src: `seen/${n}.jpg`, loading: "lazy" })));
-function back(last, text, pictures) {  // what came back from a program: a picture or more, and the end of what it said
+function back(when, last, text, pictures) {  // what came back from a program: a picture or more, and the end of what it said
   const n = text.split("\n").length, lines = n > 1 && last.startsWith("“") ? `${n} lines, the last ${last}` : last;
-  return full([["", "a picture"][pictures.length] ?? `${pictures.length} pictures`, lines].filter(Boolean).join(" and "), text, pictures);
+  return full(when + [["", "a picture"][pictures.length] ?? `${pictures.length} pictures`, lines].filter(Boolean).join(" and "), text, pictures);
 }
 const thinking = (t, p) => t.parts.some(q => q.layer === p.layer && q.came) ? "thinks about what came back"
   : p.layer === 1 ? "turns that into moves" : "works out how to do that";
 const step = (what, note) => [what, make("small", { textContent: note })];
 const facts = all => all.map(([fact, so]) => make("span", { className: so ? "so" : "" }, `${so ? "✓" : so === null ? "◐" : "○"} ${fact}`, so === null ? make("small", { textContent: "done, not checked yet" }) : ""));
 function program(says, text, bad) {  // in words, and then the line that it is at, or ended at: see tick()
-  const long = text.includes("\n"), rest = !long ? says.includes(text) ? "" : text : bad ? text.split("\n")[bad - 1].trim() : "";
+  const long = text.includes("\n"), rest = !long ? says.includes(text) ? "" : text : bad ? `ended at: ${text.split("\n")[bad - 1].trim()}` : "";
   return [long ? more(says, code(text, bad)) : says, make("div", { className: long && bad ? "line no" : "line", textContent: rest, code: text, rest })];
 }
 function rows(t) {  // the lines of the log: [class, who to whom, from, to, the function that draws it, what that gets]
@@ -214,8 +214,9 @@ function rows(t) {  // the lines of the log: [class, who to whom, from, to, the 
     if (p.facts.length) all.push(["step facts", "", 0, 0, facts, p.facts]);
     for (const { kind, text } of p.rows) all.push([`step ${kind}`, "", 0, 0, String, text]);
     for (const [, to, what] of kept.map(note => /^for next time, to (\w+): ([^]*)/.exec(note)))
-      all.push(["words", `${who} to ${to === who ? "itself" : to}`, 0, 0, String, `for next time: ${what}`]);
-    if (p.came) all.push([p.came[3] ? "short no" : "short", `the code to ${who}`, 0, 0, back, ...p.came.slice(0, 3)]);
+      all.push(["words", `${who} to ${to === who ? "itself" : to}`, 0, 0, String, `for next time: ${what.replace("a new move", "a new move, kept for good")}`]);
+    const when = p.layer === 1 && t.ended && !t.parts[i + 1] ? "with your next order: " : "";  // Haiku isn't asked again before that
+    if (p.came) all.push([p.came[3] ? "short no" : "short", `the code to ${who}`, 0, 0, back, when, ...p.came.slice(0, 3)]);
   });
   return all;
 }
@@ -255,8 +256,8 @@ function entry(t) {
   else if (!at.firstChild) at.append(make("span"), make("button", { textContent: "×", title: "never mind", tabIndex: -1, onclick: () => tell({ drop: t.id }) }));  // tick() says what it waits for
   if (t.kind === "order" && !waits) {
     const [, answer, asks] = /^([^]*?)(\bPlease\b[^]*)?$/.exec(t.answer), words = t.parts.findLast(p => p.layer === 2 && p.text && !p.thinks)?.text;
-    const now = !p ? "" : !p.ended ? `${WHO[p.layer]} ${thinking(t, p)}` : p.steps.length ? doing(p.steps.at(-1)[1] || "start") : "starting as soon as the arm is up";
-    const next = p?.then && !p.over ? `. Next: ${p.then}` : "", by = who => make("b", { textContent: who ? `${WHO[who]}: ` : "" });
+    const now = !p ? "" : !p.ended ? `${WHO[p.layer]} ${thinking(t, p)}` : p.steps.length ? doing(p.steps.at(-1)[1] || "start") : "starting";
+    const next = p?.then && !p.over ? `. Next: ${p.then}` : "", by = who => make("b", { textContent: WHO[who] ? `${WHO[who]}: ` : "" });
     if (t.ended) said.replaceChildren(by(t.by), answer.replace(/\n+/g, "\n"), make("span", { textContent: asks ?? "" }));
     else said.replaceChildren(...words ? [by(2), `${words}\n`] : [], make("i", { textContent: now }), make("small", { textContent: next }));
     lasting(t.began, t.ended, took);
@@ -288,7 +289,7 @@ function tick({ now, state: s, awake }) {  // the clocks, what waits, who is at 
   at.li?.classList.remove("at");
   if (at.line) put(at.line, at.line.rest);
   Object.assign(at, { line, n: s?.line, li: line && $(`.code li:nth-child(${s.line})`, line.parentNode) });
-  if (line) put(line, line.code.split("\n")[s.line - 1].trim());
+  if (line?.code.includes("\n")) put(line, `now at: ${line.code.split("\n")[s.line - 1].trim()}`);
   if (at.li) at.li.classList.add("at"), still(at.li.parentNode) && middle(at.li);
 }
 

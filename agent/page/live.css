@@ -134,8 +134,8 @@ body { --is: var(--now); }
 .how img { width: 49%; margin: 2px 1% 2px 0; border-radius: 5px; vertical-align: top; }
 .how :is(.program, .words) div { color: var(--ink); }
 .how .words div { white-space: pre-line; }
-.how .short details:not([open]) summary { margin-left: -14px; padding-left: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.how .short details:not([open]) summary::before { left: 0; }
+.how .short summary { margin-left: -14px; padding-left: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.how .short summary::before { left: 0; }
 .how .thought { color: var(--dim); }
 .how .line { display: inline; margin-left: 8px; font: 13px/1.55 Consolas, ui-monospace, monospace; color: var(--dim) !important; }
 .how details + .line { display: block; margin: 0; }
