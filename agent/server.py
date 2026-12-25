@@ -174,6 +174,11 @@ middle of the hand they grow out of."""
 STOPPED = "Somebody stopped the arm. It holds where it is. Ask them before you go on. The next program then waits until they press Go on, on its page: that button only shows up then."
 
 
+def down(where, name):
+    """In words, for the live page. name: a thing, or a pixel."""
+    return f"put it {where} the {name}" if isinstance(name, str) else "put it down"
+
+
 def jpeg(im, quality=90):
     return Image(data=cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, quality])[1].tobytes(), format="jpeg")
 
@@ -299,7 +304,7 @@ class Robot:
         self.log = Path(args.log or HERE / "logs" / time.strftime("%Y-%m-%d_%H%M%S"))
         self.log.mkdir(parents=True, exist_ok=True)
         self.typist, self.program = None, ""
-        self.steps, self.facts = [[time.time(), "", []]], []  # for the live page: [since when, what it does, what it said about that], and [what a job sees to, is it so]
+        self.steps, self.facts, self.then = [[time.time(), "", []]], [], ""  # for the live page: [since when, what it does, what it said about that], [what a job sees to, is it so], and what comes next
         if not self.sim and args.wrist is None:  # for the keys the wrist has to turn further than the camera's cable goes
             self.typist = Typist(self.hands, Keyboard(), HERE.parent / "calibration" / "keyboard.json", self.interrupt)
         elif self.sim and "keyboard" in bus.at:
@@ -327,8 +332,9 @@ class Robot:
         else:
             self.bus.sync_read("Present_Position", ["gripper"], num_retry=3)  # q hasn't got the jaws, and tell.py passes on what it overhears
 
-    def begin(self, what):
-        """What it does from now on, for the live page. The same once more, or what took no time, isn't worth another line."""
+    def begin(self, what, then=""):
+        """What it does from now on, and then, for the live page. The same once more, or what took no time, isn't worth another line."""
+        self.then = then
         since, was, said = self.steps[-1]
         if said or was != what and time.time() - since > .3:
             self.steps.append([time.time(), what, []])
@@ -388,9 +394,9 @@ class Robot:
             return self.answer("run", program)
         return self.run(program, names)
 
-    def news(self, seconds):
+    def news(self, seconds, then=""):
         """Waits until something on the desk has changed and it is quiet again. Returns the pixels around which it did, or none after that many seconds."""
-        self.begin("watch the desk" + f" for {seconds / 60:.0f} min" * (seconds > 90))
+        self.begin("watch the desk" + f" for {seconds / 60:.0f} min" * (seconds > 90), then)
         clock = self.hands.clock.perf_counter
         end = clock() + seconds
         while clock() < end:
@@ -565,8 +571,8 @@ class Robot:
         if C >= HOT:
             raise Refused(f"the {hot} servo is at {C} C: give it a few minutes")
 
-    def aim(self, move, *points, shapes=()):
-        """Shows on the page what it is going for, and with --ask waits until somebody lets it."""
+    def aim(self, move, *points, shapes=(), then=""):
+        """Shows on the page what it is going for, and with --ask waits until somebody lets it. then: see begin()."""
         if not self.eye:
             raise Refused("the camera isn't calibrated yet: calibrate() first")
         self.hands.held or self.cool()  # what it holds comes down first
@@ -574,7 +580,7 @@ class Robot:
             self.page.aim(self.last, points, shapes)
         if self.args.ask:
             self.click(f"Let it {move}")
-        self.begin(move)
+        self.begin(move, then)
 
     def click(self, label):
         """Waits until somebody presses the green button. Or Stop: then nothing moves."""
@@ -683,7 +689,7 @@ class Robot:
         """Does what plan() came up with. Returns the spot for lay()."""
         while True:
             (a, b, up, spot), thing = todo, self.names.took.thing
-            self.aim(f"take the {name}", self.pixel(*a), self.pixel(*b), shapes=[(name, self.names.line(thing.seen))])
+            self.aim(f"take the {name}", self.pixel(*a), self.pixel(*b), shapes=[(name, self.names.line(thing.seen))], then=then and f"{down(*then)}, and look whether that is right")
             closer = self.sits and thing.high > TALL and (lambda: self.names.closer(self.wrist(), self.carried(), name, thing))
             try:
                 wide = self.hands.run(alongside(self.hands.pick(a, b, up, closer=None if self.names.took.lean else closer, lean=self.names.took.lean), self.mind(name, thing, up)))
@@ -694,7 +700,8 @@ class Robot:
                 self.learn(False)
                 raise
         self.learn(True)
-        self.say(f"take: holding the {name} where it is about {wide:.0f} mm wide")
+        held, self.names.shown = [grip[-1] for grip in self.names.met[name]["grips"]], []  # what the last look outlined isn't all there any more
+        self.say(f"take: holding the {name} where it is about {wide:.0f} mm wide. It has held {sum(held)} of {len(held)} times so far")
         return spot
 
     def put(self, where, name, at=None, turn=None):
@@ -702,10 +709,10 @@ class Robot:
             raise Refused("it isn't holding anything")
         self.lay(self.names.spot(where, name, at, turn), where, name, at, turn)
 
-    def lay(self, spot, where, name, at=None, turn=None):
+    def lay(self, spot, where, name, at=None, turn=None, then=""):
         while True:
             to, up, by = spot
-            self.aim(f"put it {where} the {name}" if isinstance(name, str) else "put it down", self.pixel(*to), shapes=[("", self.names.line(self.names.landed(to, by)))])
+            self.aim(down(where, name), self.pixel(*to), shapes=[("", self.names.line(self.names.landed(to, by)))], then=then)
             try:
                 tip = self.hands.run(alongside(self.hands.place(to, up, by), self.mind(name, self.names.find(name, at), up)))
                 break
@@ -745,7 +752,7 @@ class Robot:
             self.say(f"{why}. Trying again")
 
     def carry(self, todo, name, where, other, turn=None, at=None):
-        self.lay(self.hold(todo, name, at, (where, other), turn), where, other, turn=turn)
+        self.lay(self.hold(todo, name, at, (where, other), turn), where, other, turn=turn, then="look whether that is right")
 
     def job(self, *facts, keep=0):
         """Sees to it that they are all so, and that they stay so for `keep` minutes: whenever somebody has changed something on the desk, it looks again. A fact
@@ -763,7 +770,7 @@ class Robot:
                     raise
                 self.say(f"{no}. It waits until something changes")  # somebody may be using it
                 self.last = self.camera()  # or it would take itself for the change
-            if not self.news(end - clock()):
+            if not self.news(end - clock(), "put right what somebody has changed"):
                 return
 
     def make(self, facts):
@@ -805,7 +812,10 @@ class Robot:
         if just is None:
             wrong = [(i, at) for i, f in enumerate(facts) for at in ([None] * (not f[0]()) if callable(f[0]) else self.fresh().wrong(*f))]
             says = ["a check of its own" if callable(f[0]) else f"{f[0]} {f[1]} the {f[2]}" if isinstance(f[2], str) else f"{f[0]} in its place" for f in facts]
-            self.facts = [[fact, i not in dict(wrong)] for i, fact in enumerate(says)]  # the live page ticks them off
+            was, self.facts = dict(self.facts), [[fact, i not in dict(wrong)] for i, fact in enumerate(says)]  # the live page ticks them off
+            for fact, so in self.facts:
+                if was.get(fact) and not so:
+                    self.say(f"job: not so any more: {fact}. It puts that right")
             return wrong
         names = self.fresh(fold=False)
         return [(i, at) for i, f in enumerate(facts) if i != just and not callable(f[0]) for at in names.wrong(*f) if at is not None and not names.hides(f[0], at) and not names.hides(f[2])]
@@ -845,13 +855,13 @@ class Robot:
             raise Refused(f"keep: a later program won't have {', '.join(sorted(lost))}: put that into the function")
         self.moves.mkdir(exist_ok=True)
         (self.moves / f"{skill.__name__}.py").write_text(source[skill.__name__] + "\n", "utf-8")
-        self.say(f"keep: it knows {skill.__name__} from now on")
+        self.say(f"keep: it knows {skill.__name__} from now on: {skill.__doc__}")
 
     def about(self, name, note, size=None, word=None):
         known = self.names.met.setdefault(name, {})
         known.update(note=note, size=size or known.get("size"), word=word or known.get("word"))
         self.things.write_text(json.dumps(self.names.met), "utf-8")
-        self.say(f"about: it remembers the {name}")
+        self.say(f"about: it remembers the {name}: {note}")
 
     def learn(self, held):
         self.names.learn(held)
@@ -865,7 +875,7 @@ class Robot:
         return dict(x=x, y=y, long=long, wide=wide, high=high, turn=turn, same=same)
 
     def reach(self, x, y, z, tilt=0, roll=-90):
-        self.aim("go there", self.pixel(x, y, z))
+        self.aim(f"go to {z / 10:.0f} cm over the desk" + ", with the gripper level" * (tilt > 60), self.pixel(x, y, z))
         self.hands.run(self.hands.reach(self.hands.pose((x, y), z, tilt, roll, max(0, self.hands.width()))))
 
     def sink(self, z=0):

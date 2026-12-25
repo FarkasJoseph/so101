@@ -44,7 +44,7 @@ def at_line(thread):
     while frame:
         busy |= frame.f_code.co_name == "safely"
         if frame.f_code.co_filename == "<program>":
-            line = frame.f_lineno
+            line = line or frame.f_lineno  # the innermost, if it is in a function of that
         frame = frame.f_back
     return busy, line
 
@@ -61,7 +61,8 @@ def state(robot, heard, thread):
     busy, line = at_line(thread)
     s = dict(real=not robot.sim, up=robot.bus.is_connected, busy=busy, line=line, stopped=h.stopped, bumped=robot.stuck > 0,
              button=(page.offer or [None])[0], said=[line[:500] for line in robot.said[-40:]], heard=heard,
-             run=robot.steps[0][0], steps=[[since, what, [line[:300] for line in said[-8:]]] for since, what, said in robot.steps[-12:]], facts=robot.facts)  # the page has the ones before that
+             run=robot.steps[0][0], steps=[[since, what, [line[:300] for line in said[-8:]]] for since, what, said in robot.steps[-12:]], facts=robot.facts,  # the page has the ones before that
+             then=robot.then, holds=bool(h.held))
     if t:
         s["typing"] = dict(text=getattr(t, "text", ""), there=getattr(t, "there", ""), shift=getattr(t, "shift", 0), map=t.map, slip=t.slip,
                            sticky=bool(t.keyboard.sticky()))

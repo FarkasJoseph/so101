@@ -12,6 +12,7 @@ It uses your Claude Code login, for both of them.
 import argparse
 import ast
 import asyncio
+import base64
 import contextlib
 import functools
 import json
@@ -29,9 +30,9 @@ import httpx2
 from mcp.client import Client
 from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 
-LOOK, LATER = "LOOK", "LATER"
+LOOK, LATER, CHANGES = "LOOK", "LATER", "That changes what it is doing now."
 STOP = re.compile(r"\W*(please\W+)?(stop|halt|wait|no|don't)(\W+(stop|halt|wait|no|don't|it|that|now|please))*\W*", re.I)  # that has no time for Haiku
-QUICK = f"""You are the quick half of a robot arm at a desk. You turn what a person says into a short Python program for it, and answer with nothing but that program. You can't see the desk. There are these moves:
+QUICK = f"""You are Haiku, the quick half of a robot arm at a desk. You turn what a person says into a short Python program for it, and answer with nothing but that program. You can't see the desk. There are these moves:
 
 move("red pen", "far left of", "blue cup")   takes the first thing and puts it down there
 give("red pen")                              hands it to the person
@@ -48,7 +49,7 @@ job(("every key", "on", "tray"), keep=10)
 
 Where it goes is "on", "next to", "away from", "left of", "right of", "in front of" or "behind". With "far " before the last four it goes at least 13 cm away. A camera finds the things by the words you give it: use the person's own, with a colour if they said one, but without "the" or "my". Left and right are the arm's own, and the person means that too. You may be told of more moves that it has learnt. Use them just like that one. You may also be told the names of things that it has met.
 
-The other half of you is slow, but it can see and think. Answer only {LOOK} to wake it, if the person wants anything that isn't made of such moves, or if it takes a look at the desk to know what they mean, or where they are themselves ("me", "here"). Never make do with a move that is only something like it.
+Opus, the other half, is slow, but it can see and think. Answer only {LOOK} to wake it, if the person wants anything that isn't made of such moves, or if it takes a look at the desk to know what they mean, or where they are themselves ("me", "here"). Never make do with a move that is only something like it.
 
 If somebody stopped the arm and now says to go on, give the program that was running once more.
 
@@ -60,11 +61,11 @@ job(("cup", "on", "tray"), keep=10)
 If it should just end, answer job(), with nothing in it. If what they say has time until the arm is done, answer only {LATER}.
 
 You are told how each program of yours ended. If the camera didn't know a thing by its name, answer with the program from that line on, and another name for that same thing. Often a fuller one helps, with its colour if you know it. Never put another thing in its place. After any other failure answer {LOOK}."""
-SLOW = """You are the slow half of a robot arm at a desk, the one that can see and think. The quick half gets every order first, and only passes on what it couldn't do, with what it has tried. Do what the person asked: they stand there and wait.
+SLOW = """You are Opus, the slow half of a robot arm at a desk, the one that can see and think. Haiku, the quick half, gets every order first, and only passes on what it couldn't do, with what it has tried. Do what the person asked: they stand there and wait.
 
 Use the run_by_name tool, with move() where that will do. For the rest, find out on the real thing how it has to be done: write a function out of what that tool has, try it, look at what happened, and change it. Use snap() in the middle of a move to see how it is going. Go around things and leave room: once the arm has run into something, it waits for a person.
 
-The quick half is blind, and learns from you. Leave it what you found out:
+Haiku is blind, and learns from you. Leave it what you found out:
 - For what may be asked for again, a function whose parameters are names of things, with one line that says what it does. It gets all places, sizes and angles when it runs, from outline() and find(), and none from your pictures. Once a picture shows that it worked, keep() it. That can be in a program that only defines it.
 - For a thing that was new or gave you trouble, about(): its sides, and what one has to mind with it.
 
@@ -77,7 +78,9 @@ def gather(a, b, goal):
 gather("pen", "ruler", "cup")
 keep(gather)
 
-Use the run tool, and pixels, only where that can't work. At the end say in one short sentence what came of it. They read that as it is, so no Markdown. If the person has to do something now, say that last, in a sentence that begins with "Please"."""
+Use the run tool, and pixels, only where that can't work.
+
+The person reads all that you say, as it is, so no Markdown. They read it on the arm's page, right beside its picture, its buttons and the box that they type in. Say left and right as the picture shows them. Before each program say in one short sentence what you have found and what you do about it, and at the end what came of it all. If the person has to do something now, say that last, in a sentence that begins with "Please"."""
 
 
 class Gone(Exception):
@@ -93,15 +96,17 @@ class Half:
         self.p = subprocess.Popen([shutil.which("claude"), "-p", "--model", model, "--effort", "low", "--system-prompt", system, "--tools", "", *tools, "--strict-mcp-config", "--setting-sources", "",
                                    "--no-session-persistence", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", cwd=tempfile.gettempdir())
-        self.news, self.lock = [], threading.Lock()  # what has happened since it was last asked
+        self.layer, self.news, self.lock = dict(haiku=1, opus=2)[model], [], threading.Lock()  # news: what has happened since it was last asked
 
-    def ask(self, text, tell=None):
-        """tell: do()'s. It hears what this one thinks, and which programs it runs by itself."""
+    def ask(self, text, tell=lambda *_, **__: None):
+        """tell: do()'s. It hears what this one gets, and from Opus also what it thinks and says, and each program that it runs by itself."""
         with self.lock:
             return self.answer(text, tell)
 
     def answer(self, text, tell):
-        self.p.stdin.write(json.dumps(dict(type="user", message=dict(role="user", content="\n\n".join([*self.news, text])))) + "\n")
+        got = "\n\n".join([*self.news, text])
+        tell(self.layer, got=got)
+        self.p.stdin.write(json.dumps(dict(type="user", message=dict(role="user", content=got))) + "\n")
         self.p.stdin.flush()
         self.news, calls = [], 0  # how many programs of its haven't come back: it may call several at once
         for line in self.p.stdout:
@@ -110,18 +115,20 @@ class Half:
                 if said["is_error"]:
                     raise Gone(said.get("result", "Claude couldn't answer"))
                 return said["result"]
-            if said["type"] == "user" and tell:  # what a program of its came to
-                calls -= 1
-                if not calls:
-                    tell(2)
-            for part in said["message"]["content"] if said["type"] == "assistant" and tell else []:
-                if words := (part.get("thinking") or part.get("text") or "").strip():
-                    tell(2, words)
-                    tell(2)
+            for part in said["message"]["content"] if self.layer == 2 and said["type"] in ("assistant", "user") else []:
+                if part["type"] == "tool_result":
+                    came = [dict(type="text", text=part["content"])] if isinstance(part["content"], str) else part["content"]
+                    tell(0, "\n".join(c["text"] for c in came if c["type"] == "text"), pictures=[base64.b64decode(c["source"]["data"]) for c in came if c["type"] == "image"])
+                    calls -= 1
+                    if not calls:
+                        tell(2)
                 elif part["type"] == "tool_use":
                     calls += 1
                     tell(2, program=part["input"].get("program") or part["name"].split("__")[-1] + "()")
                     tell(0)
+                elif words := part.get(part["type"], "").strip():  # its thinking, or its text
+                    tell(2, words, thinks=part["type"] == "thinking")
+                    tell(2)
         raise Gone("Claude has ended")
 
 
@@ -143,25 +150,23 @@ def resumed(program):
 
 
 async def knows(arm):
-    """What the slow half has found out, for the quick one."""
+    """What Opus has found out, for Haiku."""
     said = (await arm.call_tool("look", {})).content[0].text
-    return [f"(The arm also knows this move: {k})" for k in re.findall("^It knows (.*)", said, re.M)] + [f"(Things that it has met: {', '.join(re.findall('^It has met the (.*?):', said, re.M))})"]
+    met = ", ".join(re.findall("^It has met the (.*?):", said, re.M))
+    return [f"(The arm also knows this move: {k})" for k in re.findall("^It knows (.*)", said, re.M)] + [f"(Things that it has met: {met})"] * bool(met)
 
 
 async def do(arm, quick, slow, tell, now, order):
-    """tell(layer) says that this one is at work now, and tell(layer, text) or tell(layer, program=...) what came of it. now: see meanwhile()."""
-    began, ask = time.monotonic(), order
-
-    def say(layer, text="", program=""):
-        tell(layer, text, program, time.monotonic() - began)
+    """tell(layer, got=...) says that this one is at work from now on, and what it was given for that. tell(layer, text) or tell(layer, program=...) says what it came up
+    with, tell(0) that the code runs that, and tell(0, text, pictures=...) what came back from it. now: see meanwhile()."""
+    ask, tries = order, 0
     for again in range(3):
-        say(1)
-        answer = await asyncio.to_thread(quick.ask, ask)
+        answer = await asyncio.to_thread(quick.ask, ask, tell)
         program = program_in(answer)
         if LOOK in program or again and not program:  # words are only an answer before it has tried anything
             break
         if not program:
-            say(1, answer)
+            tell(1, answer)
             if not re.search(r"<|\w\(", answer):  # "You're welcome."
                 return
             ask = "That isn't Python. Answer with the program"  # now and then it writes a tool call, though it has no tools, or words around the program
@@ -169,35 +174,33 @@ async def do(arm, quick, slow, tell, now, order):
         while program:
             if now.held:
                 program = resumed(program)
-            say(1, program=program)
-            say(0)
-            now.runs, now.next = program, ""
+            tell(1, program=program)
+            tell(0)
+            now.runs, now.next, tries = program, "", tries + 1
             said = (await arm.call_tool("run_by_name", dict(program=program))).content[0].text
             now.runs, now.held = "", "Somebody stopped" in said or "still holds" in said or now.next
-            say(0, said)
-            slow.news.append(f"(The person asked: {order}\nThe quick half ran:\n{program}\nand that ended with: {said})")
+            slow.news.append(f"(The person asked: {order}\nHaiku ran:\n{program}\nand that ended with: {said})")
+            tell(0, said)
             program = "" if "Somebody stopped" in said else now.next
-            if program:
-                say(1)
+            order = now.words if program else order
         ask = f"That ended with: {said}"
         if "The program ended there" not in said or "Somebody stopped" in said or "ran into something" in said:  # done, or up to a person now
             quick.news.append(f"({ask})")
             return
-    say(1, "can't do that with its moves")
-    say(2)
-    said = await asyncio.to_thread(slow.ask, order, say)
-    quick.news += [f"(The slow half took that over. It says: {said})", *await knows(arm)]
+    tell(1, "hands it over" + f", after {tries} tr{'y' if tries == 1 else 'ies'}" * bool(tries))
+    said = await asyncio.to_thread(slow.ask, order, tell)
+    quick.news += [f"(Opus took that over. It says: {said})", *await knows(arm)]
 
 
-async def meanwhile(arm, quick, now, text):
-    """What somebody says while the arm is at an order. Returns LATER if it has time until that is done, or an answer. now: the quick half's program that runs, the
-    one that is to follow it at once, and whether the arm may still hold something."""
+async def meanwhile(arm, quick, now, text, tell):
+    """What somebody says while the arm is at an order. Returns LATER if it has time until that is done, CHANGES if the arm goes over to another program, or an
+    answer. now: Haiku's program that runs, the one that is to follow it at once, the words for that, and whether the arm may still hold something."""
     if STOP.fullmatch(text):
         await arm.call_tool("stop", {})
         return "It has stopped."
     if not now.runs:
         return LATER
-    answer = await asyncio.to_thread(quick.ask, f"(Meanwhile) {text}")
+    answer = await asyncio.to_thread(quick.ask, f"(Meanwhile) {text}", tell)
     program = program_in(answer)
     if not now.runs or re.search(f"{LATER}|{LOOK}", answer):
         return LATER
@@ -205,15 +208,16 @@ async def meanwhile(arm, quick, now, text):
         return answer
     if resumed(program) == resumed(now.runs):  # "thanks"
         return "It is at that."
-    now.next = program
+    now.next, now.words = program, text
+    tell(1, program=program)
     await arm.call_tool("enough", {})
-    return "That changes what it is doing now."
+    return CHANGES
 
 
 @contextlib.asynccontextmanager
 async def layers(port, tell):
     """Gets all three ready. Gives three functions: one takes an order and sees to it, one stops the arm, and one takes what somebody says in the middle of an order.
-    tell(layer, text, program, seconds): see do()."""
+    tell: see do()."""
     url = f"http://127.0.0.1:{port}/mcp"
     patient = create_mcp_http_client(timeout=httpx2.Timeout(30, read=None))  # a call that times out would stop the arm
     async with Client(streamable_http_client(url, http_client=patient)) as arm:
@@ -222,7 +226,7 @@ async def layers(port, tell):
                     "--thinking-display", "summarized")  # or its thoughts come empty. Claude's own SDK has it as `display`
         await asyncio.gather(*[asyncio.to_thread(half.ask, "Nobody is there yet.") for half in (quick, slow)])  # their first answer takes seconds
         quick.news += await knows(arm)
-        now = types.SimpleNamespace(runs="", next="", held=False)
+        now = types.SimpleNamespace(runs="", next="", words="", held=False)
         yield functools.partial(do, arm, quick, slow, tell, now), functools.partial(arm.call_tool, "stop", {}), functools.partial(meanwhile, arm, quick, now)
 
 
@@ -232,10 +236,11 @@ async def main():
     ap.add_argument("--port", type=int, default=8013)
     args = ap.parse_args()
 
-    def tell(layer, text, program, seconds):
+    def tell(layer, text="", program="", **_):
         if text := program or text:
-            print(f"{seconds:5.1f} s  {layer}  " + text.strip().replace("\n", "\n            "), flush=True)
+            print(f"{time.monotonic() - began:5.1f} s  {layer}  " + text.strip().replace("\n", "\n            "), flush=True)
     async with layers(args.port, tell) as (do, stop, meanwhile):
+        began = time.monotonic()
         if args.order:
             return await do(" ".join(args.order))
         print("Say what you want, also while the arm is at something. Enter alone stops it, and so does F1, in any window")
@@ -251,7 +256,7 @@ async def main():
             if (order := await lines.get()) is None:
                 return
             if order:
-                job, later = asyncio.create_task(do(order)), []
+                began, job, later = time.monotonic(), asyncio.create_task(do(order)), []
                 while not job.done():
                     typed = asyncio.create_task(lines.get())
                     await asyncio.wait({job, typed}, return_when=asyncio.FIRST_COMPLETED)
@@ -259,7 +264,7 @@ async def main():
                         typed.cancel()
                     elif not (text := typed.result()):
                         await stop()
-                    elif (said := await meanwhile(text)) == LATER:
+                    elif (said := await meanwhile(text, tell)) == LATER:
                         later.append(text)
                         print("       It will do that after this")
                     else:

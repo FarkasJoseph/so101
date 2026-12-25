@@ -4,9 +4,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>The arm, live</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="live.css?2">  <!-- ?2: of the page before this one a browser may still have the files, and wouldn't ask for new ones -->
+<link rel="stylesheet" href="live.css?3">  <!-- ?3: of the page before this one a browser may still have the files, and wouldn't ask for new ones -->
 <script type="importmap">{"imports": {"three": "./three/three.module.min.js"}}</script>
-<script type="module" src="live.js?2"></script>
+<script type="module" src="live.js?3"></script>
 
 <body class="off">
 <section class="feed" id="high"><canvas width="1280" height="720"></canvas><canvas class="over" width="1280" height="720"></canvas><i></i></section>
@@ -15,18 +15,22 @@
   <ol id="talk"></ol>
   <div id="need" hidden><p></p><button id="go" tabindex="-1"></button></div>
   <div id="say">
-    <p id="state"><strong></strong><span></span><a target="_blank" hidden>the simulated desk</a></p>
+    <p id="state"><strong></strong><span></span><a target="_blank" hidden>a simulated arm: its desk in 3D</a></p>
     <div id="box"><textarea rows="1" maxlength="1000" spellcheck="false" enterkeyhint="send" aria-label="what the arm should do"></textarea><button id="send" tabindex="-1">Send</button></div>
     <div id="line" hidden></div>
     <button id="stop" tabindex="-1">Stop<kbd>F1</kbd></button>
-    <p id="plug">No link, so Stop can't work here. Press <b>F1</b> or pull the <b>12 V plug</b></p>
+    <p id="plug">No link just now, so Stop can't work here.<span> Press <b>F1</b> or pull the <b>12 V plug</b></span></p>
     <p id="keys" hidden><label><input type="checkbox" id="type"> type it on the keyboard</label><label><input type="checkbox" id="moved"> the keyboard has moved</label></p>
   </div>
 </main>
 <aside>
   <section class="feed" id="low"><canvas width="1280" height="720"></canvas><i></i></section>
   <div id="map" hidden><svg viewBox="-.7 -.6 15.4 5.2"></svg></div>
-  <ol id="layers"><li><b>0</b>code<small>sees, moves, checks</small><time></time></li><li><b>1</b>Haiku<small>words to moves</small><time></time></li><li><b>2</b>Opus<small>looks, thinks</small><time></time></li></ol>
+  <ol id="layers">
+    <li><b>The code</b><time></time><small>system 0, a program: finds things, moves, checks</small><p></p></li>
+    <li><b>Haiku</b><time></time><small>system 1, a quick AI: turns words into moves, can't see</small><p></p></li>
+    <li><b>Opus</b><time></time><small>system 2, a slow AI: looks, thinks, writes programs</small><p></p></li>
+  </ol>
   <div id="how"></div>
   <details id="more"><summary>details</summary><div id="joints"></div><div id="moves"></div></details>
 </aside>
