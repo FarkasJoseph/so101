@@ -137,6 +137,7 @@ function send() {
   if (box.disabled || !sendable || !box.value.trim()) return;
   if (types()) tell({ write: box.value, moved: $("#moved").checked }), $("#moved").checked = false;
   else tell({ order: box.value }), box.value = "";
+  BOTH.forEach(settle);  // what comes of it is worth seeing, wherever somebody has scrolled to
   if (last.state.typing || PHONE.matches) box.blur();  // the arrow key that starts the arm must not be meant for the box, and a phone's keyboard hides the rest
 }
 box.onfocus = () => { if (last?.state?.names) tell({ order: "" }); };  // gets the layers ready
@@ -149,54 +150,74 @@ $("#send").onclick = send;
 
 // --- the conversation, and how it goes about each order: a call stack that fills up ---
 
-const shown = new Map();  // id → { t: what live.py said last, li: the conversation's line, how: the call stack }
+const shown = new Map();  // id → { t: what live.py said last, li: the conversation's line, what that is made of, how: the call stack }
+const BOTH = [$("#talk"), $("#how")];  // these follow what is new: see settle()
+const attach = ({ at, how }) => PHONE.matches ? at.after(how) : $("#how").append(how);
+PHONE.onchange = () => shown.forEach(e => e.how && attach(e));
 const doing = what => what.replace(/^(\w+?)e?\b/, (_, verb) => `${verb}${/^(put|grab)$/.test(verb) ? verb.at(-1) : ""}ing`);  // "take the pen" would sound like an order to whoever reads it
-const lasting = (from, to) => { const el = make("time"); if (from && !to) el.dataset.from = from; else if (from && to - from > .05) put(el, secs(to - from)); return el; };  // tick() goes on with those that aren't over
-function row(kind, who, from, to, ...inside) {
-  return make("li", { className: kind + (from && !to ? " now" : "") }, make("b", { textContent: who ?? "" }), make("div", {}, ...inside), lasting(from, to));
+function lasting(from, to, el = make("time")) {  // tick() goes on with those that aren't over
+  if (from && !to) el.dataset.from = from;
+  else delete el.dataset.from, put(el, from && to - from > .05 ? secs(to - from) : "");
+  return el;
 }
-function rows(t) {
+const step = (what, note) => [what, make("small", { textContent: note })];
+const facts = all => all.map(([fact, so]) => make("span", { className: so ? "so" : "" }, `${so === false ? "○" : "✓"} ${fact}`, so === null ? make("small", { textContent: "not checked yet" }) : ""));
+function rows(t) {  // the lines of a call stack: [class, layer, from, to, the function that draws it, what that gets]
   const all = [];
   for (const p of t.parts) {
-    if (p.code) all.push(row("", p.layer, p.layer && p.began, p.ended, code(p)));
-    else if (!p.ended) all.push(row("", p.layer, p.began, 0, "thinks"));
-    else if (p.text !== t.answer) all.push(row("words", p.layer, p.began, p.ended, p.text.replace(/\n+/g, "\n")));
-    if (p.facts.length) all.push(row("step facts", 0, 0, 0, ...p.facts.map(([fact, so]) => make("span", { className: so ? "so" : "", textContent: `${so ? "✓" : "○"} ${fact}` }))));
-    p.steps.forEach(([from, what, note, wrong], i) => all.push(row(`step${wrong ? " no" : ""}`, i || p.facts.length ? "" : 0, from, p.steps[i + 1]?.[0] ?? p.over, what, make("small", { textContent: note.replace(/^Line \d+: /gm, "") }))));
-    for (const { kind, text } of p.rows) all.push(row(`step ${kind}`, "", 0, 0, text));
+    if (p.code) all.push(["", p.layer, p.layer && p.began, p.ended, code, p.code.trimEnd(), p.steps.map(([, , note]) => +/^Line (\d+): /m.exec(note)?.[1]).find(n => n)]);
+    else if (!p.ended) all.push(["", p.layer, p.began, 0, String, "thinks"]);
+    else if (p.text !== t.answer) all.push(["words", p.layer, p.began, p.ended, String, p.text.replace(/\n+/g, "\n")]);
+    if (p.facts.length) all.push(["step facts", 0, 0, 0, facts, p.facts]);
+    p.steps.forEach(([from, what, note, wrong], i) => all.push([`step${wrong ? " no" : ""}`, i || p.facts.length ? "" : 0, from, p.steps[i + 1]?.[0] ?? p.over, step, what, note.replace(/^Line \d+: /gm, "")]));
+    for (const { kind, text } of p.rows) all.push([`step ${kind}`, "", 0, 0, String, text]);
   }
   return all;
 }
+function draw(ol, rows) {  // only the lines that are new: in the others somebody may have scrolled or marked something
+  const sums = rows.map(row => JSON.stringify(row));
+  for (const li of [...ol.children]) if (!sums.includes(li.sum)) li.remove();
+  rows.forEach(([kind, who, from, to, inside, ...what], i) => {
+    if (ol.children[i]?.sum === sums[i]) return;
+    const li = make("li", { className: kind + (from && !to ? " now" : ""), sum: sums[i] }, make("b", { textContent: who ?? "" }), make("div", {}, ...[inside(...what)].flat()), lasting(from, to));
+    ol.insertBefore(li, ol.children[i] ?? null);
+    middle($(".bad", li));
+  });
+  while (ol.children.length > rows.length) ol.lastChild.remove();
+}
+function blank() {
+  const [asked, at, said, took] = ["p", "time", "p", "time"].map(tag => make(tag));
+  return { asked, at, said, took, li: make("li", {}, asked, at, said, took) };
+}
 function entry(t) {
-  const e = shown.get(t.id) ?? { li: make("li") }, { li } = e, p = t.parts.at(-1), text = t.text || p?.code.split("\n")[0];
+  const e = shown.get(t.id) ?? blank(), { li, asked, at, said, took } = e, p = t.parts.at(-1), text = t.text || p?.code.split("\n")[0], waits = t.kind === "order" && !t.began;
   shown.set(t.id, Object.assign(e, { t }));
   if (t.kind === "dropped") return li.remove();
   if (p && !e.how) {
     for (const { how } of shown.values()) if (how) how.open = false;  // the earlier ones fold up
-    e.how = make("details", { className: "how", open: true });
+    e.how = make("details", { className: "how", open: true, ontoggle: () => e.how.querySelectorAll(".bad").forEach(middle) }, make("summary", {}, make("span"), make("time")), make("ol"));
+    attach(e);
   }
-  e.how?.replaceChildren(make("summary", {}, make("span", { textContent: text }), lasting(t.began, t.ended)), make("ol", {}, ...rows(t)));
-  const time = make("time", { textContent: t.at });
+  if (e.how) put($("summary span", e.how), text), lasting(t.began, t.ended, $("summary time", e.how)), draw($("ol", e.how), rows(t));
   if (PHONE.matches && t.ended && !li.matches(".done") && e.how) e.how.open = false;  // there the answer comes below it
-  li.className = `${t.kind}${t.ended ? " done" : ""}`;
-  li.replaceChildren(make("p", { textContent: text }), time);
-  if (t.kind === "order" && !t.began) {
-    li.className = "order waits";
-    time.replaceChildren(last?.awake ? "waits its turn" : "it is waking up", make("button", { textContent: "×", title: "never mind", tabIndex: -1, onclick: () => tell({ drop: t.id }) }));
-  } else if (t.kind === "order") {
-    const now = !p ? "" : p.ended ? doing(p.steps.at(-1)?.[1] || "start") : `${["", "Haiku", "Opus"][p.layer]} is thinking`, [, said, asks] = /^([^]*?)(\bPlease\b[^]*)?$/.exec(t.answer);
-    li.append(t.ended ? make("p", {}, said.replace(/\n+/g, "\n"), make("span", { textContent: asks ?? "" })) : make("p", { className: "doing", textContent: now }), lasting(t.began, t.ended));
+  li.className = `${t.kind}${t.ended ? " done" : waits ? " waits" : ""}`;
+  put(asked, text);
+  if (!waits) put(at, t.at);
+  else if (!at.firstChild) at.append(make("span"), make("button", { textContent: "×", title: "never mind", tabIndex: -1, onclick: () => tell({ drop: t.id }) }));  // tick() says what it waits for
+  if (t.kind === "order" && !waits) {
+    const now = !p ? "" : p.ended ? doing(p.steps.at(-1)?.[1] || "start") : `${["", "Haiku", "Opus"][p.layer]} is thinking`, [, answer, asks] = /^([^]*?)(\bPlease\b[^]*)?$/.exec(t.answer);
+    if (t.ended) said.replaceChildren(answer.replace(/\n+/g, "\n"), make("span", { textContent: asks ?? "" })); else put(said, now);
+    said.className = t.ended ? "" : "doing", lasting(t.began, t.ended, took);
   }
   if (!li.parentNode) $("#talk").append(li);
-  if (e.how && PHONE.matches) time.after(e.how);
-  else if (e.how && !e.how.parentNode) $("#how").append(e.how);
 }
-PHONE.onchange = () => shown.forEach(({ t, how }) => { how?.remove(); entry(t); });
 
 const layers = [...document.querySelectorAll("#layers li")];
 let at_line = null;
-function tick({ now, state: s }) {  // the clocks, and the line that a program is at
+function tick({ now, state: s, awake }) {  // the clocks, what waits, and the line that a program is at
   for (const el of document.querySelectorAll("time[data-from]")) put(el, secs(Math.max(0, now - el.dataset.from)));
+  const watches = s?.busy && s.steps.at(-1)[1].startsWith("watch the desk");
+  for (const el of document.querySelectorAll(".waits time span")) put(el, !awake ? "it is waking up" : watches ? "waits until the watching is over. Stop ends that now" : "waits its turn");
   const t = [...shown.values()].findLast(e => e.how && e.t.kind === "order")?.t, p = t && !t.ended && t.parts.at(-1), spent = [0, 0, 0];
   for (const p of t?.parts ?? []) if (p.layer) spent[p.layer] += (p.ended ?? now) - p.began;
   if (t) spent[0] = (t.ended ?? now) - t.began - spent[1] - spent[2];  // the code has all the rest
@@ -204,13 +225,13 @@ function tick({ now, state: s }) {  // the clocks, and the line that a program i
   const code = s?.line && [...document.querySelectorAll(".code")].at(-1), li = code && code.children[1] && code.children[s.line - 1];
   if (li === at_line) return;
   at_line?.classList.remove("at"), li?.classList.add("at");
-  if (li) code.scrollTop = li.offsetTop - code.clientHeight / 2;
+  if (li && still(code)) middle(li);
   at_line = li;
 }
 
 const TINT = /("""[^]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(#.*)|\b\w+(?=\()/g;
-function code(p) {
-  const text = p.code.trimEnd(), lines = [[]], bad = p.steps.map(([, , note]) => +/^Line (\d+): /m.exec(note)?.[1]).find(n => n), parts = [];
+function code(text, bad) {  // bad: the line that it ended at
+  const lines = [[]], parts = [];
   let from = 0;
   for (const m of text.matchAll(TINT)) parts.push([null, text.slice(from, m.index)], [m[1] ? "q" : m[2] ? "i" : "em", m[0]]), from = m.index + m[0].length;
   for (const [tag, piece] of [...parts, [null, text.slice(from)]]) piece.split("\n").forEach((piece, i) => {
@@ -220,17 +241,20 @@ function code(p) {
   return make("ol", { className: "code" }, ...lines.map((inside, i) => make("li", { className: i + 1 === bad ? "bad" : "" }, make("div", {}, ...inside))));
 }
 
+const still = el => Math.abs(el.scrollTop - (el.at ?? 0)) < 40 || el.scrollHeight - el.clientHeight - el.scrollTop < 40;  // nobody has scrolled there, or only back to its end
+const scroll = (el, top) => { el.scrollTop = top, el.at = el.scrollTop; };
+const middle = li => li && scroll(li.parentNode, li.offsetTop - li.parentNode.clientHeight / 2);
 function settle(el) {  // at its end, or at the beginning of an answer that is too long for it
-  const li = $("li.done:last-child", el);
-  el.scrollTop = li ? li.offsetTop - 8 : el.scrollHeight, el.at = el.scrollTop;
+  const li = $("li.order.done:last-child", el);
+  scroll(el, li ? li.offsetTop - 8 : el.scrollHeight);
 }
-for (const el of [$("#talk"), $("#how")]) new ResizeObserver(() => settle(el)).observe(el);
+for (const el of BOTH) new ResizeObserver(() => still(el) && settle(el)).observe(el);
 function conversation(news) {
-  const still = [$("#talk"), $("#how")].filter(el => Math.abs(el.scrollTop - el.at) < 40);  // nobody has scrolled there
+  const follow = BOTH.filter(still);
   news.forEach(entry);
   for (const [id, { li, how }] of [...shown].slice(0, -60)) li.remove(), how?.remove(), shown.delete(id);  // live.py keeps as many
   if (last) tick(last);
-  still.forEach(settle);
+  follow.forEach(settle);
 }
 
 // --- typing ---

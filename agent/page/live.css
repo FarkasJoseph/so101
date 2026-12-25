@@ -4,7 +4,7 @@
   --no: #ff8273; --stop: #cc3426; --go: #63cf90;
   color-scheme: dark; font: 16px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--ink); background: var(--back);
 }
-* { box-sizing: border-box; margin: 0; padding: 0; }
+* { box-sizing: border-box; margin: 0; padding: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 [hidden] { display: none !important; }
 ol { list-style: none; }
 button, textarea { font: inherit; color: inherit; border: 0; }
@@ -48,7 +48,7 @@ aside { grid-area: 1 / 2 / 3 / 3; }
 #talk .order > p:first-child { color: var(--mid); }
 #talk .order > p:first-child::before { content: "› "; color: var(--dim); }
 #talk .waits { opacity: .75; }
-:is(.ready, .stopped):has(#need:not([hidden])) #talk li:last-child span { display: none; }  /* what the last answer asks for stands right below it, with a button */
+:is(.ready, .stopped):has(#need:not([hidden])) #talk li:last-child > p > span { display: none; }  /* what the last answer asks for stands right below it, with a button */
 #talk .doing { color: var(--now); }
 #talk .state { font-size: 15px; color: var(--dim); }
 #talk .note p { border-left: 3px solid var(--now); padding-left: 12px; }
@@ -118,7 +118,7 @@ body { --is: var(--now); }
 .how li { font-size: 15px; }
 .how .step { margin-left: 5px; padding-left: 16px; border-left: 1px solid var(--line); }
 .how .step small { margin-left: 8px; font-size: 14px; color: var(--dim); white-space: pre-line; overflow-wrap: anywhere; }
-.how .words { color: var(--mid); white-space: pre-line; }
+.how .words div { max-height: 240px; overflow: auto; color: var(--mid); white-space: pre-line; }
 .how .now, .how .now b { color: var(--now); }
 .how .no small, .how .wrong { color: var(--no); }
 .how .facts span { display: block; color: var(--mid); }
