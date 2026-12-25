@@ -14,7 +14,7 @@ import torch
 from transformers import AutoModel, AutoModelForDepthEstimation, AutoProcessor
 
 from eyes import REACH, changes, level
-from hands import Refused
+from hands import Refused, along
 
 SAM, DEPTH = "vil-uob/sam3-litetext-s0", "depth-anything/Depth-Anything-V2-Small-hf"
 SURE, HARDLY = .5, .2  # of 1: how sure it has to be of a thing that was asked for, and of one that is only in the way
@@ -78,6 +78,12 @@ class Thing:
         skew = ((p @ sides[:, 1]) ** 3).mean() / long ** 1.5
         x, y = sides[:, 1] * (-1 if skew < 0 else 1)
         return np.degrees(np.arctan2(y, x)), 360 if abs(skew) > .15 else 180  # .5 for scissors, .7 for a compass on a key ring, and up to .05 for an eraser
+
+    def outline(self):
+        """How it lies, in numbers: see server.py's outline()."""
+        turn, same = self.way()
+        long, wide = np.ptp(np.argwhere(self.foot) @ np.c_[along(turn), along(turn + 90)], axis=0) + 1
+        return {k: round(float(v)) for k, v in dict(x=self.at[0], y=self.at[1], long=long, wide=wide, high=self.high, turn=turn, same=same).items()}
 
     def misfit(self, sides):
         """How far its foot is from what it would be, for a thing with those three sides (mm) that is as tall as this one."""
@@ -224,7 +230,7 @@ class Sight:
 
     def like(self, name, mask):
         """How much what is there looks like that thing, if it has met it (0 to 1)."""
-        was, now = self.met.get(name, {}).get("looks"), self.looks(mask)
+        was, now = getattr(name, "looks", None) or self.met.get(name, {}).get("looks"), self.looks(mask)
         return was and min(1, 1.5 * min(now["area"] / was["area"], was["area"] / now["area"])) * sum(min(v, now["colours"].get(int(i), 0)) for i, v in was["colours"].items()) or 0
 
     def recognised(self, name):
@@ -258,11 +264,17 @@ class Sight:
         self.met.setdefault(name, dict(note="", size=None)).update(looks=self.looks(it), word=max(fits, key=fits.get, default=None))
         self.known.pop(name, None)
 
+    def thing(self, mask, sides):
+        """What has that outline. sides: its three, if they are known."""
+        ways = [Thing(mask, side, self.eye.at, True) for side in sides or ()]  # it may lie, or stand on one end
+        return min(ways, key=lambda t: t.misfit(sides)) if sides else Thing(mask, LOW * np.percentile(self.high[mask], 80), self.eye.at)
+
     def things(self, name):
         """All things of that name in reach."""
         found, sides = [], self.size(name)
         best = max([s for s, m in self.all(name)], default=0)
         masks = [m for s, m in self.all(name) if s > max(SURE, best - .25)] or self.recognised(name)  # not what it is much less sure of
+        masks += self.recognised(name) * hasattr(name, "spot")  # memory.py knows how that very one looks
         if len(masks) > 1:  # not what is more like another thing that it has met
             masks = [m for m in masks if max([self.like(other, m) for other in self.met if other != name], default=0) < max(.3, self.like(name, m))]
         if len(masks) == 1 and best > .7:
@@ -270,8 +282,7 @@ class Sight:
         for m in masks:
             if any((m & t.seen).sum() > .6 * min(m.sum(), t.seen.sum()) for t in found):  # only a part of that one
                 continue
-            ways = [Thing(m, side, self.eye.at, True) for side in sides or ()]  # it may lie, or stand on one end
-            found.append(min(ways, key=lambda t: t.misfit(sides)) if sides else Thing(m, LOW * np.percentile(self.high[m], 80), self.eye.at))
+            found.append(self.thing(m, sides))
         return [t for t in found if self.inside[cell(*t.at)]]
 
     def line(self, mask):
@@ -289,6 +300,11 @@ class Sight:
             x, y = self.eye.place(name, HIGH)
             return Thing(np.hypot(self.x - x, self.y - y) < 10, 0, self.eye.at)
         found = self.things(name)
+        if hasattr(name, "spot"):  # one that memory.py follows: that very one, so only where it has to be
+            if name.spot is None or name.lost:
+                raise Refused(f"the {name} isn't where it was last")
+            found = [t for t in found if (t.seen & grow(name.spot, WRONG)).sum() > .5 * t.seen.sum()] or [self.thing(name.spot, self.size(name))]  # nothing has changed there
+            return min(found, key=lambda t: np.linalg.norm(t.at - np.argwhere(name.spot).mean(0) + BASE))
         if not found:
             there = "; ".join(f"{' or '.join(names) or 'something'}, {how}" for names, how in self.there())
             raise Refused(f"I can't see any {name} within reach. This lies there: {there or 'nothing'}")

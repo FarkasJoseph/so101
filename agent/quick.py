@@ -39,6 +39,10 @@ QUICK = f"""You are Haiku, the quick half of a robot arm at a desk. You turn wha
 move("red pen", "far left of", "blue cup")   takes the first thing and puts it down there
 give("red pen")                              hands it to the person
 practice("red pen")                          tries out how to handle it, when they ask for that
+back()                                       undoes what the arm did last, whatever that was: for "undo that", "put it back", "no, that was wrong"
+back("red pen")                              puts a thing that they name back where it lay before it was last moved. Not for "back into the cup" or "turn it back"
+back(minutes=10)                             puts everything back where it lay then, and back("everything") where it lay before they began
+moved("red pen")                             answers who moved it last, at what time, and where it lay before. moved() answers what has been moved so far
 
 When several things have to be moved, put all of that into one job. "every key" is all the keys there are:
 
@@ -156,7 +160,7 @@ def program_in(text):
 def resumed(program):
     """The same, for an arm that may still hold something, or have done a part of it: a job() sees to both."""
     program = re.sub(r"(?m)^move\((.*)\)$", r"job((\1))", program)
-    return program if re.match(r"(job|take|give)\(", program) else "job()\n" + program
+    return program if re.match(r"(job|take|give|back)\(", program) else "job()\n" + program
 
 
 async def knows(arm):
@@ -170,6 +174,7 @@ async def do(arm, quick, slow, tell, now, order):
     """tell(layer, got=...) says that this one is at work from now on, and what it was given for that. tell(layer, text) or tell(layer, program=...) says what
     it came up with, tell(0) that the code runs that, and tell(0, text, pictures=...) what came back from it. now: see meanwhile()."""
     ask, tries = order, 0
+    await arm.call_tool("order", dict(words=order))  # for the memory: what follows is all for that
     for again in range(3):
         answer = await asyncio.to_thread(quick.ask, ask, tell)
         program = program_in(answer)
@@ -192,7 +197,9 @@ async def do(arm, quick, slow, tell, now, order):
             slow.news.append(f"(The person asked: {order}\nHaiku ran:\n{program}\nand that ended with: {said})")
             tell(0, said)
             program = "" if "Somebody stopped" in said else now.next
-            order = now.words if program else order
+            if program:
+                order = now.words
+                await arm.call_tool("order", dict(words=order))
         ask = f"That ended with: {said}"
         if "The program ended there" not in said or "Somebody stopped" in said or "ran into something" in said:  # done, or up to a person now
             quick.news.append(f"({ask})")

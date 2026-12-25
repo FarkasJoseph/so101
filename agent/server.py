@@ -37,7 +37,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE.parent / "labs"), str(HERE.parent / "
 import arm  # noqa: E402
 import eyes  # noqa: E402
 import skills.gripper  # noqa: E402
-from hands import SPEED, Bumped, Hands, Left, Refused, Stopped, along, alongside, turned  # noqa: E402
+from hands import SPEED, Bumped, Hands, Left, Refused, Stopped, alongside, turned  # noqa: E402
 from kinematics import Kinematics  # noqa: E402
 from sim_arm import SimClock  # noqa: E402
 from table import HEIGHT, WIDTH, Table  # noqa: E402
@@ -127,7 +127,11 @@ give(name)               Hold it out to somebody on the arm's left, and let go w
 practice(name)           For a thing that is new: take it again and again until it knows which grips hold
 keep(f)                  Keep a function of this program, for all later ones: the look tool lists them. For what may be asked for again: write it with
                          names as its parameters, its imports in it and one line that says what it does, call it, and keep it once it has worked
-notes                    A dict that later programs find again as you left it: where things were at the start, say, or how far a long job has got
+back(name=None, minutes=None)  Put back all that the last order has moved, or that thing where it lay before it was last moved, or with minutes everything as it
+                         lay so long ago. "everything": as it all lay before the first order. It knows that of whatever it has had between its jaws, also when
+                         people have moved it since: memory.py keeps a diary of the desk
+moved(name=None)         Says who has moved a thing last, when, and where it lay before. Without a name: what has been moved in the last hour
+notes                    A dict that later programs find again as you left it: how far a long job has got, say
 about(name, note, size=None)  Remember a thing: in a sentence what one has to mind with it, and its three sides in mm if you know them
 called(name, at)         For a thing that find() doesn't know by its name: it is the one at this pixel, from now on"""
 
@@ -324,6 +328,9 @@ class Robot:
         log = self.log / "log.jsonl"
         self.calls, self.last, self.snaps = log.read_text().count("\n") if log.exists() else 0, self.camera(), []  # a new start mustn't write over the old pictures
         self.things = (self.log if self.sim else HERE) / "things.json"
+        if self.names:
+            from memory import Memory
+            self.memory = Memory(self.things.with_name("desk.jsonl"))
         if self.names and self.eye:
             self.names.met = json.loads(self.things.read_text("utf-8")) if self.things.exists() else {}
             if self.webcams:
@@ -401,7 +408,7 @@ class Robot:
             self.names.look(im, self.eye)
             for name in self.names.met:
                 for thing in self.names.things(name):
-                    self.say(f"outline({name!r}) is {self.lying(thing)} now, around the pixel {self.names.pixel(thing.at)}")
+                    self.say(f"outline({name!r}) is {thing.outline()} now, around the pixel {self.names.pixel(thing.at)}")
             for names, how in self.names.there():
                 if not names:
                     self.say(f"Something that it has no name for: {how}")
@@ -457,6 +464,8 @@ class Robot:
 
     def run(self, program, names=False):
         self.program = program  # for the live page
+        if self.names:
+            self.memory.begins(program)
         self.safely(lambda: self.follow(program, names))
         return self.answer("run", program)
 
@@ -495,7 +504,7 @@ class Robot:
         if self.wrist:
             world |= dict(demo=self.demo, miss=self.miss)
         if self.names:
-            world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, practice=self.practice, keep=self.keep, about=self.about, called=self.called,
+            world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, practice=self.practice, keep=self.keep, about=self.about, called=self.called, back=self.back, moved=self.moved,
                           changed=self.news, give=self.give, outline=self.outline, reach=self.reach, feel=self.feel, stroke=self.stroke, twist=self.twist, sink=self.sink,
                           jaws=self.jaws, snap=self.snap)
             for f in self.moves.glob("*.py"):
@@ -569,6 +578,7 @@ class Robot:
         if self.names and self.eye:
             try:
                 self.names.glance(self.camera(), self.eye)
+                self.names.hand or self.memory.sees(self.names)
             except Exception as e:  # the camera, or a full graphics card: the next program says so too
                 print(f"Can't look ahead: {e}")
 
@@ -673,8 +683,11 @@ class Robot:
             if self.page:
                 self.page.aim(self.last, [], self.names.shown)  # what it aimed at before is over
             if self.sim or not self.names.hand:
+                if fold:
+                    self.memory.sees(self.names)
                 return self.names
             if i == 0:
+                self.memory.did = None
                 self.say("There is a hand in the arm's reach: it waits until that is gone")
             self.calm()
         raise Refused("there is still a hand in the arm's reach")
@@ -742,6 +755,10 @@ class Robot:
                 break
             except Upset as why:
                 todo = self.replan(why, lambda: self.names.plan(name, at, then, turn), name)
+            except (Left, Stopped):
+                if self.hands.held:  # already
+                    self.learn(True)
+                raise
             except Refused:
                 self.learn(False)
                 raise
@@ -768,6 +785,7 @@ class Robot:
                 self.learn(False)
                 raise
         self.near = self.pixel(*to)
+        self.memory.puts(self.names.landed(to, by))
         self.say(f"put: let go of it {where} the {name}" + f", turned by {by:.0f} deg" * bool(by) + ", but it came down on something early" * bool(tip > up + 8))
 
     def find(self, name):
@@ -877,6 +895,12 @@ class Robot:
             self.say(f"{no}. Trying again")
             self.move(name, where, other, turn, at)
 
+    def back(self, what=None, minutes=None):
+        self.memory.back(self, what, minutes)
+
+    def moved(self, what=None):
+        self.say(self.memory.tells(self.fresh(), what))
+
     def practice(self, name):
         """Takes it and puts it elsewhere, each time turned another way, until that has worked three times in a row. So it finds out which grips hold."""
         for turn in (0, 60, 120, 30, 90, 150):
@@ -916,17 +940,12 @@ class Robot:
 
     def learn(self, held):
         self.names.learn(held)
+        self.memory.takes(self.names, held)
         self.things.write_text(json.dumps(self.names.met), "utf-8")
 
     def outline(self, name, at=None, wrist=False):
-        return self.lying(self.names.close(self.wrist(), self.carried(), name, self.hands.tip()[:2]) if wrist else self.fresh().find(name, at))
-
-    def lying(self, thing):
-        """How a thing lies, for a program and for whoever writes one."""
-        turn, same = thing.way()
-        long, wide = np.ptp((np.argwhere(thing.foot) @ np.c_[along(turn), along(turn + 90)]), axis=0) + 1
-        x, y, long, wide, high, turn = (round(float(v)) for v in (*thing.at, long, wide, thing.high, turn))
-        return dict(x=x, y=y, long=long, wide=wide, high=high, turn=turn, same=same)
+        thing = self.names.close(self.wrist(), self.carried(), name, self.hands.tip()[:2]) if wrist else self.fresh().find(name, at)
+        return thing.outline()
 
     def reach(self, x, y, z, tilt=0, roll=-90):
         self.aim(f"go to {z / 10:.0f} cm over the desk" + ", with the gripper level" * (tilt > 60), self.pixel(x, y, z))
@@ -1143,6 +1162,11 @@ def serve(robot, pool):
         @mcp.tool(description=NAMES)
         async def run_by_name(program: str):
             return await on_arm(robot.run_fresh, program, True)
+
+        @mcp.tool()
+        async def order(words: str):
+            """For the quick half, before it does anything: what the person has said. All programs from then on are for that, so back() can undo them together."""
+            robot.memory.asked(words)
 
     @mcp.tool()
     async def stop():

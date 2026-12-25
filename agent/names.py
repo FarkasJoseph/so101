@@ -166,8 +166,10 @@ class Names(Sight):
         try:
             return *grip, then and self.spot(*then, turn=turn)
         except Refused as no:
-            if turn is None and self.took.lean != FURTHER:
-                raise
+            if self.took.lean != FURTHER:
+                if turn is None:
+                    raise
+                self.spot(*then)  # raises as well, if it doesn't fit there whichever way it is turned
             place, goals = self.room(100), self.turns(turn)
             for by in sorted(TURNS, key=lambda by: min(abs(by - goal) for goal in goals)):
                 try:
@@ -242,8 +244,8 @@ class Names(Sight):
         return moved(self.took.thing.foot, turn, self.took.at, np.asarray(to))
 
     def one(self, name):
-        """What each of them is called: "pen" for "every pen"."""
-        return name.removeprefix("every ").removeprefix("all ")
+        """What each of them is called: "pen" for "every pen". One that memory.py follows is itself."""
+        return name if hasattr(name, "spot") else name.removeprefix("every ").removeprefix("all ")
 
     def wrong(self, name, where, other, turn=None):
         """The pixels of all that doesn't lie like that. [None] if it can't tell. name: also "every pen"."""
@@ -261,7 +263,8 @@ class Names(Sight):
             x, y = eye[:2] + (thing.at - eye[:2]) * (1 - max(0, there.high) / eye[2])
             if thing.high < .7 * there.high:  # it lies beside it
                 return False
-        return bool(np.isfinite(lies(x, y, where, there, give=15)) and (turn is None or abs((now - turn + same / 2) % same - same / 2) < 15))
+        give = 3 if hasattr(name, "spot") else 15  # what memory.py puts back has to lie just as it did
+        return bool(np.isfinite(lies(x, y, where, there, give)) and (turn is None or abs((now - turn + same / 2) % same - same / 2) < 15))
 
     def hides(self, name, at=None):
         """May the arm hide a part of that, where it is now?"""

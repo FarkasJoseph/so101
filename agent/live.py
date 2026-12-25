@@ -94,7 +94,7 @@ NEWS = {  # what quick.py puts in front of an order: how it begins, and what tha
 CALLS = dict(  # what a program can call, in words. {0}: the first thing that it is about
     move="put {0} {1} {2}", take="take {0}", put="put it {0} {1}", give="hand you {0}", practice="find out which grips hold {0}", find="look for {0}",
     outline="measure {0}", lies="look whether {0} lies {1} {2}", changed="wait until somebody changes something", keep="keep a new move for later",
-    about="write down something about {0}", called="take what lies at a marked place for {0}", pick="pick something up", place="put it down", push="push something", grab="take hold of something", drop="let go",
+    about="write down something about {0}", called="take what lies at a marked place for {0}", moved="say who moved {0}", pick="pick something up", place="put it down", push="push something", grab="take hold of something", drop="let go",
     reach="go somewhere over the desk", sink="go down", feel="feel its way somewhere", stroke="go along a line", twist="turn what it holds",
     jaws="open or shut the jaws", snap="take a picture for Opus", look="look at the desk", write="type a text")
 
@@ -229,7 +229,7 @@ def plain(program, moves):
     def thing(arg):
         if not isinstance(arg, ast.Constant):
             return "a free place" if "room(" in ast.unparse(arg) else "a marked place" if isinstance(arg, ast.Tuple) else "something"
-        bare = re.fullmatch(r"(every|all) .*|on|at|behind|(far )?(left|right) of|in front of|next to|away from|.*\d", str(arg.value))
+        bare = re.fullmatch(r"(every|all) .*|everything|on|at|behind|(far )?(left|right) of|in front of|next to|away from|.*\d", str(arg.value))
         return f"{'' if bare else 'the '}{arg.value}"
 
     def words(call):
@@ -237,12 +237,15 @@ def plain(program, moves):
             facts = [CALLS["move"].format(*map(thing, fact.elts)) if len(getattr(fact, "elts", ())) > 2 else "see to something" for fact in call.args]
             keep = [f", and keep it so for {ast.unparse(k.value)} min" for k in call.keywords if k.arg == "keep"]
             return " and ".join(facts or ["put down what it still holds"]) + "".join(keep)
+        if call.func.id == "back":
+            ago = [f"everything back to where it was {ast.unparse(k.value)} min ago" for k in call.keywords]
+            return "put " + (ago or [f"{thing(arg)} back where it was" for arg in call.args] or ["back what it has moved last"])[0]
         if call.func.id in moves:
             does = re.split(r"(?<=[\w)])\.(?: |$)|\n", moves[call.func.id])[0]
             return ast.get_source_segment(program, call) + f": {does[:1].lower()}{does[1:]}" * bool(does)
         return CALLS[call.func.id].format(*map(thing, call.args), *["something"] * 3)
     calls = [n for step in steps if not isinstance(step, ast.FunctionDef) for n in ast.walk(step)
-             if isinstance(n, ast.Call) and getattr(n.func, "id", "") in {"job", *moves, *CALLS}]
+             if isinstance(n, ast.Call) and getattr(n.func, "id", "") in {"job", "back", *moves, *CALLS}]
     said = [*dict.fromkeys(map(words, sorted(calls, key=lambda n: (n.lineno, n.col_offset))))]
     return ("; then " if any(": " in words for words in said) else ", then ").join(said[:4]) + ", and more" * (len(said) > 4) or "only work something out"
 
