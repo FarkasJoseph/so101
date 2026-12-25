@@ -30,6 +30,7 @@ aside { grid-area: 1 / 2 / 3 / 3; }
 .feed i { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; font-style: normal; color: var(--dim); background: var(--field); }
 .feed i:empty { display: none; }
 #low:has(i:not(:empty)) { aspect-ratio: auto; height: 48px; }  /* without a picture it needs no more */
+#low.wrist::after { content: "from the gripper"; position: absolute; left: 10px; bottom: 6px; font-size: 13px; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 :has(> #low i:empty) > :is(#low, #layers) { grid-row: 1; }  /* and with one there is room for these beside it */
 :has(> #low i:empty) > #low { grid-column: 1 / 3; }
 :has(> #low i:empty) > #layers { grid-column: 3; grid-template-columns: minmax(0, 1fr); gap: 8px; border: 0; padding: 0; }

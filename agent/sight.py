@@ -107,8 +107,7 @@ class Sight:
         self.bare = cv2.morphologyEx(np.uint8(self.cover(DESK, SURE) & ~self.cover(ANY, HARDLY)), cv2.MORPH_CLOSE, np.ones((3, 3))) > 0  # without specks
         self.paper, self.hand = self.cover(PAPER, SURE), self.reaching()
         self.high = self.heights(self.near(im))
-        self.im, own = im, grow(self.cover(ITSELF, SURE), 12)
-        self.shown = [(f"{np.percentile(self.high[m], 80):.0f} mm tall", self.line(m)) for s, m in self.all(*ANY) if (m & own).mean() < .5 * m.mean()]  # for the page
+        self.im = im
         return True
 
     def steady(self, im):

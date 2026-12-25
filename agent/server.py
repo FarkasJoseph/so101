@@ -636,7 +636,7 @@ class Robot:
                 raise Refused("it is too dark to see the desk")
             self.names.look(self.last, self.eye)
             if self.page:
-                self.page.aim(self.last, [], self.names.shown)  # what it aimed at before is over
+                self.page.aim(self.last, [])  # what it aimed at before is over
             if self.sim or not self.names.hand:
                 return self.names
             if i == 0:
@@ -705,7 +705,7 @@ class Robot:
                 self.learn(False)
                 raise
         self.learn(True)
-        held, self.names.shown = [grip[-1] for grip in self.names.met[name]["grips"]], []  # what the last look outlined isn't all there any more
+        held = [grip[-1] for grip in self.names.met[name]["grips"]]
         self.say(f"take: holding the {name} where it is about {wide:.0f} mm wide. It has held {sum(held)} of {len(held)} times so far")
         return spot
 

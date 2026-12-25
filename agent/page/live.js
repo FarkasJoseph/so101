@@ -32,9 +32,10 @@ async function picture(data) {
   busy[i] = false;
 }
 
-function aims(g) {  // what it sees, and the points that the next move is about
-  const { shapes = [], points = [] } = last?.state ?? {}, k = 1280 / (g.canvas.clientWidth || 1280), color = points.length ? NOW : "#fff";
-  const stroke = wide => { g.strokeStyle = "#0009", g.lineWidth = (wide + 2.5) * k, g.stroke(), g.strokeStyle = color, g.lineWidth = wide * k, g.stroke(); };  // dark around it, or it would get lost on wood
+function aims(g) {  // the points that the next move is about, and the thing that lies there or will
+  const { shapes = [], points = [] } = last?.state ?? {}, k = 1280 / (g.canvas.clientWidth || 1280);
+  if (!points.length) return;
+  const stroke = wide => { g.strokeStyle = "#0009", g.lineWidth = (wide + 2.5) * k, g.stroke(), g.strokeStyle = NOW, g.lineWidth = wide * k, g.stroke(); };  // dark around it, or it would get lost on wood
   g.font = `600 ${13 * k}px "Segoe UI", system-ui, sans-serif`, g.lineJoin = "round";
   for (const [label, edge] of shapes) {
     const [x, y] = [0, 1].map(i => Math.min(...edge.map(p => p[i]))), text = [label, x, Math.max(y - 7 * k, 14 * k)];
@@ -42,8 +43,8 @@ function aims(g) {  // what it sees, and the points that the next move is about
     for (const p of edge) g.lineTo(...p);
     g.closePath();
     stroke(1.5);
-    if (points.length) g.fillStyle = `${NOW}30`, g.fill();
-    g.strokeStyle = "#000b", g.lineWidth = 4 * k, g.strokeText(...text), g.fillStyle = color, g.fillText(...text);
+    g.fillStyle = `${NOW}30`, g.fill();
+    g.strokeStyle = "#000b", g.lineWidth = 4 * k, g.strokeText(...text), g.fillStyle = NOW, g.fillText(...text);
   }
   g.beginPath();
   for (const [x, y] of points) g.lineTo(x, y);
@@ -389,6 +390,7 @@ setInterval(() => {  // live.py says something twice a second at least
 }, 500);
 
 function missing() {  // what is said in a picture's place
+  places[1].classList.toggle("wrist", robots(1));
   webcams.forEach(({ wrong = "" }, i) => {
     put($("i", places[i]), !wrong || robots(i) || i && webcams[1].lent && !webcams[0].wrong ? "" : `this camera ${wrong}`);
     if (i) places[i].hidden = wrong === "isn't used" && !robots(i);
