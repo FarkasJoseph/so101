@@ -211,7 +211,10 @@ class Watch:
             grain, plain = self.grain(now[..., 2], np.float32(open & self.known))
             hard = cv2.dilate(np.uint8(np.maximum(abs(now[..., 2]), abs(self.was[..., 2])) > HARD), ones(7)) > 0
             self.strange = self.large(free & np.where(plain, self.changed, ~grain) & ~hard, clear)
+            had = self.hand
             self.hand_in.append(self.strange.any())
+            if self.hand != had:  # it has just come or gone, and that needn't show in the colours
+                self.quiet = 0
             fits = grain & ~self.changed
             cv2.accumulateWeighted(now, self.was, .1, np.uint8(free & fits))  # the light changes slowly
             new = free & ~fits & (calm > 25) & ~self.strange & (theirs == 0)  # and cables come to lie elsewhere
