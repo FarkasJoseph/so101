@@ -34,6 +34,7 @@ LATE = .2  # s that a reading can be behind the goals: a servo lags a little, an
 DOWN = 60  # mm/s
 PARK = np.array([0, -75, 60, 60, 0.])  # folded back over its own base
 OVER, LOW = 80, 12  # mm over the desk: where the tip travels, and where it stops to correct itself before the last bit
+CLOSE = 1.5  # mm that the tip may be off once it has settled. More goes only make it wander
 PRESS = 3  # mm below the desk that it aims for, so that it surely gets there. The servos give: that is about 1 N
 NEAR, FAR = 5, 12  # mm between a thing and the finger that stays, and the one that closes, as they come down around it
 FINGER = 1.5  # mm from the tip, the middle of the fixed finger's end, to the side that touches things
@@ -239,7 +240,10 @@ class Hands:
         many mm too high after the second time, something is under it. Then it stops pushing, and returns True."""
         for i in range(5):
             now = read_arm(self.bus)
-            if blocked and i > 1 and self.kin.fk(now)[0][2] - self.kin.fk(q)[0][2] > blocked:
+            off = self.kin.fk(now)[0] - self.kin.fk(q)[0]
+            if np.linalg.norm(off) < CLOSE:
+                return False
+            if blocked and i > 1 and off[2] > blocked:
                 self.extra = np.zeros(5)
                 yield self.goals(now)
                 return True
@@ -468,5 +472,4 @@ class Hands:
             up, off = self.kin.ik((x, y, OVER), self.kin.pitch(q), q)
             if off < 2:
                 yield from self.go(up)
-        yield from self.go(np.r_[self.at()[0], PARK[1:]])  # back towards its base first: that way is free
         yield from self.go(PARK)

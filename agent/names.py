@@ -170,7 +170,7 @@ class Names:
     def spot(self, where, name, at=None, turn=None):
         """Where to let go of what grip() was for (mm), and how far to turn it (deg), so that it lies `where` from that thing, and on nothing else."""
         (thing, grip, jaws, wide, bare), there = self.took, self.find(name, at)
-        free = self.inside & (bare | grow(there, ROOM) if where == "on" else bare if where == "at" else bare & ~there)
+        free = self.inside & (bare | grow(there, ROOM) if where == "on" else bare | grow(self.flat, ROOM) if where == "at" else bare & ~there)
         fingers = (np.abs((self.x - grip[0]) * along(jaws)[0] + (self.y - grip[1]) * along(jaws)[1]) < wide / 2 + BESIDE) & (
             np.abs((self.y - grip[1]) * along(jaws)[0] - (self.x - grip[0]) * along(jaws)[1]) < TIP / 2)
         why, places = f"there is no free place for it {where} the {name}", []
