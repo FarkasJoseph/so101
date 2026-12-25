@@ -46,12 +46,13 @@ WEBCAMS = {  # a part of Windows' name for it, what to ask it for, and how to ma
     "high": ("USB Video Device", ["-vcodec", "mjpeg"], ["-c", "copy", "-bsf:v", "mjpeg2jpeg"]),
     "low": ("LifeCam", ["-pixel_format", "yuyv422"], ["-q:v", "4"]),
 }
+MOVES = "about|again|feel|give|jaws|job|keep|move|pick|place|policy|practice|push|put|sink|stroke|take|twist|watch|write"  # server.py's lines begin with these
 SHORT = [  # what server.py and typist.py say, as short as the page wants it. Nothing at all where the state says it already
     (r"write: (show it where|.*click where this should go|typing now|that's all of them).*|watch: .*press Done", ""),
     (r"write: got (the space bar|.).*", r"shown \1"),
     (r"Somebody stopped the arm.*", "somebody stopped it"),
     (r"(.*)\. The (program ended there|next program first).*", r"\1"),
-    (r"(Line \d+: )?[a-z]+: ", r"\1"),
+    (rf"(Line \d+: )?({MOVES}): ", r"\1"),
     (r"in a new picture (.*) lies ", r"right: \1 lies "),
     (r"all \d+ are so", "all so"),
     (r"let go of it .*?(, turned|, but|$)", r"let go of it\1"),
@@ -61,7 +62,7 @@ SAYS = [  # and what the last line of a program comes to, for somebody who asked
     (r"Somebody stopped the arm.*", "Stopped: the arm holds where it is"),
     (r"(take|put|sink|jaws|stroke|twist|pick|place|push|The desk now):(?!.*(nothing|early|stuck)).*", "Done"),  # only if that went well
     (r"(Line \d+: )?(.*)\. The (program ended there|next program first).*", r"\2"),
-    (r"[a-z]+: (in a new picture )?", ""),
+    (rf"({MOVES}): (in a new picture )?", ""),
 ]
 WRONG = re.compile("Trying again|Another way|Something else first|until something changes|ended there|Somebody stopped|next program first|nothing between|nobody took|came down on something early|was stuck|Lost the arm")
 
@@ -248,15 +249,18 @@ class Story:
 
     def drop(self, id):
         """That one hasn't had its turn yet, and shall not."""
-        for entry in self.talk:
-            if entry["id"] == id and not entry["began"]:
-                entry["kind"] = "dropped"
-                self.touch(entry)
+        with self.lock:
+            for entry in self.talk:
+                if entry["id"] == id and not entry["began"]:
+                    entry["kind"] = "dropped"
+                    self.touch(entry)
 
     def start(self, entry):
+        """Its turn has come, unless somebody has dropped it."""
         with self.lock:
-            self.turn, self.asks, entry["began"] = entry, "", time.time()
-            self.touch(entry)
+            if entry["kind"] == "order":
+                self.turn, self.asks, entry["began"] = entry, "", time.time()
+                return self.touch(entry)
 
     def tell(self, layer, text="", program="", seconds=0):
         """quick.py says which layer is at work from now on, or what came of that: see its do()."""
@@ -295,19 +299,18 @@ class Story:
                 while order := await asyncio.to_thread(self.orders.get):
                     while self.turn:  # a text is being typed
                         await asyncio.sleep(.1)
-                    if order["kind"] == "order":
-                        self.start(order)
+                    if self.start(order):
                         await do(order["text"])
                         self.end()
         except (Exception, SystemExit) as e:  # the server has gone, or claude has
             while isinstance(e, ExceptionGroup):
                 e = e.exceptions[0]
+            why = f"That didn't work, because the arm's server or Claude has gone: {str(e) or type(e).__name__}"
             if self.turn:
-                self.end(f"That didn't work, because the arm's server or Claude has gone: {str(e) or type(e).__name__}")
+                self.end(why)
             while not self.orders.empty():  # nobody expects these any more by the time that it is awake again
-                if (order := self.orders.get()) and order["kind"] == "order":
-                    self.start(order)
-                    self.end("It didn't get to this.")
+                if (order := self.orders.get()) and self.start(order):
+                    self.end(why)
         self.awake = None
 
     def write(self, text, moved):
