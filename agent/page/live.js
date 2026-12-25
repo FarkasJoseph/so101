@@ -32,9 +32,10 @@ async function picture(data) {
   busy[i] = false;
 }
 
-function aims(g) {  // what it sees, and the points that the next move is about
-  const { shapes = [], points = [] } = last?.state ?? {}, k = 1280 / (g.canvas.clientWidth || 1280), color = points.length ? NOW : "#fff";
-  const stroke = wide => { g.strokeStyle = "#0009", g.lineWidth = (wide + 2.5) * k, g.stroke(), g.strokeStyle = color, g.lineWidth = wide * k, g.stroke(); };  // dark around it, or it would get lost on wood
+function aims(g) {  // the points that the next move is about, and the thing that lies there or will
+  const { shapes = [], points = [] } = last?.state ?? {}, k = 1280 / (g.canvas.clientWidth || 1280);
+  if (!points.length) return;
+  const stroke = wide => { g.strokeStyle = "#0009", g.lineWidth = (wide + 2.5) * k, g.stroke(), g.strokeStyle = NOW, g.lineWidth = wide * k, g.stroke(); };  // dark around it, or it would get lost on wood
   g.font = `600 ${13 * k}px "Segoe UI", system-ui, sans-serif`, g.lineJoin = "round";
   for (const [label, edge] of shapes) {
     const [x, y] = [0, 1].map(i => Math.min(...edge.map(p => p[i]))), text = [label, x, Math.max(y - 7 * k, 14 * k)];
@@ -42,8 +43,8 @@ function aims(g) {  // what it sees, and the points that the next move is about
     for (const p of edge) g.lineTo(...p);
     g.closePath();
     stroke(1.5);
-    if (points.length) g.fillStyle = `${NOW}30`, g.fill();
-    g.strokeStyle = "#000b", g.lineWidth = 4 * k, g.strokeText(...text), g.fillStyle = color, g.fillText(...text);
+    g.fillStyle = `${NOW}30`, g.fill();
+    g.strokeStyle = "#000b", g.lineWidth = 4 * k, g.strokeText(...text), g.fillStyle = NOW, g.fillText(...text);
   }
   g.beginPath();
   for (const [x, y] of points) g.lineTo(x, y);
@@ -163,26 +164,26 @@ const shown = new Map();  // id → { t: what live.py said last, li: the convers
 const BOTH = [$("#talk"), $("#how")];  // these follow what is new: see settle()
 const attach = ({ at, how }) => PHONE.matches ? at.after(how) : $("#how").append(how);
 PHONE.onchange = () => shown.forEach(e => e.how && attach(e));
-const doing = what => what.replace(/^(\w+?)e?\b/, (_, verb) => `${verb}${/^(put|grab)$/.test(verb) ? verb.at(-1) : ""}ing`);  // "take the pen" would sound like an order to whoever reads it
+const doing = what => what.replace(/^(\w+?)e?\b/, (_, verb) => `${verb}${/^(put|grab)$/.test(verb) ? verb.at(-1) : ""}ing`).replace(/ look$/, " looking");  // "take the pen" would sound like an order to whoever reads it
 function lasting(from, to, el = make("time")) {  // tick() goes on with those that aren't over
   if (from && !to) el.dataset.from = from;
   else delete el.dataset.from, put(el, from && to - from > .05 ? secs(to - from) : "");
   return el;
 }
-const WHO = ["the code", "Haiku", "Opus"];
+const WHO = ["The code", "Haiku", "Opus"];
 const more = (gist, ...all) => make("details", {}, make("summary", {}, gist), ...all);  // the rest at a click
 const full = (gist, text, pictures = []) =>
   more(gist, make("p", { textContent: text }), ...pictures.map(n => make("img", { src: `seen/${n}.jpg`, loading: "lazy" })));
-function back(last, text, pictures) {  // what came back from a program: a picture or more, and the end of what it said
+function back(when, last, text, pictures) {  // what came back from a program: a picture or more, and the end of what it said
   const n = text.split("\n").length, lines = n > 1 && last.startsWith("“") ? `${n} lines, the last ${last}` : last;
-  return full([["", "a picture"][pictures.length] ?? `${pictures.length} pictures`, lines].filter(Boolean).join(" and "), text, pictures);
+  return full(when + [["", "a picture"][pictures.length] ?? `${pictures.length} pictures`, lines].filter(Boolean).join(" and "), text, pictures);
 }
 const thinking = (t, p) => t.parts.some(q => q.layer === p.layer && q.came) ? "thinks about what came back"
   : p.layer === 1 ? "turns that into moves" : "works out how to do that";
 const step = (what, note) => [what, make("small", { textContent: note })];
-const facts = all => all.map(([fact, so]) => make("span", { className: so ? "so" : "" }, `${so ? "✓" : so === null ? "◐" : "○"} ${fact}`, so === null ? make("small", { textContent: "moved, not checked yet" }) : ""));
+const facts = all => all.map(([fact, so]) => make("span", { className: so ? "so" : "" }, `${so ? "✓" : so === null ? "◐" : "○"} ${fact}`, so === null ? make("small", { textContent: "done, not checked yet" }) : ""));
 function program(says, text, bad) {  // in words, and then the line that it is at, or ended at: see tick()
-  const long = text.includes("\n"), rest = !long ? says.includes(text) ? "" : text : bad ? text.split("\n")[bad - 1].trim() : "";
+  const long = text.includes("\n"), rest = !long ? says.includes(text) ? "" : text : bad ? `ended at: ${text.split("\n")[bad - 1].trim()}` : "";
   return [long ? more(says, code(text, bad)) : says, make("div", { className: long && bad ? "line no" : "line", textContent: rest, code: text, rest })];
 }
 function rows(t) {  // the lines of the log: [class, who to whom, from, to, the function that draws it, what that gets]
@@ -195,15 +196,14 @@ function rows(t) {  // the lines of the log: [class, who to whom, from, to, the 
       const bad = p.steps.map(([, , note]) => +/^Line (\d+): /m.exec(note)?.[1]).find(n => n);
       all.push(["program", t.kind === "order" ? `${who} to the code` : "from elsewhere", p.layer && p.began, p.ended, program, again + p.says, p.code.trimEnd(), bad]);
     } else if (!p.ended) all.push(["", who, p.began, 0, String, thinking(t, p)]);
-    else if (p.gives) all.push(["", `${who} to Opus`, p.began, p.ended, full, `${last}: ${p.gives[0]}`, ...p.gives.slice(1)]);
+    else if (p.gives) all.push(["", `${who} to Opus`, p.began, p.ended, String, last], ["", "", 0, 0, full, `Opus gets ${p.gives[0]}`, ...p.gives.slice(1)]);
     else if (p.thinks) all.push(["short thought", who, p.began, p.ended, full, `thought: ${last}`, last]);
-    else all.push([p.text === t.answer ? "" : "words", `${who} to you`, p.began, p.ended, String, p.text === t.answer ? "the answer" : last]);
-    if (p.facts.length) all.push(["step facts", "", 0, 0, facts, p.facts]);
+    else all.push([p.text === t.answer ? "" : "words", `${who} to you`, p.began, p.ended, String, p.text === t.answer ? `the answer${PHONE.matches ? "" : ", on the left"}` : last]);
     const kept = [];
     for (let i = 0, n; i < p.steps.length; i += n) {
       const [from, what] = p.steps[i];
       for (n = 1; p.steps[i + n]?.[1] === what;) n++;  // the same again and again is one line
-      const same = p.steps.slice(i, i + n), said = same.flatMap(([, , note]) => note.replace(/^Line \d+: /gm, "").split("\n")).filter(note => note);
+      const same = p.steps.slice(i, i + n), said = [...new Set(same.flatMap(([, , note]) => note.replace(/^Line \d+: |\.$/gm, "").split("\n")))].filter(note => note);
       kept.push(...said.filter(note => note.startsWith("for next time")));
       const none = said.filter(note => note.startsWith("no ")), notes = said.filter(note => !kept.includes(note) && !(none.length > 3 && none.includes(note)));
       if (none.length > 3) notes.push(`${none.length} other names not found`);
@@ -211,10 +211,12 @@ function rows(t) {  // the lines of the log: [class, who to whom, from, to, the 
         notes.join(notes.some(note => note.length > 40) ? "\n" : ", ")]);
     }
     if (p.then && !p.over) all.push(["step then", "", 0, 0, String, `next: ${p.then}`]);
+    if (p.facts.length) all.push(["step facts", "", 0, 0, facts, p.facts]);
     for (const { kind, text } of p.rows) all.push([`step ${kind}`, "", 0, 0, String, text]);
     for (const [, to, what] of kept.map(note => /^for next time, to (\w+): ([^]*)/.exec(note)))
-      all.push(["words", `${who} to ${to === who ? "itself" : to}`, 0, 0, String, `for next time: ${what}`]);
-    if (p.came) all.push([p.came[3] ? "short no" : "short", `the code to ${who}`, 0, 0, back, ...p.came.slice(0, 3)]);
+      all.push(["words", `${who} to ${to === who ? "itself" : to}`, 0, 0, String, `for next time: ${what.replace("a new move", "a new move, kept for good")}`]);
+    const when = p.layer === 1 && t.ended && !t.parts[i + 1] ? "with your next order: " : "";  // Haiku isn't asked again before that
+    if (p.came) all.push([p.came[3] ? "short no" : "short", `the code to ${who}`, 0, 0, back, when, ...p.came.slice(0, 3)]);
   });
   return all;
 }
@@ -254,8 +256,8 @@ function entry(t) {
   else if (!at.firstChild) at.append(make("span"), make("button", { textContent: "×", title: "never mind", tabIndex: -1, onclick: () => tell({ drop: t.id }) }));  // tick() says what it waits for
   if (t.kind === "order" && !waits) {
     const [, answer, asks] = /^([^]*?)(\bPlease\b[^]*)?$/.exec(t.answer), words = t.parts.findLast(p => p.layer === 2 && p.text && !p.thinks)?.text;
-    const now = !p ? "" : !p.ended ? `${WHO[p.layer]} ${thinking(t, p)}` : p.steps.length ? doing(p.steps.at(-1)[1] || "start") : "starting as soon as the arm is up";
-    const next = p?.then && !p.over ? `. Next: ${p.then}` : "", by = who => make("b", { textContent: who ? `${WHO[who]}: ` : "" });
+    const now = !p ? "" : !p.ended ? `${WHO[p.layer]} ${thinking(t, p)}` : p.steps.length ? doing(p.steps.at(-1)[1] || "start") : "starting";
+    const next = p?.then && !p.over ? `. Next: ${p.then}` : "", by = who => make("b", { textContent: WHO[who] ? `${WHO[who]}: ` : "" });
     if (t.ended) said.replaceChildren(by(t.by), answer.replace(/\n+/g, "\n"), make("span", { textContent: asks ?? "" }));
     else said.replaceChildren(...words ? [by(2), `${words}\n`] : [], make("i", { textContent: now }), make("small", { textContent: next }));
     lasting(t.began, t.ended, took);
@@ -266,10 +268,9 @@ function entry(t) {
 const layers = [...document.querySelectorAll("#layers li")], at = {};  // at: the line that a program is at
 function tick({ now, state: s, awake }) {  // the clocks, what waits, who is at what, and the line that a program is at
   for (const el of document.querySelectorAll("time[data-from]")) put(el, secs(Math.max(0, now - el.dataset.from)));
-  const until = s?.busy && s.steps.at(-1)[1].startsWith("watch the desk") ? "waits until the watching is over. Stop ends that now" : "waits until that is done";
   for (const { t, at } of shown.values()) if (t.kind === "order" && !t.began) {
     at.lastChild.hidden = !!t.parts.length;
-    put(at.firstChild, !awake ? "it is waking up" : t.parts.length ? "Haiku reads it" : until);
+    put(at.firstChild, !awake ? "it is waking up" : t.parts.length ? "Haiku reads it" : "waits until that is done");
   }
   const t = turn(), parts = t?.parts ?? [], spent = [0, 0, 0];
   for (const p of parts) if (p.layer) spent[p.layer] += (p.ended ?? now) - p.began;
@@ -281,14 +282,14 @@ function tick({ now, state: s, awake }) {  // the clocks, what waits, who is at 
     li.className = busy ? "now" : "", put($("time", li), spent[i] > .05 ? `${secs(spent[i])} in all` : "");
     put($("p", li), !p ? t && i ? "not needed so far" : ""
       : !i ? busy ? doing(p.steps.at(-1)?.[1] || "start") : p.came?.[0] ? `said ${p.came[0]}` : ""
-      : busy ? thinking(t, p).replace("how to do that", `“${t.text}”`) : p.code ? `asked the code: ${p.says}` : p.gives ? "handed it to Opus" : p.text);
+      : busy ? thinking(t, p).replace("how to do that", `“${t.text}”`) : p.code ? `asked the code: ${p.says}` : p.gives ? p.text.replace("hands it over", "handed it to Opus") : p.text);
   });
   const line = s?.line && [...document.querySelectorAll(".line")].findLast(el => el.code === s.program.trimEnd());
   if (line === at.line && s?.line === at.n) return;
   at.li?.classList.remove("at");
   if (at.line) put(at.line, at.line.rest);
   Object.assign(at, { line, n: s?.line, li: line && $(`.code li:nth-child(${s.line})`, line.parentNode) });
-  if (line) put(line, line.code.split("\n")[s.line - 1].trim());
+  if (line?.code.includes("\n")) put(line, `now at: ${line.code.split("\n")[s.line - 1].trim()}`);
   if (at.li) at.li.classList.add("at"), still(at.li.parentNode) && middle(at.li);
 }
 
@@ -390,6 +391,7 @@ setInterval(() => {  // live.py says something twice a second at least
 }, 500);
 
 function missing() {  // what is said in a picture's place
+  places[1].classList.toggle("wrist", robots(1));
   webcams.forEach(({ wrong = "" }, i) => {
     put($("i", places[i]), !wrong || robots(i) || i && webcams[1].lent && !webcams[0].wrong ? "" : `this camera ${wrong}`);
     if (i) places[i].hidden = wrong === "isn't used" && !robots(i);

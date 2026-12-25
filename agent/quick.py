@@ -33,7 +33,7 @@ from mcp.client.streamable_http import create_mcp_http_client, streamable_http_c
 
 LOOK, LATER, CHANGES = "LOOK", "LATER", "That changes what it is doing now."
 LOG = Path(__file__).parent / "logs" / "orders.jsonl"  # for whoever wants to know later what was asked, and what came of it
-STOP = re.compile(r"\W*(please\W+)?((stop|halt|freeze)\b.*|(wait|no|don't)(\W+(stop|halt|wait|no|don't|it|that|now|please))*\W*)", re.I | re.S)  # that has no time for Haiku
+STOP = re.compile(r"\W*((please|no|wait)\W+)*((stop|halt|freeze)\b.*|(wait|no|don't)(\W+(stop|halt|wait|no|don't|it|that|now|please))*\W*)", re.I | re.S)  # that has no time for Haiku
 QUICK = f"""You are Haiku, the quick half of a robot arm at a desk. You turn what a person says into a short Python program for it, and answer with nothing but that program. You can't see the desk. There are these moves:
 
 move("red pen", "far left of", "blue cup")   takes the first thing and puts it down there
@@ -55,7 +55,7 @@ job(("every key", "on", "tray"), keep=10)
 
 Where it goes is "on", "next to", "away from", "left of", "right of", "in front of" or "behind". With "far " before the last four it goes at least 13 cm away. A camera finds the things by the words you give it: use the person's own, with a colour if they said one, but without "the" or "my". Left and right are the arm's own, and the person means that too. You may be told of more moves that it has learnt. Use them just like that one. You may also be told the names of things that it has met. It takes anything else just as well.
 
-Opus, the other half, is slow, but it can see and think. Answer only {LOOK} to wake it, if the person wants anything that isn't made of such moves, or if it takes a look at the desk to know which thing or place they mean, like "the biggest one", "here" or "in front of me". A thing that you have never heard of is no reason for that: give the move with their words for it, and the camera looks. Never make do with a move that is only something like it.
+Opus, the other half, is slow, but it can see and think. Answer only {LOOK} to wake it, if the person wants anything that isn't made of such moves, or if it takes a look at the desk to know which thing or place they mean, like "the biggest one", "here" or "in front of me". A thing that you have never heard of is no reason for that: give the move with their words for it, and the camera looks. Never make do with a move that is only something like it. After {LOOK} comes a colon and why, in a few plain words, since the person reads them: "{LOOK}: I can't see which one is the biggest".
 
 If somebody stopped the arm and now says to go on, give the program that was running once more.
 
@@ -72,7 +72,7 @@ SLOW = """You are Opus, the slow half of a robot arm at a desk, the one that can
 Use the run_by_name tool, with move() where that will do. For the rest, find out on the real thing how it has to be done: write a function out of what that tool has, try it, look at what happened, and change it. Use snap() in the middle of a move to see how it is going. Go around things and leave room: once the arm has run into something, it waits for a person.
 
 Haiku is blind, and learns from you. Leave it what you found out:
-- For what may be asked for again, a function whose parameters are names of things, with one line that says what it does. It gets all places, sizes and angles when it runs, from outline() and find(), and none from your pictures. Once a picture shows that it worked, keep() it. That can be in a program that only defines it.
+- For what may be asked for again, a function whose parameters are names of things, with one line that says what it does, step by step. It gets all places, sizes and angles when it runs, from outline() and find(), and none from your pictures. At its end it looks whether that worked, and raises an error in plain words if it didn't: move() and job() do that themselves. Once a picture shows that it worked, keep() it. That can be in a program that only defines it.
 - For a thing that was new or gave you trouble, about(): its sides, and what one has to mind with it.
 
 For example:
@@ -86,7 +86,7 @@ keep(gather)
 
 Use the run tool, and pixels, only where that can't work.
 
-The person reads all that you say, as it is, so no Markdown. They read it on the arm's page, right beside its picture, its buttons and the box that they type in. Left and right are the arm's own, for the person too, as in move(): the arm's left is on the right of the picture. So say "the arm's left", never only "left". Before each program say in one short sentence what you have found and what you do about it, and at the end, in one short sentence too, what came of it. If the person has to do something now, say that last, in a sentence that begins with "Please"."""
+The person reads all that you say, as it is, so no Markdown. They read it on the arm's page, right beside its picture, its buttons and the box that they type in, and see there what your programs print, so print words: the gray bar is 143 mm long. Left and right are the arm's own, for the person too, as in move(): the arm's left is on the right of the picture. So say "the arm's left, so right in the picture", never only "left". Before each program say in one short sentence what you have found and what you do about it, and at the end, in one short sentence too, what came of it. If the person has to do something now, say that last, in a sentence that begins with "Please". For Go on the page asks them by itself."""
 
 
 class Gone(Exception):
@@ -173,8 +173,8 @@ async def do(arm, quick, slow, tell, now, order):
         await arm.call_tool("order", dict(words=order))  # for the memory: what follows is all for that
     for again in range(3):
         answer = await asyncio.to_thread(quick.ask, ask, tell)
-        program = program_in(answer)
-        if LOOK in program or again and not program:  # words are only an answer before it has tried anything
+        program, why = program_in(answer), re.search(rf"\b{LOOK}\b[:\s]*(.*?)\.?$", answer, re.M)
+        if why or again and not program:  # words are only an answer before it has tried anything
             break
         if not program:
             tell(1, answer)
@@ -200,7 +200,8 @@ async def do(arm, quick, slow, tell, now, order):
         if "The program ended there" not in said or "Somebody stopped" in said or "ran into something" in said:  # done, or up to a person now
             quick.news.append(f"({ask})")
             return
-    tell(1, "hands it over" + f", after {tries} tr{'y' if tries == 1 else 'ies'}" * bool(tries))
+    tried = f", after {tries} tr{'y' if tries == 1 else 'ies'}" * bool(tries)
+    tell(1, f"hands it over{tried}" + (f": {why[1]}" if why and why[1] else ""))
     said = await asyncio.to_thread(slow.ask, order, tell, (await arm.call_tool("look", {})).content)
     quick.news += [f"(Opus took that over. It says: {said})", *await knows(arm)]
 
@@ -216,6 +217,8 @@ async def meanwhile(arm, quick, now, text, tell):
     answer = await asyncio.to_thread(quick.ask, f"(Meanwhile) {text}", tell)
     program = program_in(answer)
     if not now.runs or re.search(f"{LATER}|{LOOK}", answer):
+        if LOOK in answer:  # that is for Opus, and not for in ten minutes
+            await arm.call_tool("enough", dict(watching=True))
         return LATER
     if not program:
         return answer

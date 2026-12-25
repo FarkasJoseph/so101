@@ -1,6 +1,7 @@
 """Works out how to take things and where they fit, from what sight.py sees: geometry with their outlines, and nothing about any thing in particular.
 Nothing in here moves the arm: server.py does, with take() and put().
 """
+import contextlib
 from collections import namedtuple
 
 import cv2
@@ -66,9 +67,9 @@ class Names(Sight):
 
     def look(self, im, eye):
         self.held = self.hands.tip() if self.hands.held else None
-        if super().look(im, eye):
-            self.around()
-        if self.watch:
+        super().look(im, eye)
+        self.around()  # even if nothing has changed: grip() and spot() have left something out
+        if self.watch is not None:
             self.watch.know(im, eye, [m for s, m in self.all(*ANY)], self.hand)
 
     def around(self, *but):
@@ -76,6 +77,11 @@ class Names(Sight):
         self.top = cv2.dilate(self.tops(*but), np.ones((2 * BODY + 1, 2 * BODY + 1), np.uint8))
         self.low = cv2.dilate(self.top, np.ones((31, 31), np.uint8)) == 0  # where it can come down, with some room to leave again
         self.hands.clear = lambda x, y, z: self.top[cell(x, y)] < max(z - OVER, 1)
+
+    def refuse(self, why):
+        """Minds everything tall again, also what it would have taken: whoever asked may go on without another look."""
+        self.around()
+        raise Refused(why)
 
     def can(self, x, y, jaws, lean=0):
         """Can the gripper come down there, with its jaws along that direction, or leaning (deg)? Give or take 5 deg: Hands.down() knows for sure."""
@@ -101,7 +107,7 @@ class Names(Sight):
                     lean = LEAN if thing.high > STANDS else FURTHER if np.hypot(*where) > FAR_OUT else 0
                     if abs(turned(2 * (jaws - np.degrees(np.arctan2(*where[::-1])) - 90))) > 30 or not self.can(*where, jaws, lean):  # then the jaws close across the way there
                         lean = 0
-                    if len(ends) == 3 and (b - a < 42 or thing.high > 10 and np.ptp(ends, axis=0).max() < 6) and (lean or any(self.can(*(where - away * along(j)), j) for j in (jaws, jaws + 180))):
+                    if len(ends) == 3 and np.ptp(ends, axis=0).max() < 8 and (b - a < 42 or thing.high > 10 and np.ptp(ends, axis=0).max() < 6) and (lean or any(self.can(*(where - away * along(j)), j) for j in (jaws, jaws + 180))):
                         out.append((np.hypot(*off) + (b - a) / 2 + 2 * np.ptp(ends, axis=0).sum() - lean, where, jaws, b - a, lean))
         return out
 
@@ -137,14 +143,14 @@ class Names(Sight):
             self.took = Took(thing, at, turn, wide, up, self.hands.home, self.bare, 0, name, self.on(thing, at, turn))
             return name
 
-    def grip(self, name, at=None):
-        """The two points for Hands.pick(), and how far over the desk to take it (mm)."""
+    def grip(self, name, at=None, only=None):
+        """The two points for Hands.pick(), and how far over the desk to take it (mm). only: with the jaws along that direction (deg)."""
         if self.hands.holding():
             raise Refused("it is holding something already: put that down first")
         thing = self.find(name, at)
         self.around(thing)
         bare = self.bare | grow(thing.seen, ROOM)
-        good = [(off - self.luck(name, on := self.on(thing, where, jaws)), where, jaws, *rest, on) for off, where, jaws, *rest in self.grips(thing, bare | self.paper)]
+        good = [(off - self.luck(name, on := self.on(thing, where, jaws)), where, jaws, *rest, on) for off, where, jaws, *rest in self.grips(thing, bare | self.paper) if only in (None, jaws)]
         if not good:
             wide, most = min(cv2.minAreaRect(np.argwhere(thing.foot).astype(np.float32))[1]), WIDEST - 2 * ROOM
             all_free = np.ones(SHAPE, bool)
@@ -164,7 +170,7 @@ class Names(Sight):
             self.took = Took(thing, where, turn, wide, up, rows[0], self.bare, lean, name, on)
             half = (wide / 2 + ROOM) * along(jaws)
             return where - half, where + half, up
-        raise Refused(f"I can't take the {name}: {why}")
+        self.refuse(f"I can't take the {name}: {why}")
 
     def plan(self, name, at=None, then=None, turn=None):
         """grip(), and spot() after that if then says where: (where, name). So it takes nothing that it can't put there. From far out, or if the wrist can't
@@ -177,6 +183,10 @@ class Names(Sight):
                 if turn is None:
                     raise
                 self.spot(*then)  # raises as well, if it doesn't fit there whichever way it is turned
+                for jaws in range(0, 180, 10):  # taken another way, the wrist may be able to lay it down like that
+                    with contextlib.suppress(Refused):
+                        return *self.grip(name, at, jaws), self.spot(*then, turn=turn)
+                self.grip(name, at)
             place, goals = self.room(100), self.turns(turn)
             for by in sorted(TURNS, key=lambda by: min(abs(by - goal) for goal in goals)):
                 try:
@@ -205,7 +215,7 @@ class Names(Sight):
             free = bare | grow(self.paper, ROOM) if where == "at" else bare & ~there.seen
             self.around(thing)
             if not np.isfinite(lies(self.x, self.y, where, there)[self.inside & (np.hypot(self.x, self.y) > RANGE[0][0])]).any():
-                raise Refused(f"everything {where} the {name} is out of the arm's reach")
+                self.refuse(f"everything {where} the {name} is out of the arm's reach")
         flat = [there.seen] + [m for s, m in self.all(*PAPER) if s > SURE]
         lying = [m for s, m in self.all(*ANY) if s > SURE and all((m & p).sum() < .5 * (m | p).sum() for p in flat)  # and not the paper itself
                  and (where != "on" or np.percentile(self.high[m], 80) > there.high - 10)]
@@ -236,7 +246,7 @@ class Names(Sight):
                     return np.array(to), up, by
                 except Refused as no:
                     why = f"{no}, for a place {where} the {name}"
-        raise Refused(why)
+        self.refuse(why)
 
     def room(self, wide, x=220, y=0):
         """The pixel in the middle of an empty place for something that wide (mm), the nearest to (x, y). Around (220, 0) the arm can do the most."""
@@ -279,6 +289,6 @@ class Names(Sight):
 
     def whole(self, name, at=None):
         """find(), but if something was put on that thing and hides a part of it: how it was before."""
-        if isinstance(name, str) and (was := self.was.get(name)) and all((t.seen & grow(was.seen, 6)).sum() > .8 * t.seen.sum() for t in self.things(name)):
+        if isinstance(name, str) and (was := self.was.get(name)) and all((t.seen & grow(was.seen, 6)).sum() > .8 * t.seen.sum() for t in self.things(name)) and self.bare[was.seen].mean() < .5:
             return was
         return self.find(name, at)

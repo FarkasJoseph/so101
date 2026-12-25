@@ -73,8 +73,7 @@ def state(robot, heard, thread):
                            sticky=bool(t.keyboard.sticky()))
     if not robot.blind:
         s["points"] = [[*p, *(robot.eye.place(p) if robot.eye else ())] for p in page.aimed[1]]
-    if robot.names and robot.names.im is not None:
-        s["shapes"] = page.shapes or robot.names.shown * (not busy)
+        s["shapes"] = page.shapes
     return s
 
 

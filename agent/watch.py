@@ -25,6 +25,7 @@ SMALL = 320, 180  # it shrinks the pictures to that
 LATE = .05, .2  # s: how old a picture can be when it gets here. On the arm's own films it was .1 most of the time
 ROUND = 13  # pixels of such a picture that it leaves out around the arm: cables stick out, and high up the camera is off by a cm
 SURE = 3  # pictures in which something has to be so
+DOUBT = 60  # s for which it says nothing of hands, once SAM 3 has seen none where it did
 FAR, HAND = 8, 4500  # mm that a thing has to have gone, and mm2 of a hand that have to be in sight
 GRAIN, SAME = 9, .6  # how large a piece of the desk (cells across) shows its grain, and how well that has to fit the last look's (of 1). The bare desk does by .8 and more
 WIDE, HARD = 13, .3  # cells across, and how much brighter or darker than what is around: narrower or harder than that is a cable, or the edge of a shadow
@@ -146,7 +147,11 @@ class Watch:
         """joints(): the arm's newest angles (deg), as somebody else has read them: only one thread can ask the servos."""
         self.hands, self.arm, self.joints, self.past, self.things, self.lock = hands, Arm(hands.kin), joints, deque(maxlen=20), {}, threading.Lock()
         self.eye, self.quiet, self.hand_in = None, 0, deque(maxlen=2 * SURE - 1)  # for how many pictures nothing has moved, and in which of the last ones a hand was in
-        self.mistaken = None  # the thing in the jaws, if it is so large that it has passed for a hand
+        self.mistaken, self.doubt = None, -np.inf  # the thing in the jaws, if it is so large that it has passed for a hand. And until when any hand is in doubt
+
+    def __bool__(self):
+        """Not before the first look: until then it knows nothing."""
+        return self.eye is not None
 
     def through(self, eye):
         """From now on pictures are from there."""
@@ -239,7 +244,11 @@ class Watch:
     @property
     def hand(self):
         """Is there one in the arm's reach?"""
-        return sum(self.hand_in) >= SURE and not (self.mistaken and self.mistaken is self.hands.held)
+        return sum(self.hand_in) >= SURE and self.when > self.doubt and not (self.mistaken and self.mistaken is self.hands.held)
+
+    def wrong(self):
+        """That was no hand: the sun may be on the desk, or the pictures come in late because the PC is busy."""
+        self.doubt = self.when + DOUBT
 
     def awake(self):
         if self.hands.clock.perf_counter() - self.when > 1:

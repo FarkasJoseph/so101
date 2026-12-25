@@ -30,6 +30,7 @@ aside { grid-area: 1 / 2 / 3 / 3; }
 .feed i { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; font-style: normal; color: var(--dim); background: var(--field); }
 .feed i:empty { display: none; }
 #low:has(i:not(:empty)) { aspect-ratio: auto; height: 48px; }  /* without a picture it needs no more */
+#low.wrist::after { content: "from the gripper"; position: absolute; left: 10px; bottom: 6px; font-size: 13px; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 :has(> #low i:empty) > :is(#low, #layers) { grid-row: 1; }  /* and with one there is room for these beside it */
 :has(> #low i:empty) > #low { grid-column: 1 / 3; }
 :has(> #low i:empty) > #layers { grid-column: 3; grid-template-columns: minmax(0, 1fr); gap: 8px; border: 0; padding: 0; }
@@ -67,7 +68,7 @@ aside { grid-area: 1 / 2 / 3 / 3; }
 
 /* what it needs from somebody, with its button */
 #need { min-height: 0; display: flex; align-items: center; gap: 12px 20px; padding: 12px 12px 12px 18px; border-radius: 12px; background: #f0b04f1f; box-shadow: inset 0 0 0 1px #f0b04f80; font-size: clamp(17px, 2dvh, 20px); line-height: 1.35; }
-#need p { flex: 1; min-width: 0; max-height: 100%; overflow: auto; white-space: pre-line; }
+#need p { flex: 1; min-width: 40%; max-height: 100%; overflow: auto; white-space: pre-line; }
 #go { min-height: 52px; padding: 8px 26px; font-weight: 600; color: var(--ink); background: var(--field); box-shadow: inset 0 0 0 1px var(--mid); }
 #go.moves { color: #06210f; background: var(--go); box-shadow: none; }  /* the arm moves as soon as this one is pressed */
 #go:disabled { opacity: .4; }
@@ -133,8 +134,8 @@ body { --is: var(--now); }
 .how img { width: 49%; margin: 2px 1% 2px 0; border-radius: 5px; vertical-align: top; }
 .how :is(.program, .words) div { color: var(--ink); }
 .how .words div { white-space: pre-line; }
-.how .short details:not([open]) summary { margin-left: -14px; padding-left: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.how .short details:not([open]) summary::before { left: 0; }
+.how .short summary { margin-left: -14px; padding-left: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.how .short summary::before { left: 0; }
 .how .thought { color: var(--dim); }
 .how .line { display: inline; margin-left: 8px; font: 13px/1.55 Consolas, ui-monospace, monospace; color: var(--dim) !important; }
 .how details + .line { display: block; margin: 0; }
