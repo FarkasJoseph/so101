@@ -625,8 +625,9 @@ class Robot:
                     raise Upset(why)
 
     def replan(self, why, plan):
-        """After an Upset the arm goes home and looks from there: what it holds would hide a hand that is near it."""
+        """After an Upset the arm holds still until nobody's hand is there any more. Then it looks from home: what it holds would hide a hand that is near it."""
         self.say(f"It stopped on the way, because {why}")
+        self.fresh(fold=False)
         self.fresh()
         return plan()
 
@@ -880,6 +881,7 @@ class Robot:
             return self.say(f"give: nobody took the {name}, so it lies on the desk again")
         self.jaws(min(50, self.hands.held.wide + 15))
         self.say(f"give: somebody pulled at the {name}, and it let go")
+        self.fresh(fold=False)  # until their hand is gone: they may still have it between the jaws
 
     def snap(self, wrist=False):
         self.close = self.carried() if wrist and self.sits else self.close

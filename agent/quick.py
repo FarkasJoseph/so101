@@ -107,12 +107,13 @@ class Half:
 
 
 def program_in(text):
-    """The program in an answer, without what it may have said around it. Empty if there is none. What goes on for minutes comes last in it."""
+    """The program in an answer, without what it may have said around it. Empty if there is none. What goes on from now on comes last in it: that is a
+    keep=10. One that has another time stays where the person said it."""
     lines = (re.findall(r"```(?:python)?\n(.*?)```", text, re.S) or [text])[-1].strip().splitlines()
     for i in range(len(lines)):
         with contextlib.suppress(SyntaxError):
             steps = ast.parse(program := "\n".join(lines[i:]).strip()).body
-            return "\n".join(sorted((ast.get_source_segment(program, step) for step in steps), key=lambda step: "keep=" in step))
+            return "\n".join(sorted((ast.get_source_segment(program, step) for step in steps), key=lambda step: "keep=10)" in step))
     return ""
 
 
