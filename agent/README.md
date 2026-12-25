@@ -248,8 +248,8 @@ With `--names` the arm has a memory. It is in three places on this PC, all of wh
 - `desk.jsonl` has what lay where and when, and who moved it: a line for each time.
 
 So you can say `undo that`, `put the scissors back`, `back to how it was ten minutes ago` or `put everything back where it was`, and ask
-`where was the eraser before?` or `what did you move?`. It knows that of all that it has had between its jaws once, also when it was
-you who moved it since. What it mustn't mix up on the way is in `memory.py`.
+`where was the eraser before?` or `what did you move?`. It knows that of everything that it has had between its jaws once, also when
+it was you who moved it since. How it tells things apart is in `memory.py`.
 
 ## Keeping a program
 

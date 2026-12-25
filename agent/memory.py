@@ -60,7 +60,7 @@ def within(a, b):
     return 0 if b is None else (a & grow(b, OFF)).sum() / a.sum()
 
 
-def same(a, b):
+def match(a, b):
     """Is that the outline of one and the same thing?"""
     return within(a, b) > .5 and within(b, a) > .5
 
@@ -107,12 +107,12 @@ class Memory:
     def takes(self, names, held):
         """The jaws have closed on what names.py had planned to take. held: did they get it?"""
         name, thing = names.took.name, names.took.thing
-        there = [what for what, k in reversed(self.known.items()) if same(thing.seen, k.spot)] + [what for what, k in self.known.items() if k == name and (k.spot is None or k.lost)]
+        there = [what for what, k in reversed(self.known.items()) if match(thing.seen, k.spot)] + [what for what, k in self.known.items() if k == name and (k.spot is None or k.lost)]
         if there or held:
             what = there[0] if there else name + f" #{sum(k == name for k in self.known.values()) + 1}" * (name in self.known)
             k = self.known.setdefault(what, Known(name))
             if not k.order:
-                if k.place and not same(thing.seen, k.spot):
+                if k.place and not match(thing.seen, k.spot):
                     self.note(what, thing)  # somebody has put it there, and sees() didn't know it again
                 k.place, k.order = thing.outline(), self.order
             if held:
@@ -141,7 +141,7 @@ class Memory:
         fits = [(names.like(k, t.seen) + within(t.seen, k.spot), what, t) for what, k in ask.items() for t in names.things(k)]
         fits += [(ALIKE, what, Thing(k.spot, 0, names.eye.at)) for what, k in ask.items() if k.order and k.spot is not None and what not in empty]  # where the arm has put it
         for fit, what, t in sorted(fits, key=lambda f: -f[0]):
-            if fit >= ALIKE and what in ask and not any(same(t.seen, spot) for spot in still):
+            if fit >= ALIKE and what in ask and not any(match(t.seen, spot) for spot in still):
                 k = ask.pop(what)
                 k.lost = False
                 still.append(t.seen)
@@ -171,7 +171,7 @@ class Memory:
         mine = [what for what, k in self.known.items() if k == name]
         if not mine:
             seen = names.find(name).seen
-            mine = [what for what, k in self.known.items() if same(seen, k.spot)]
+            mine = [what for what, k in self.known.items() if match(seen, k.spot)]
         if not mine:
             raise Refused(f"it has never had hold of the {name}, so it doesn't know where that was")
         return mine
@@ -190,21 +190,22 @@ class Memory:
             first = order
         return first
 
-    def before(self, order=None, what=None, minutes=None):
-        """[(what, where it lay)] before that order, or before each of `what` was moved last, or before the first order, or so many minutes ago. What was moved last
-        comes first."""
-        moves, then = [m for m in self.lines if "what" in m], {}
+    def moves(self, order=None, what=None, minutes=None):
+        """The lines of that order, or those of the last time that each of `what` was taken elsewhere, or all since the first order, or since so many minutes ago."""
+        moves = [m for m in self.lines if "what" in m]
         if minutes:
-            moves = [m for m in moves if m["when"] > self.now(minutes)]
-        elif what == "everything":
-            began = [m["order"] for m in moves].index(self.first()) if self.first() else len(moves)
-            moves = moves[began:]
-        elif what:  # an order can have moved it twice: aside, and then to its place
+            return [m for m in moves if m["when"] > self.now(minutes)]
+        if what == "everything":
+            return [m for m in moves if self.first() and m["when"] >= self.first()]
+        if what:  # an order can have moved it twice: aside, and then to its place
             last = {m["what"]: m for m in moves if m["what"] in what and any(d > e for d, e in zip(apart(m["from"], self.known[m["what"]].place), ELSEWHERE))}
-            moves = [m for m in moves if m["what"] in last and (m is last[m["what"]] or m["order"] and m["order"] == last[m["what"]]["order"])]
-        else:
-            moves = [m for m in moves if order and m["order"] == order]
-        for m in moves:
+            return [m for m in moves if m["what"] in last and (m is last[m["what"]] or m["order"] and m["order"] == last[m["what"]]["order"])]
+        return [m for m in moves if order and m["order"] == order]
+
+    def before(self, **which):
+        """[(what, where it lay before those moves)]. What was moved last comes first."""
+        then = {}
+        for m in self.moves(**which):
             then.setdefault(m["what"], m["from"])
         if not then:
             raise Refused("nothing that it knows of has been moved since then")
@@ -216,7 +217,7 @@ class Memory:
         if not what and not minutes:
             order = self.last()
             self.write(undoing=self.order[0])
-        for w, p in self.before(order, what if what in (None, "everything") else self.which(names, what), minutes):
+        for w, p in self.before(order=order, what=what if what in (None, "everything") else self.which(names, what), minutes=minutes):
             facts.append((self.known[w], "at", names.pixel((p["x"], p["y"])), p["turn"] if p["same"] > 1 else None))  # how something round is turned doesn't matter
         robot.job(*facts)
         if order:  # all of it. If something was in the way, the next back() tries that order again
@@ -225,14 +226,12 @@ class Memory:
 
     def tells(self, names, what=None):
         """In words: who has moved that last, when, and where it lay before. Without a name: all that has been moved in the last hour."""
-        mine = what and self.which(names, what)
-        moves = [m for m in self.lines if m.get("what") in mine][-1:] if what else [m for m in self.lines if "what" in m and m["when"] > self.now(60)]
-        said = []
+        moves, said = self.moves(what=self.which(names, what)[-1:]) if what else self.moves(minutes=60), []
         for _, lines in groupby(moves, key=lambda m: m["order"] or m["when"]):
             m, *more = lines
             things = " and ".join(dict.fromkeys(f"the {o['what']}" for o in (m, *more)))
             said.append(f"At {m['when'][11:16]} " + (f"the arm moved {things} ({m['by'].splitlines()[0][:60]})" if m["order"] else f"somebody moved {things}"))
-        return ". ".join(said[-6:] or ["Nothing that it knows of has been moved"]) + (f". Before that it lay {self.where(m['from'], m['what'])}" if what and moves else "")
+        return ". ".join(said[-6:] or ["Nothing that it knows of has been moved"]) + (f". Before that it lay {self.where(moves[0]['from'], moves[0]['what'])}" if what and moves else "")
 
     def where(self, place, what):
         """Where that is, for a person: as seen from what is nearest to it now, with the arm's own left and right."""
