@@ -201,7 +201,7 @@ class Story:
         self.line.bind(("127.0.0.1", TOLD))
         self.line.settimeout(.5)
         self.spots = []  # where the tip landed, in keys
-        self.hear, self.loop = None, None  # quick.py's meanwhile(), and where that runs
+        self.into, self.loop = None, None  # quick.py's meanwhile(), and where that runs
         self.orders, self.awake = Queue(), None  # for quick.py's layers. None: they sleep until somebody clicks into the box. False: they are waking up
         self.turn, self.asks = None, ""  # the order that is at work, and what the last one needs from somebody
         self.running = None  # the server's program: (its entry, its part, when it began)
@@ -249,7 +249,7 @@ class Story:
             threading.Thread(target=lambda: asyncio.run(self.think()), daemon=True).start()
         if text and self.layout:
             entry = self.add("order", text)
-            if self.turn and self.hear:
+            if self.turn and self.into:
                 asyncio.run_coroutine_threadsafe(self.meanwhile(entry), self.loop)
             else:
                 self.orders.put(entry)
@@ -257,7 +257,7 @@ class Story:
     async def meanwhile(self, entry):
         """What somebody wants while the arm is at something else: for that, or for later. quick.py asks Haiku."""
         from quick import LATER
-        said = await self.hear(entry["text"])
+        said = await self.into(entry["text"])
         if said == LATER:
             return self.orders.put(entry)
         with self.lock:
@@ -311,8 +311,8 @@ class Story:
     async def think(self):
         from quick import layers
         try:
-            async with layers(self.layout["port"], self.tell) as (do, _, hear):
-                self.awake, self.hear, self.loop = True, hear, asyncio.get_running_loop()
+            async with layers(self.layout["port"], self.tell) as (do, _, self.into):
+                self.awake, self.loop = True, asyncio.get_running_loop()
                 while order := await asyncio.to_thread(self.orders.get):
                     while self.turn:  # a text is being typed
                         await asyncio.sleep(.1)
@@ -328,7 +328,7 @@ class Story:
             while not self.orders.empty():  # nobody expects these any more by the time that it is awake again
                 if (order := self.orders.get()) and self.start(order):
                     self.end(why)
-        self.awake = self.hear = None
+        self.awake = self.into = None
 
     def write(self, text, moved):
         """Has the arm type a text from the page. One at a time, and only what it can type."""
