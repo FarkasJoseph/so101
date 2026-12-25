@@ -364,7 +364,7 @@ class Robot:
     def calibrate(self):
         if self.blind:
             return "There is no camera: somebody has to start the server with --camera and a part of its name."
-        first = f"The arm will go to {len(eyes.SHOWN)} places in front of it, and touch the desk." if self.args.ask else ""
+        first = f"The arm will go to {len(eyes.SHOWN)} places in front of it, and touch the desk." if self.args.ask or not self.sim else ""
         def show():
             pictures, places = eyes.show(self.hands, self.camera)
             return pictures + (self.small.show() if self.small and self.small.fingers else []), places
