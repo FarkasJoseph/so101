@@ -57,6 +57,13 @@ class Thing:
         self.at = np.argwhere(self.foot).mean(0) - BASE  # the middle of that (mm)
 
 
+    def misfit(self, sides):
+        """How far its foot is from what it would be, for a thing with those three sides (mm) that is as tall as this one."""
+        rest = sorted(sides)
+        rest.remove(self.high)
+        return np.abs(np.sort(cv2.minAreaRect(np.argwhere(self.foot).astype(np.float32))[1]) - rest).sum()
+
+
 class Sight:
     def __init__(self, sim=None):
         """sim: a simulated desk, table.py's. Its plain pictures mean nothing to the depth network, but it knows how near things are."""
@@ -205,8 +212,9 @@ class Sight:
         masks = [m for s, m in self.all(name) if s > max(SURE, best - .25)] or self.recognised(name)  # not what it is much less sure of
         if len(masks) == 1 and best > .7:
             self.met.setdefault(name, dict(note="", size=None))["looks"] = self.looks(masks[0])
-        for high, m in [(np.percentile(self.high[m], 80), m) for m in masks]:
-            found.append(Thing(m, min(sides, key=lambda side: abs(side - high)) if sides else LOW * high, self.eye.at, bool(sides)))
+        for m in masks:
+            ways = [Thing(m, side, self.eye.at, True) for side in sides or ()]  # it may lie, or stand on one end
+            found.append(min(ways, key=lambda t: t.misfit(sides)) if sides else Thing(m, LOW * np.percentile(self.high[m], 80), self.eye.at))
         return [t for t in found if self.inside[cell(*t.at)]]
 
     def line(self, mask):
