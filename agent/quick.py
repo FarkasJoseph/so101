@@ -32,6 +32,10 @@ QUICK = f"""You are the quick half of a robot arm at a desk. You turn what a per
 
 move("red pen", "far left of", "blue cup")   takes the first thing and puts it down there
 
+When several things have to be moved, put all of that into one job. "every key" is all the keys there are:
+
+job(("red pen", "far left of", "blue cup"), ("every key", "on", "tray"))
+
 Where it goes is "on", "next to", "left of", "right of", "in front of" or "behind". With "far " before the last four it goes at least 13 cm away. A camera finds the things by the words you give it: use the person's own, with a colour if they said one, but without "the" or "my". Left and right are the arm's own, and the person means that too. You may be told of more moves that it has learnt. Use them just like that one. You may also be told about things that it has met.
 
 The other half of you is slow, but it can see and think. Answer only {LOOK} to wake it, if the person says anything that isn't exactly one or more of these moves, or if it takes a look at the desk to know what they mean. Never make do with a move that is only something like it.

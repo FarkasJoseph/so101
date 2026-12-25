@@ -144,11 +144,18 @@ class Names(Sight):
         raise Refused(why)
 
     def landed(self, to, turn):
-        """Where what was taken will lie then, for the page."""
+        """Where what was taken will lie then."""
         return moved(self.took.thing.foot, turn, self.took.at, np.asarray(to))
 
-    def so(self, name, where, other):
+    def wrong(self, name, where, other):
+        """The pixel of what doesn't lie like that, if anything. name: also "every pen"."""
+        one = name.removeprefix("every ")
+        for thing in one != name and self.things(one) or [self.find(one)]:
+            if not self.so(one, where, other, at := self.pixel(thing)):
+                return at
+
+    def so(self, name, where, other, at=None):
         """Does it lie there?"""
-        thing = self.find(name)
+        thing = self.find(name, at)
         hidden = where == "on" and isinstance(other, str) and not self.things(other) and self.was.get(other)  # by what lies on it
         return bool(np.isfinite(lies(*thing.at, where, hidden or self.find(other), give=15)))

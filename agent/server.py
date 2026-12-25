@@ -106,6 +106,8 @@ move(name, where, name2) Take the first thing and put it down at the nearest fre
                          looks afterwards whether that is so, and tries once more. An error if it still isn't
 find(name)               The pixels in the middle of all things of that name, in a new picture: [(x, y), ...]
 lies(name, where, name2) Is it so? In a new picture
+job((name, where, name2), ...)  Sees to it that all of those are so at the end. It looks, moves what isn't right yet and looks again, until they are all so in
+                         one picture. For anything of more than one step. name can also be "every pen", for all that there are
 take(name, at=None)      Only take hold of it. at: the pixel it is near, for when there are several
 put(where, name2, at=None, turn=None)  Put down what it took. turn: exactly how far to turn it, deg anticlockwise
 keep(f)                  Keep a function of this program, for all later ones: the look tool lists them. For what may be asked for again: write it with
@@ -305,7 +307,8 @@ class Robot:
         """What a tool sends back: what has been said, and a picture. Also goes in the log, in simulation with where things really are."""
         self.calls, self.last = self.calls + 1, self.camera()
         picture, text, snaps, self.snaps = jpeg(self.last, 70 if self.snaps else 90), "\n".join(self.said)[-4000:], self.snaps[-4:], []  # over 1 MB it wouldn't get through
-        (self.log / f"{self.calls:03d}.jpg").write_bytes(picture.data)
+        for i, im in enumerate([picture, *snaps]):
+            (self.log / f"{self.calls:03d}{f'_{i}' * (i > 0)}.jpg").write_bytes(im.data)
         line = dict(at=time.strftime("%H:%M:%S"), tool=tool, asked=asked, said=text, picture=f"{self.calls:03d}.jpg")
         if self.sim:
             line |= dict(clock=self.bus.clock.t, done=self.check(self.bus), typed=self.bus.text, things={n: list(self.bus.place(n)) for n in self.bus.at})
@@ -398,7 +401,7 @@ class Robot:
         if self.wrist:
             world |= dict(demo=self.demo, miss=self.miss)
         if self.names:
-            world |= dict(move=self.move, take=self.take, put=self.put, find=self.find, lies=self.lies, keep=self.keep, about=self.about, outline=self.outline,
+            world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, keep=self.keep, about=self.about, outline=self.outline,
                           reach=self.reach, sink=self.sink, jaws=self.jaws, snap=self.snap)
             for f in self.moves.glob("*.py"):
                 exec(compile(f.read_text("utf-8"), f.name, "exec"), world)
@@ -617,13 +620,15 @@ class Robot:
     def lies(self, name, where, other):
         return self.fresh().so(name, where, other)
 
-    def move(self, name, where, other):
+    def move(self, name, where, other, at=None):
+        """at: the pixel that the first thing is near, for when there are several like it."""
         for last in (False, True):
             self.fresh()
-            todo = self.grip(name, then=(where, other))
+            todo = self.grip(name, at, (where, other))
             try:
-                self.lay(self.hold(todo, name, then=(where, other)), where, other)
-                if self.lies(name, where, other):
+                spot = self.hold(todo, name, at, (where, other))
+                self.lay(spot, where, other)
+                if self.fresh().so(name, where, other, self.pixel(*spot[0])):
                     return self.say(f"move: in a new picture the {name} lies {where} the {other}")
                 why = Refused(f"move: in a new picture the {name} doesn't lie {where} the {other}")
             except Refused as no:
@@ -631,6 +636,27 @@ class Robot:
             if last or self.hands.holding():
                 raise why
             self.say(f"{why}. Trying again")
+
+    def job(self, *facts):
+        """Goes round until they are all so in the same picture, whatever happens in between: a move can undo another one, and so can a person."""
+        tries = dict.fromkeys(facts, 0)
+        while wrong := {f: at for f in facts if (at := self.fresh().wrong(*f))}:
+            for name, where, other in sorted(wrong, key=tries.get):  # one that can't be done yet may have to wait for another
+                fact, one = (name, where, other), name.removeprefix("every ")
+                tries[fact] += 1
+                if tries[fact] > (3 if one == name else 12):
+                    raise Refused(f"job: the {one} doesn't stay {where} the {other}")
+                try:
+                    self.move(one, where, other, wrong[fact])
+                    break
+                except Refused as no:
+                    why = no
+                    if self.hands.holding():
+                        raise
+                    self.say(f"{no}. First the others")
+            else:
+                raise why
+        self.say(f"job: all {len(facts)} are so, in one picture")
 
     def keep(self, skill):
         source = {n.name: ast.get_source_segment(self.program, n) for n in ast.parse(self.program).body if isinstance(n, ast.FunctionDef)}
