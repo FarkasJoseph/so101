@@ -82,7 +82,7 @@ function header({ status: [which, word, todo, order], state: s }) {
   const waited = performance.now() - pressed, deaf = pressed && waited > 1200 && waited < 8000;  // nobody has said that it stopped
   document.body.className = which + (s && !s.real ? " sim" : "") + (deaf ? " deaf" : "");
   document.title = `${word} · the arm, live`;
-  put($("#state strong"), word);
+  put($("#state strong"), which !== "late" ? word : s?.real ? "no link: F1 stops it" : "no link just now");
   $("#state a").hidden = !s?.url;
   if (s?.url) $("#state a").href = s.url;
   if (which === "late") return;  // what stood there still holds
@@ -197,7 +197,7 @@ function rows(t) {  // the lines of the log: [class, who to whom, from, to, the 
       const none = notes.filter(note => note.startsWith("no ")), found = none.length > 3 ? [...notes.filter(note => !none.includes(note)), `${none.length} other names not found`] : notes;
       all.push([`step${same.some(([, , , wrong]) => wrong) ? " no" : ""}`, "", p.steps[i][0], p.steps[i + n]?.[0] ?? p.over, step, p.steps[i][1] + (n > 1 ? `, ${n} times` : ""), found.join(found.some(note => note.length > 40) ? "\n" : ", ")]);
     }
-    if (p.then && !p.over) all.push(["step then", "", 0, 0, String, `then ${p.then}`]);
+    if (p.then && !p.over) all.push(["step then", "", 0, 0, String, `next: ${p.then}`]);
     for (const { kind, text } of p.rows) all.push([`step ${kind}`, "", 0, 0, String, text]);
     for (const [, to, what] of kept.map(note => /^for next time, to (\w+): ([^]*)/.exec(note))) all.push(["words", `${who} to ${to === who ? "itself" : to}`, 0, 0, String, `for next time: ${what}`]);
     if (p.came) all.push([p.came[3] ? "short no" : "short", `the code to ${who}`, 0, 0, back, ...p.came.slice(0, 3)]);
@@ -238,7 +238,7 @@ function entry(t) {
     const [, answer, asks] = /^([^]*?)(\bPlease\b[^]*)?$/.exec(t.answer), words = t.parts.findLast(p => p.layer === 2 && p.text && !p.thinks)?.text;
     const now = !p ? "" : !p.ended ? `${WHO[p.layer]} ${thinking(t, p)}` : p.steps.length ? doing(p.steps.at(-1)[1] || "start") : "starting as soon as the arm is up";
     if (t.ended) said.replaceChildren(make("b", { textContent: t.by ? `${WHO[t.by]}: ` : "" }), answer.replace(/\n+/g, "\n"), make("span", { textContent: asks ?? "" }));
-    else said.replaceChildren(...words ? [make("b", { textContent: "Opus: " }), `${words}\n`] : [], make("i", { textContent: now }), make("small", { textContent: p?.then && !p.over ? `, then ${doing(p.then)}` : "" }));
+    else said.replaceChildren(...words ? [make("b", { textContent: "Opus: " }), `${words}\n`] : [], make("i", { textContent: now }), make("small", { textContent: p?.then && !p.over ? `. Next: ${p.then}` : "" }));
     lasting(t.began, t.ended, took);
   }
   if (!li.parentNode) $("#talk").append(li);
@@ -248,7 +248,7 @@ const layers = [...document.querySelectorAll("#layers li")], at = {};  // at: th
 function tick({ now, state: s, awake }) {  // the clocks, what waits, who is at what, and the line that a program is at
   for (const el of document.querySelectorAll("time[data-from]")) put(el, secs(Math.max(0, now - el.dataset.from)));
   const watches = s?.busy && s.steps.at(-1)[1].startsWith("watch the desk");
-  for (const { t, at } of shown.values()) if (t.kind === "order" && !t.began) put(at.firstChild, !awake ? "it is waking up" : t.parts.length ? "Haiku reads it" : watches ? "waits until the watching is over. Stop ends that now" : "waits until that is done");
+  for (const { t, at } of shown.values()) if (t.kind === "order" && !t.began) at.lastChild.hidden = !!t.parts.length, put(at.firstChild, !awake ? "it is waking up" : t.parts.length ? "Haiku reads it" : watches ? "waits until the watching is over. Stop ends that now" : "waits until that is done");
   const t = turn(), parts = t?.parts ?? [], spent = [0, 0, 0];
   for (const p of parts) if (p.layer) spent[p.layer] += (p.ended ?? now) - p.began;
   const waited = parts.flatMap(p => p.steps.map(([from, what], i) => what === "wait for you" ? (p.steps[i + 1]?.[0] ?? p.over ?? now) - from : 0)).reduce((a, b) => a + b, 0);

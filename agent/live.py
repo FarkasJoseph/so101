@@ -78,7 +78,7 @@ SHORT = [  # what server.py and typist.py say, as short as the page wants it. No
 ]
 SAYS = [  # and what the last line of a program comes to, for somebody who asked for it in words
     (r"(take|put|sink|jaws|stroke|twist|pick|place|push|The desk now):(?!.*(nothing|early|stuck)).*", "Done"),  # only if that went well
-    (r"The program ended there, because somebody wants.*", "It goes on with what you said next"),
+    (r"The program ended there, because somebody wants.*", "It goes on below, with what you said next"),
     (r"(Line \d+: )?(.*)\. The (program ended there|next program first).*", r"\2"),
     (rf"({MOVES}): ", ""),
 ]
@@ -241,7 +241,7 @@ def plain(program, moves):
 def gist(got):
     """What Haiku or Opus got with somebody's words, in short."""
     news = [what for begins, what in NEWS.items() if re.search(rf"^{re.escape(begins)}", got, re.M)]
-    return ("your words, and that the arm is still at something" if "(Meanwhile)" in got else "your order") + (", with " + ", ".join(news) if news else " and nothing else")
+    return ("your words, said while the arm is at something" if "(Meanwhile)" in got else "your order" if news else "your order and nothing else") + ", with " * bool(news) + ", ".join(news)
 
 
 def part(layer, program="", says="", got=None):
@@ -369,7 +369,7 @@ class Story:
                 for n in (ids := [next(self.ids) for _ in pictures]):
                     self.seen[n] = pictures[ids.index(n)]
                 last = [line for said in text.splitlines() if (line := re.sub(r"^Line \d+: ", "", short(said))) and not line.startswith(("This is a simulation", "The desk now"))][-1:]
-                p |= dict(came=["what the arm has learnt so far" if re.search("^It (knows|has met) ", text, re.M) else "".join(last), text, ids, bool(WRONG.search(text.splitlines()[-1]))], over=now)
+                p |= dict(came=["what the arm has learnt so far" if re.search("^It (knows|has met) ", text, re.M) else re.sub("^for next time.*", "kept for next time", "".join(last), flags=re.S), text, ids, bool(WRONG.search(text.splitlines()[-1]))], over=now)
                 entry["answer"] = outcome(text, p["facts"], self.was and self.was.get("holds"))
                 if self.next:  # the arm goes over to what somebody has said in the middle of this
                     self.next["answer"] = entry["answer"]
@@ -512,7 +512,7 @@ class Story:
         if not s or silent > GONE:
             return "off", "offline", "", ""
         if silent > LATE:  # on a busy PC it is only slow, and what stood there still holds
-            return "late", "no word from the arm", *self.status[2:]
+            return "late", *self.status[1:]
         said, last = " ".join(s["said"]), s["said"][-1] if s["said"] else ""
         mine = [e["text"].removeprefix("go on: ") for e in self.talk if e["kind"] == "order" and e["began"] and e["text"] != "done, go on"]
         button = s["names"] and not self.turn and not self.question()

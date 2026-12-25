@@ -770,7 +770,7 @@ class Robot:
                     raise
                 self.say(f"{no}. It waits until something changes")  # somebody may be using it
                 self.last = self.camera()  # or it would take itself for the change
-            if not self.news(end - clock(), "put right what somebody has changed"):
+            if not self.news(end - clock(), "put right whatever somebody changes"):
                 return
 
     def make(self, facts):
