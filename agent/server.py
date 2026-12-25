@@ -125,7 +125,7 @@ put(where, name2, at=None, turn=None)  Put down what it took. turn: as for move(
 give(name)               Hold it out to somebody on the arm's left, and let go when they pull at it
 practice(name)           For a thing that is new: take it again and again until it knows which grips hold
 keep(f)                  Keep a function of this program, for all later ones: the look tool lists them. For what may be asked for again: write it with
-                         names as its parameters and one line that says what it does, call it, and keep it once it has worked
+                         names as its parameters, its imports in it and one line that says what it does, call it, and keep it once it has worked
 notes                    A dict that later programs find again as you left it: where things were at the start, say, or how far a long job has got
 about(name, note, size=None)  Remember a thing: in a sentence what one has to mind with it, and its three sides in mm if you know them
 called(name, at)         For a thing that find() doesn't know by its name: it is the one at this pixel, from now on"""
