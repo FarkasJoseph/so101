@@ -49,12 +49,14 @@ def lies(x, y, where, there, give=30):
         hull = cv2.convexHull(np.argwhere(there)[:, ::-1])  # a thing on it may hide its middle
         i, j = [np.clip(np.rint(c), 0, n - 1).astype(int) for c, n in ((x + BASE[0], SHAPE[0]), (y + BASE[1], SHAPE[1]))]
         so = cv2.fillConvexPoly(np.zeros(SHAPE, np.uint8), hull, 1)[i, j] > 0
+    elif way == "at":
+        so = far < 25
     elif way == "next to":
         so = far < 60 + 2 * np.sqrt(there.sum())
     elif way in WAYS:
         so = np.abs(turned(np.degrees(np.arctan2(v, u)) - WAYS[way])) < give
     else:
-        raise Refused(f"it doesn't know {where!r}, only on, next to, {', '.join(WAYS)}, and far left of and so on")
+        raise Refused(f"it doesn't know {where!r}, only on, next to, {', '.join(WAYS)}, far left of and so on, and at a pixel")
     return np.where(so & (far > FAR * (way != where)), far, np.inf)
 
 
@@ -105,7 +107,10 @@ class Names:
         return np.any([np.zeros(SHAPE, bool), *[m for name in names for s, m in self.all(name) if s > sure]], axis=0)
 
     def find(self, name, at=None):
-        """The outline of that thing. at: the pixel it is near, for when there are several."""
+        """The outline of that thing, or a small disc around a pixel. at: the pixel it is near, for when there are several."""
+        if not isinstance(name, str):
+            x, y = self.eye.place(name, HIGH)
+            return np.hypot(self.x - x, self.y - y) < 10
         got = [m for s, m in self.all(name) if s > SURE and self.inside[tuple(np.int32(middle(m) + BASE))]]
         if not got:
             raise Refused(f"I can't see any {name} within reach")
@@ -165,7 +170,7 @@ class Names:
     def spot(self, where, name, at=None, turn=None):
         """Where to let go of what grip() was for (mm), and how far to turn it (deg), so that it lies `where` from that thing, and on nothing else."""
         (thing, grip, jaws, wide, bare), there = self.took, self.find(name, at)
-        free = self.inside & (bare | grow(there, ROOM) if where == "on" else bare & ~there)
+        free = self.inside & (bare | grow(there, ROOM) if where == "on" else bare if where == "at" else bare & ~there)
         fingers = (np.abs((self.x - grip[0]) * along(jaws)[0] + (self.y - grip[1]) * along(jaws)[1]) < wide / 2 + BESIDE) & (
             np.abs((self.y - grip[1]) * along(jaws)[0] - (self.x - grip[0]) * along(jaws)[1]) < TIP / 2)
         why, places = f"there is no free place for it {where} the {name}", []

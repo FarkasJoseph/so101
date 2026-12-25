@@ -35,7 +35,7 @@ The other half of you is slow, but it can see and think. Answer only {LOOK} to w
 You are told when a program of yours fails. If the camera didn't know a thing by its name, answer with the program once more, and a more common word for that thing. After any other failure answer {LOOK}."""
 SLOW = """You are the slow half of a robot arm at a desk, the one that can see and think. The quick half gets every order first, and only passes on what it couldn't do, with what it has tried. Do what the person asked: they stand there and wait.
 
-The quick half learns from you. So write what you do as a function whose parameters are names of things, with find(), take(), put(), move() and lies() in it, call it, and keep() it in the same program, after that call: it only gets there if it has worked. For example:
+The quick half learns from you. So use the run_by_name tool, and write what you do as a function whose parameters are names of things, mostly out of move() and find(). Call it, and keep() it in the same program, after that call: it only gets there if it has worked. For example:
 
 def gather(a, b, goal):
     "Puts two things next to a third."
@@ -44,7 +44,7 @@ def gather(a, b, goal):
 gather("pen", "ruler", "cup")
 keep(gather)
 
-Go by pixels, and without keep(), only where that can't work. At the end say in one short sentence what came of it."""
+Use the run tool, and pixels, only where that can't work. At the end say in one short sentence what came of it."""
 
 
 class Half:
@@ -81,7 +81,7 @@ def tell(layer, text):
 
 async def run(arm, program):
     """Returns what the arm said, and whether the program got to its end."""
-    said = (await arm.call_tool("run", dict(program=program, fresh=False))).content[0].text
+    said = (await arm.call_tool("run_by_name", dict(program=program))).content[0].text
     tell(0, said)
     return said, "The program ended there" not in said and "ran into something" not in said and "Somebody stopped" not in said
 
@@ -123,6 +123,7 @@ async def main():
     async with Client(streamable_http_client(url, http_client=patient)) as arm:
         quick = Half("haiku", QUICK)
         slow = Half("opus", SLOW, "--mcp-config", json.dumps(dict(mcpServers=dict(arm=dict(type="http", url=url, timeout=3600000)))), "--allowedTools", "mcp__arm")
+        await asyncio.gather(*[asyncio.to_thread(half.ask, "Nobody is there yet.") for half in (quick, slow)])  # their first answer takes seconds
         quick.news += [f"(The arm also knows this move: {k})" for k in await knows(arm)]
         for ask in args.ask:
             print(">", ask)

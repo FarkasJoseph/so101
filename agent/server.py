@@ -88,35 +88,32 @@ policy(ask)              It takes over for a while, looking through both cameras
                          right in its sentences are the arm's: its left is the picture's right. It only knows """
 DEMO = """
 
-There is a camera on the wrist too, so the arm can record examples for a model to learn from:
+There is a camera on the wrist too, so a program can record examples for a model to learn from:
 
 demo(ask)                `with demo("put the eraser on the note"):` and then the moves, pick and place for example. It keeps what both cameras
                          see and what the arm does until the arm is folded away again. ask: one short sentence, the same for every
                          example of a job. Look before each one, because it should start folded away. If a move fails it is marked as failed, and
                          no model learns from it. forget() on what demo() returned does that to a bad one. agent/programs/play.py makes hundreds"""
 
-NAMES = """
+NAMES = """Runs a program like the run tool does, but for one that goes by the names of things. It looks where they are when it runs, so it is still right
+when things have moved since your last picture, and can be kept for later. It works for any things up to about 2 cm tall. It can call all that
+a program for run can, and
 
-It can also find things by their names, any thing, and work out by itself how to take them and where they fit:
-
-move(name, where, name2) Takes the first thing and puts it down at the nearest free place that is `where` from the second: "on", "next to", "left of",
+move(name, where, name2) Take the first thing and put it down at the nearest free place that is `where` from the second: "on", "next to", "left of",
                          "right of", "in front of", "behind", or "far left of" and so on. All as the arm sees it: its left is the picture's right, and
-                         in front of a thing is further away from the arm. name: a few plain words, like "scissors" or "pink eraser". It checks that in
-                         a new picture, and tries once more. An error if it still isn't so
-take(name, at=None)      Only takes hold of it, where its shape suits the jaws. at: the pixel it is near, for when there are several
-put(where, name2, at=None, turn=None)  Puts down what it took. It only turns it if it must, or by `turn`. Or use place(), for a pixel
+                         in front of a thing is further away from the arm. name: a few plain words, like "scissors" or "pink eraser". name2: that, or a
+                         pixel (x, y), and then `where` can also be "at". The arm works out how to take it and how to turn it so that it fits. It
+                         looks afterwards whether that is so, and tries once more. An error if it still isn't
 find(name)               The pixels in the middle of all things of that name, in a new picture: [(x, y), ...]
-lies(name, where, name2) Is it so now? In a new picture
-
-They look when the program runs, so such a program is still right when things have moved: run it with fresh=False. They work for things up to
-about 2 cm tall.
-
-keep(f)                  Keeps a function of this program, for all later ones: the look tool lists them. For what may be asked for again: write it
-                         with names as its parameters and one line that says what it does, call it, and keep it once it has worked"""
+lies(name, where, name2) Is it so? In a new picture
+take(name, at=None)      Only take hold of it. at: the pixel it is near, for when there are several
+put(where, name2, at=None, turn=None)  Put down what it took. turn: exactly how far to turn it, deg anticlockwise
+keep(f)                  Keep a function of this program, for all later ones: the look tool lists them. For what may be asked for again: write it with
+                         names as its parameters and one line that says what it does, call it, and keep it once it has worked"""
 
 TYPING = """
 
-There is a keyboard in front of the arm, this computer's own:
+There is a keyboard in front of the arm, this computer's own. A program can type on it:
 
 write(text)              Types that on it with a fingertip, about a second for each character. \\n is Enter and \\t is Tab. It goes to wherever
                          the cursor is. The arm's page asks the person for what it needs, when it needs it: to show it five keys the first
@@ -316,14 +313,13 @@ class Robot:
         """Where the desk has changed since the picture that Claude saw last. The arm was folded away in that one, as it is now."""
         return eyes.changes(self.last, self.camera(), self.eye.reach()) if self.eye else []
 
-    def run_fresh(self, program, fresh=True):
-        """run(), but not on an old picture: somebody may have moved something since, or be reaching in. fresh=False: a program that only goes by names
-        doesn't mind."""
+    def run_fresh(self, program, names=False):
+        """run(), but not on an old picture: somebody may have moved something since, or be reaching in. A program that goes by names doesn't mind."""
         if self.halted:
             self.safely(lambda: None)  # waits for Go on first: until then somebody may clear the way
             if self.halted:  # stopped again, or it ran into something
                 return self.answer("run", program)
-        if where := fresh and self.changed():
+        if where := not names and self.changed():
             self.said = [f"Your program hasn't started: the desk has changed since your last picture, around {', '.join(map(str, where))}. This is how it is now."]
             return self.answer("run", program)
         return self.run(program)
@@ -521,8 +517,10 @@ class Robot:
             self.wait(.3)
         raise Refused("there is still a hand in the arm's reach")
 
-    def take(self, name, at=None, grip=None):
-        a, b = grip or self.fresh().grip(name, at)
+    def take(self, name, at=None):
+        self.hold(name, *self.fresh().grip(name, at))
+
+    def hold(self, name, a, b):
         self.aim(f"take the {name}", self.pixel(*a), self.pixel(*b))
         try:
             wide = self.hands.run(self.hands.pick(a, b))
@@ -531,10 +529,12 @@ class Robot:
             raise
         self.say(f"take: holding the {name} where it is about {wide:.0f} mm wide")
 
-    def put(self, where, name, at=None, turn=None, spot=None):
+    def put(self, where, name, at=None, turn=None):
         if not self.hands.holding():
             raise Refused("it isn't holding anything")
-        to, turn = spot or self.names.spot(where, name, at, turn)
+        self.lay(where, name, *self.names.spot(where, name, at, turn))
+
+    def lay(self, where, name, to, turn):
         self.aim(f"put it {where} the {name}", self.pixel(*to))
         self.hands.run(self.hands.place(to, turn=turn))
         self.say(f"put: let go of it {where} the {name}" + f", turned by {turn} deg" * bool(turn))
@@ -550,8 +550,8 @@ class Robot:
             grip = self.fresh().grip(name)
             spot = self.names.spot(where, other)  # so that it doesn't take what it can't put there
             try:
-                self.take(name, grip=grip)
-                self.put(where, other, spot=spot)
+                self.hold(name, *grip)
+                self.lay(where, other, *spot)
                 if self.lies(name, where, other):
                     return self.say(f"move: in a new picture the {name} lies {where} the {other}")
                 why = Refused(f"move: in a new picture the {name} doesn't lie {where} the {other}")
@@ -685,7 +685,8 @@ class Robot:
 
 def serve(robot, pool):
     """The robot's tools, for an agent."""
-    mcp = MCPServer("arm", instructions=ABOUT)
+    typing = (TYPING + ". In this simulation somebody does all that for you" * robot.sim) * bool(robot.typist)
+    mcp = MCPServer("arm", instructions=ABOUT + DEMO * bool(robot.wrist) + typing)  # Claude Code cuts this off after 4096 characters, and each description too
 
     async def on_arm(f, *args):
         """f(*args) on the robot's thread. If the agent's call is cancelled, with Esc in Claude Code, the arm stops."""
@@ -700,11 +701,14 @@ def serve(robot, pool):
         """A picture of the desk now. Nothing moves."""
         return await on_arm(robot.look)
 
-    typing = (TYPING + ". In this simulation somebody does all that for you" * robot.sim) * bool(robot.typist)
+    @mcp.tool(description=RUN + (POLICY + robot.small.knows if robot.small else ""))
+    async def run(program: str):
+        return await on_arm(robot.run_fresh, program)
 
-    @mcp.tool(description=RUN + (POLICY + robot.small.knows if robot.small else "") + DEMO * bool(robot.wrist) + NAMES * bool(robot.names) + typing)
-    async def run(program: str, fresh: bool = True):
-        return await on_arm(robot.run_fresh, program, fresh)
+    if robot.names:
+        @mcp.tool(description=NAMES)
+        async def run_by_name(program: str):
+            return await on_arm(robot.run_fresh, program, True)
 
     if not robot.sim and not robot.blind:
         @mcp.tool()
