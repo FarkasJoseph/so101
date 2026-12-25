@@ -35,7 +35,7 @@ from names import WAYS
 from sight import BASE, SHAPE, Thing, grow
 
 OFF = 5  # mm (or deg) that an outline may be off, though the thing hasn't moved
-ALIKE = .4  # of 1: how much a thing somewhere else has to look like the one that is missing
+ALIKE = .4  # of 1: how much a thing somewhere else has to look like the one that is missing, if it has been there before
 ELSEWHERE = 30, 25  # mm and deg: nearer than that it still lies where it was, for somebody who wants it back where it lay before
 WHEN = "%Y-%m-%d %H:%M:%S"
 
@@ -138,27 +138,29 @@ class Memory:
         ask = {what: k for what, k in self.known.items() if what != self.holds and (k.spot is None or k.lost or k.order or other[k.spot].mean() > .1)}
         still = [k.spot for what, k in self.known.items() if what not in ask and k.spot is not None]
         empty = {what for what, k in ask.items() if names.bare[box(k.place) if k.spot is None else k.spot].mean() > .8}
-        fits = [(names.like(k, t.seen) + within(t.seen, k.spot), what, t) for what, k in ask.items() for t in names.things(k)]
+        # how much it looks like itself there, whether that is its old place, and whether something new lies there
+        fits = [(names.like(k, t.seen) + within(t.seen, k.spot) + .3 * other[t.seen].mean(), what, t) for what, k in ask.items() for t in names.things(k)]
         fits += [(ALIKE, what, Thing(k.spot, 0, names.eye.at)) for what, k in ask.items() if k.order and k.spot is not None and what not in empty]  # where the arm has put it
         for fit, what, t in sorted(fits, key=lambda f: -f[0]):
             if fit >= ALIKE and what in ask and not any(match(t.seen, spot) for spot in still):
                 k = ask.pop(what)
-                k.lost = False
                 still.append(t.seen)
                 if max(apart(t.outline(), k.place)) > OFF if k.order else within(t.seen, k.spot) < .95:
                     self.note(what, t)
                 elif k.order:  # it lies where the arm took it
                     k.spot, k.order = t.seen, None
+                k.lost = False
         for what, k in ask.items():
-            k.lost = True
             if what in empty and (k.spot is not None or k.order):
                 self.note(what, None)
+            k.lost = True
         self.did = None
 
     def note(self, what, thing):
         """Writes down that it lies elsewhere now, or not on the desk any more."""
         k = self.known[what] = self.known.pop(what)
-        order, by = k.order or self.did or (None, "somebody")
+        pushed = self.did if k.spot is not None and not k.lost else None  # not if it was away before that
+        order, by = k.order or pushed or (None, "somebody")
         to = thing and thing.outline()
         self.write(what=what, by=by, order=order, **{"from": k.place, "to": to})
         k.place, k.spot, k.order = to or k.place, thing and thing.seen, None
