@@ -854,7 +854,9 @@ class Robot:
                 self.learn(False)
                 raise
         self.near = self.pixel(*to)
-        self.memory.puts(self.names.landed(to, by))
+        self.memory.puts(landed := self.names.landed(to, by))
+        if self.names.took.name in self.names.pointed:
+            self.names.pointed[self.names.took.name] = landed
         self.say(f"put: let go of it {where} the {name}" + f", turned by {by:.0f} deg" * bool(by) + ", but it came down on something early" * bool(tip > up + 8))
 
     def find(self, name):

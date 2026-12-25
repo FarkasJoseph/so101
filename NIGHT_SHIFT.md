@@ -11,8 +11,14 @@ the evening new things to learn ([G](#plan)). The work was done on branch `night
 - **One program for dominoes is gone.** Opus puts `stand_up`, `push_over`, `drag`, `look_around` and `look_closer` together instead.
 - **Functions that a program defines now last for the whole job.** `code()` shows the source of one, or of a move that it knows,
   and `change()` mends it.
-- **`Pick up the domino whose sum is 6 and place it on the note` worked 3 of 3 times, in simulation only.** Not tried on the
-  real arm.
+- **`Pick up the domino whose sum is 6 and place it on the note`** has no move of its own. Opus reads the dots, points at the right
+  domino and has it moved: 20 of 20 runs on 10 layouts, in simulation only. It took 16 s from the sentence to the end, and 11 s
+  since a thing that Opus has pointed at keeps its name while the arm's shadow moves over it.
+- **Three rounds of dominoes in a row**, each in another place, from plain sentences: 2 of 2 times, in simulation only. A round
+  took 48 to 213 s. Haiku tries the function that Opus kept, and Opus mends it where that fails.
+- **The wrist camera sees up to the edge of its picture.** There the old lens formula was off by 51 mm in the middle case, on real
+  pictures. Now it is 1.8 mm.
+- **Sonnet as system 2 wasn't faster than Opus**: 17.5 s against 16, four runs each, all right.
 
 Local branches that are not merged. They are only on this PC, and the `grow-` ones are experiments that are not checked yet:
 

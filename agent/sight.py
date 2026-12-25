@@ -112,6 +112,7 @@ class Sight:
         self.im, self.before = None, None  # the picture that it knows all about, and the one from a second ago
         self.looking = threading.Lock()  # one look at a time
         self.held = None  # where the arm has hold of something (mm): that can look like a hand
+        self.pointed = {}  # {name: outline}: what called() was shown
         self.met = {}  # {name: dict(note, size: its three sides (mm), word: what the finder knows it by, looks, grips)}, of the things it knows something about
 
     def look(self, im, eye):
@@ -311,6 +312,7 @@ class Sight:
                 fits[word] = found[0][0]
         self.met.setdefault(name, dict(note="", size=None)).update(looks=self.looks(it), word=max(fits, key=fits.get, default=None))
         self.known.pop(name, None)
+        self.pointed[name] = it
 
     def thing(self, mask, sides):
         """What has that outline. sides: its three, if they are known."""
@@ -324,6 +326,9 @@ class Sight:
         masks = [m for s, m in self.all(name) if s > max(SURE, best - .25)] or self.recognised(name)  # not what it is much less sure of
         masks = [m for m in masks if self.fits(name, m)]
         masks += self.recognised(name) * hasattr(name, "spot")  # memory.py knows how that very one looks
+        if not masks and name in self.pointed and not hasattr(name, "spot"):  # it only looks different, in the arm's shadow: what still lies there is that one
+            was = self.pointed[name]
+            masks = [m for _, m in self.all(*ANY) if (m & was).sum() > .6 * (m | was).sum()][:1]
         if len(masks) > 1 and self.met.get(name, {}).get("looks"):  # not what is more like another thing that it has met
             others = [other for other in self.met if {*other.split()} & {*name.split()} not in ({*other.split()}, {*name.split()})]  # a "blue pen" is a pen too
             masks = [m for m in masks if max([self.like(other, m) for other in others], default=0) < max(.3, self.like(name, m))]
