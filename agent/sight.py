@@ -229,6 +229,11 @@ class Sight:
         like = sorted([(self.like(name, m), m) for s, m in self.all(*ANY)], key=lambda t: -t[0])[:2]
         return [m for same, m in like[:1] if same > .3 and (len(like) < 2 or same > 1.6 * like[1][0])]
 
+    def thing(self, mask, sides):
+        """What has that outline. sides: its three, if they are known."""
+        ways = [Thing(mask, side, self.eye.at, True) for side in sides or ()]  # it may lie, or stand on one end
+        return min(ways, key=lambda t: t.misfit(sides)) if sides else Thing(mask, LOW * np.percentile(self.high[mask], 80), self.eye.at)
+
     def things(self, name):
         """All things of that name in reach."""
         found, sides = [], self.size(name)
@@ -242,8 +247,7 @@ class Sight:
         for m in masks:
             if any((m & t.seen).sum() > .6 * min(m.sum(), t.seen.sum()) for t in found):  # only a part of that one
                 continue
-            ways = [Thing(m, side, self.eye.at, True) for side in sides or ()]  # it may lie, or stand on one end
-            found.append(min(ways, key=lambda t: t.misfit(sides)) if sides else Thing(m, LOW * np.percentile(self.high[m], 80), self.eye.at))
+            found.append(self.thing(m, sides))
         return [t for t in found if self.inside[cell(*t.at)]]
 
     def line(self, mask):
@@ -262,9 +266,9 @@ class Sight:
             return Thing(np.hypot(self.x - x, self.y - y) < 10, 0, self.eye.at)
         found = self.things(name)
         if hasattr(name, "spot"):  # one that memory.py follows: that very one, so only where it has to be
-            found = [] if name.spot is None else [t for t in found if (t.seen & grow(name.spot, WRONG)).sum() > .5 * t.seen.sum()]
-            if not found:
+            if name.spot is None or name.lost:
                 raise Refused(f"the {name} isn't where it was last")
+            found = [t for t in found if (t.seen & grow(name.spot, WRONG)).sum() > .5 * t.seen.sum()] or [self.thing(name.spot, self.size(name))]  # nothing has changed there
             return min(found, key=lambda t: np.linalg.norm(t.at - np.argwhere(name.spot).mean(0) + BASE))
         if not found:
             raise Refused(f"I can't see any {name} within reach")
