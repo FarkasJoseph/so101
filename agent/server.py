@@ -172,7 +172,7 @@ Two more pictures come from the camera on the wrist: the jaws shut, then 4 cm ap
 also takes three pixels of the last picture as `fingers`: the end of the finger that stayed, the end of the one that moved, and the
 middle of the hand they grow out of."""
 
-STOPPED = "Somebody stopped the arm. It holds where it is. Ask them before you go on. The next program then waits until they press Go on, on its page: that button only shows up then."
+STOPPED = "Somebody stopped the arm. It holds where it is. Ask them before you go on. The next program then waits until they press Go on, on its page."
 
 
 def down(where, name):

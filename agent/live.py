@@ -555,12 +555,13 @@ class Story:
         _, what, lines = s["steps"][-1]
 
         def you(what):
-            return "you", "waiting", what, ""
+            return "you", "waiting for you", what, ""
         if not s["up"]:
             return "lost", "offline", "Check the arm's USB cable and its power.", ""
         if s["stopped"]:
-            first = "Say what next" if s["names"] else "Send a text"
-            return "stopped", "stopped", "" if self.turn else self.asks or first + (", or let it go on." if go else ", or tell Claude to go on."), go
+            elsewhere = self.running and self.running[0]["kind"] == "program"  # Claude, in a terminal
+            first = ("Say what next" if s["names"] else "Send a text") + (", or let it go on." if go else ", or tell Claude to go on." if elsewhere else ".")
+            return "stopped", "stopped", "" if self.turn else (self.asks or first) + " Before it moves, it asks whether the way is clear." * bool(go), go
         if s["button"]:  # it may have said what for
             if not s["button"][1].startswith(("Go on", "Done", "Let it come")):
                 return you("What it goes for is marked in the picture.")

@@ -67,7 +67,7 @@ aside { grid-area: 1 / 2 / 3 / 3; }
 
 /* what it needs from somebody, with its button */
 #need { min-height: 0; display: flex; align-items: center; gap: 12px 20px; padding: 12px 12px 12px 18px; border-radius: 12px; background: #f0b04f1f; box-shadow: inset 0 0 0 1px #f0b04f80; font-size: clamp(17px, 2dvh, 20px); line-height: 1.35; }
-#need p { flex: 1; min-width: 0; max-height: 100%; overflow: auto; white-space: pre-line; }
+#need p { flex: 1; min-width: 40%; max-height: 100%; overflow: auto; white-space: pre-line; }
 #go { min-height: 52px; padding: 8px 26px; font-weight: 600; color: var(--ink); background: var(--field); box-shadow: inset 0 0 0 1px var(--mid); }
 #go.moves { color: #06210f; background: var(--go); box-shadow: none; }  /* the arm moves as soon as this one is pressed */
 #go:disabled { opacity: .4; }
