@@ -218,14 +218,15 @@ class Sight:
         like = sorted([(self.like(name, m), m) for s, m in self.all(*ANY)], key=lambda t: -t[0])[:2]
         return [m for same, m in like[:1] if same > .3 and (len(like) < 2 or same > 1.6 * like[1][0])]
 
-    def nameless(self):
-        """What lies there that goes by none of the names it knows, in words, for somebody who can't see it."""
-        named, colours, out = self.cover((*self.met, *ITSELF), SURE), cv2.remap(self.im, self.map, None, cv2.INTER_LINEAR), []
+    def there(self):
+        """All that lies there, for somebody who can't see it: [(the names it goes by, its size, colour and pixel in words)]."""
+        own, colours, out = self.cover(ITSELF, SURE), cv2.remap(self.im, self.map, None, cv2.INTER_LINEAR), []
         for _, m in self.all(*ANY):
-            if (m & named).sum() < .3 * m.sum():
+            if (m & own).sum() < .3 * m.sum():
+                names = [name for name in self.met if any(sure > SURE and (m & o).sum() > .5 * (m | o).sum() for sure, o in self.all(name))]
                 it, (b, g, r) = Thing(m, max(0, LOW * np.percentile(self.high[m], 80)), self.eye.at), np.median(colours[m], axis=0).astype(int)
                 wide, long = sorted(cv2.minAreaRect(np.argwhere(it.foot).astype(np.float32))[1])
-                out.append(f"{long:.0f} x {wide:.0f} mm, {it.high:.0f} high, #{r:02x}{g:02x}{b:02x}, at the pixel {self.pixel(it.at)}")
+                out.append((names, f"{long:.0f} x {wide:.0f} mm, {it.high:.0f} high, #{r:02x}{g:02x}{b:02x}, at the pixel {self.pixel(it.at)}"))
         return out
 
     def called(self, name, pixel):
@@ -273,7 +274,8 @@ class Sight:
             return Thing(np.hypot(self.x - x, self.y - y) < 10, 0, self.eye.at)
         found = self.things(name)
         if not found:
-            raise Refused(f"I can't see any {name} within reach. Things there that I have no name for: {'; '.join(self.nameless()) or 'none'}")
+            there = "; ".join(f"{' or '.join(names) or 'something'}, {how}" for names, how in self.there())
+            raise Refused(f"I can't see any {name} within reach. This lies there: {there or 'nothing'}")
         if len(found) > 1 and at is None:
             raise Refused(f"there are {len(found)} things that could be the {name}, around the pixels {', '.join(str(self.pixel(t.at)) for t in found)}: take() and put() can be told "
                           "which, with `at`")

@@ -370,8 +370,9 @@ class Robot:
             for name in self.names.met:
                 for thing in self.names.things(name):
                     self.say(f"outline({name!r}) is {self.lying(thing)} now, around the pixel {self.names.pixel(thing.at)}")
-            for thing in self.names.nameless():
-                self.say(f"Something that it has no name for: {thing}")
+            for names, how in self.names.there():
+                if not names:
+                    self.say(f"Something that it has no name for: {how}")
         return self.answer("look")
 
     def changed(self):
