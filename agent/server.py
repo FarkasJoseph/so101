@@ -668,7 +668,7 @@ class Robot:
         if self.hands.holding():
             if not self.names.took:
                 raise Refused("it is holding something that it didn't take by its name: put that down first")
-            self.fresh()
+            self.fresh(then=f"put down the {self.names.took.name}")
             for name, where, *there in facts:
                 if isinstance(name, str) and self.names.one(name) == self.names.took.name:
                     with contextlib.suppress(Refused):
@@ -741,6 +741,8 @@ class Robot:
 
     def move(self, name, where, other, turn=None, at=None):
         """turn: the direction it should lie along then, see Thing.way(). at: the pixel that the first thing is near, for when there are several like it."""
+        if self.hands.holding():  # because somebody stopped the program before, say
+            return self.job((name, where, other, turn))
         for last in (False, False, True):
             self.fresh(then=f"take the {name}")
             todo = self.names.plan(name, at, (where, other), turn)
