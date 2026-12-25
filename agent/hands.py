@@ -78,6 +78,17 @@ def about(deg):
     return Rotation.from_euler("z", deg, degrees=True)
 
 
+def alongside(skill, other):
+    """The first skill, with a tick of the other one in each of its own."""
+    while True:
+        try:
+            goals = next(skill)
+        except StopIteration as end:
+            return end.value
+        next(other, None)
+        yield goals
+
+
 def thin(rows, close=(3, 3, 3, .1, .1, .1)):
     """The few rows that all the others lie between, give or take `close`."""
     keep = [0, len(rows) - 1]
@@ -316,8 +327,7 @@ class Hands:
         if wide > WIDEST:
             raise Refused(f"those points are {wide:.0f} mm apart, and the jaws only fit around {WIDEST}")
         rows, turn = self.down((a + b) / 2, np.degrees(np.arctan2(*(b - a)[::-1])), wide / 2 + NEAR + FINGER, high and high + PRESS + 2)  # clear of what is under it
-        yield from self.jaw(wide + NEAR + FAR)
-        height, blocked = yield from self.lower(rows)
+        height, blocked = yield from alongside(self.lower(rows), self.jaw(wide + NEAR + FAR))  # they are open long before it is down
         if not blocked:
             yield from self.clamp()
         if lift or blocked or self.width() < LEAST:
@@ -452,6 +462,8 @@ class Hands:
 
     def park(self):
         q, (x, y, z) = self.at(), self.tip()
+        if np.abs(q - PARK).max() < 1:
+            return
         if z < OVER - 20:  # somebody stopped it down there: straight up first
             up, off = self.kin.ik((x, y, OVER), self.kin.pitch(q), q)
             if off < 2:
