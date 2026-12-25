@@ -204,7 +204,7 @@ class Watch:
                 theirs |= thing.patch
             free = clear & self.known & (cv2.dilate(mine, ones(5)) == 0)
             grain, plain = self.grain(now[..., 2], np.float32(open & self.known))
-            hard = cv2.dilate(np.uint8(np.maximum(abs(now[..., 2]), abs(self.was[..., 2])) > HARD), ones(5)) > 0
+            hard = cv2.dilate(np.uint8(np.maximum(abs(now[..., 2]), abs(self.was[..., 2])) > HARD), ones(7)) > 0
             self.strange = self.large(free & np.where(plain, self.changed, ~grain) & ~hard, clear)
             self.hand_in.append(self.strange.any())
             still = np.uint8(free & (grain & ~self.changed | (calm > 25) & ~self.strange & (theirs == 0)))
