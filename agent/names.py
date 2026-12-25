@@ -42,8 +42,10 @@ def lies(x, y, where, there, give=0):
         so = cv2.erode(cv2.fillConvexPoly(np.zeros(SHAPE, np.uint8), hull, 1), np.ones((2 * edge + 1, 2 * edge + 1)))[cell(x, y)] > 0
     elif way == "at":
         so = far < 15 + give
-    elif way in ("next to", "away from"):
-        so = (far < 60 + 2 * np.sqrt(there.foot.sum())) == (way == "next to")
+    elif way == "next to":
+        so = far < 60 + 2 * np.sqrt(there.foot.sum())
+    elif way == "away from":
+        so = far > 80 + 2 * np.sqrt(there.foot.sum()) - give
     elif way in WAYS:
         so = np.abs(turned(np.degrees(np.arctan2(v, u)) - WAYS[way])) < 30 + give
     else:
@@ -99,11 +101,8 @@ class Names(Sight):
 
     def on(self, thing, where, jaws):
         """A grip as the thing has it, however that lies: how far along and across it from its middle (mm), the jaws' direction (deg), and whether it stands."""
-        p = np.argwhere(thing.foot) - BASE - thing.at
-        long = np.linalg.eigh(p.T @ p)[1][:, 1]
-        long = long * np.sign(((p @ long) ** 3).sum() or 1)  # the same end first, if they differ
-        turn = np.degrees(np.arctan2(long[1], long[0]))
-        return [*((where - thing.at) @ np.c_[long, along(turn + 90)]).round(), round((jaws - turn) % 180), bool(thing.high > FLAT)]
+        turn, _ = thing.way()
+        return [*((where - thing.at) @ np.c_[along(turn), along(turn + 90)]).round(), round((jaws - turn) % 180), bool(thing.high > FLAT)]
 
     def luck(self, name, grip):
         """What it learnt from its earlier grips of that thing (mm): how much better this one is than it looks, because ones like it held or missed."""
@@ -144,19 +143,33 @@ class Names(Sight):
             return where - half, where + half, up
         raise Refused(f"I can't take the {name}: {why}")
 
-    def plan(self, name, at=None, then=None):
-        """grip(), and spot() after that if then says where: (where, name). So it takes nothing that it can't put there. From far out it may only put it nearer."""
+    def plan(self, name, at=None, then=None, turn=None):
+        """grip(), and spot() after that if then says where: (where, name). So it takes nothing that it can't put there. From far out, or if the wrist can't
+        turn it that far, it may only be for a place where it can take it once more."""
         grip = self.grip(name, at)
         try:
-            return *grip, then and self.spot(*then)
-        except Refused:
-            if self.took.lean != FURTHER:
+            return *grip, then and self.spot(*then, turn=turn)
+        except Refused as no:
+            if turn is None and self.took.lean != FURTHER:
                 raise
-            return *grip, self.spot("at", self.room(100))
+            place, goals = self.room(100), self.turns(turn)
+            for by in sorted(TURNS, key=lambda by: min(abs(by - goal) for goal in goals)):
+                try:
+                    return *grip, self.spot("at", place, turns=[by])
+                except Refused:
+                    pass
+            raise no
 
-    def spot(self, where, name, at=None, turn=None):
+    def turns(self, turn):
+        """How far to turn what grip() was for (deg), so that it lies along `turn` then. None: anything that fits."""
+        if turn is None:
+            return TURNS
+        now, same = self.took.thing.way()
+        return [by for by in np.arange((turn - now) % same - 360, 181, same) if by > -180] if same > 1 else TURNS
+
+    def spot(self, where, name, at=None, turn=None, turns=None):
         """Where to let go of what grip() was for, how far over the desk (mm), and how far to turn it (deg), so that it lies `where` from that
-        thing, and on nothing else."""
+        thing, and on nothing else. turn: the direction it should lie along then, see Thing.way()."""
         thing, grip, jaws, wide, up, over, then, lean = self.took[:8]
         there, bare = self.find(name, at), self.bare | grow(thing.seen, ROOM) if self.bare is then else self.bare
         if where == "on":
@@ -174,7 +187,7 @@ class Names(Sight):
         fingers = (np.abs(c * x + s * y) < wide / 2 + BESIDE) & (np.abs(c * y - s * x) < TIP / 2) & (up < 20)  # or they stay up there
         ahead = np.degrees(np.arctan2(grip[1], grip[0]))
         why, places = f"there is no free place for it {where} the {name}", []
-        for by in TURNS if turn is None else [turn]:
+        for by in turns or self.turns(turn):
             shape = moved(grow(thing.foot, GAP) | fingers, by, grip, np.array([160, 0]))
             x, y, w, h = cv2.boundingRect(np.uint8(shape))
             hits = cv2.filter2D(np.float32(~(free & self.inside)), -1, np.float32(shape[y:y + h, x:x + w]), anchor=(int(BASE[1] - x), int(160 + BASE[0] - y)))
@@ -213,18 +226,19 @@ class Names(Sight):
         """What each of them is called: "pen" for "every pen"."""
         return name.removeprefix("every ").removeprefix("all ")
 
-    def wrong(self, name, where, other):
-        """The pixel of what doesn't lie like that, if anything. name: also "every pen"."""
+    def wrong(self, name, where, other, turn=None):
+        """The pixel of what doesn't lie like that, if anything. True if it can't tell. name: also "every pen"."""
         one = self.one(name)
         try:
             for thing in one != name and self.things(one) or [self.find(one)]:
-                if not self.so(one, where, other, at := self.pixel(thing.at)):
+                if not self.so(one, where, other, turn, at := self.pixel(thing.at)):
                     return at
-        except Refused:  # it can't see one of them. move() will say so, after the others
-            return 0, 0
+        except Refused:  # it can't see one of them, or not which. move() will say so, after the others
+            return True
 
-    def so(self, name, where, other, at=None):
-        """Does it lie there?"""
+    def so(self, name, where, other, turn=None, at=None):
+        """Does it lie there, and along `turn`?"""
         thing, was = self.find(name, at), where == "on" and isinstance(other, str) and self.was.get(other)
         hidden = was and sum(t.seen.sum() for t in self.things(other)) < .7 * was.seen.sum() and was  # by what lies on it
-        return bool(np.isfinite(lies(*thing.at, where, hidden or self.find(other), give=15)))
+        now, same = thing.way()
+        return bool(np.isfinite(lies(*thing.at, where, hidden or self.find(other), give=15)) and (turn is None or abs((now - turn + same / 2) % same - same / 2) < 15))

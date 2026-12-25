@@ -35,7 +35,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE.parent / "labs"), str(HERE.parent / "
 import arm  # noqa: E402
 import eyes  # noqa: E402
 import skills.gripper  # noqa: E402
-from hands import SPEED, Bumped, Hands, Refused, Stopped, alongside, turned  # noqa: E402
+from hands import SPEED, Bumped, Hands, Refused, Stopped, along, alongside  # noqa: E402
 from kinematics import Kinematics  # noqa: E402
 from sim_arm import SimClock  # noqa: E402
 from table import HEIGHT, WIDTH, Table  # noqa: E402
@@ -45,6 +45,8 @@ from typist import PLAIN, SHIFTED, SHOW, Keyboard, Typist  # noqa: E402
 
 PORT = 8013
 HOT = 55  # C: a servo this warm gets a rest. At 60 the gripper lets go
+GIVE = 190, 190, 170, 45  # x, y and z in mm, and the tilt in deg: where it holds something out to somebody on its left
+DARK = 25  # of 255: how bright a picture has to be, on average
 CLEAR = 40  # mm over a thing: so far up the arm still leaves the camera most of it to see
 ABOUT = """You have a small robot arm on a desk, and a camera that looks at it. Say where things are in pixels of the camera's picture,
 (x, y) from its top left corner: it is 1280 wide and 720 high. The arm reaches from about 11 to 33 cm around its own base.
@@ -97,36 +99,46 @@ demo(ask)                `with demo("put the eraser on the note"):` and then the
                          no model learns from it. forget() on what demo() returned does that to a bad one. agent/programs/play.py makes hundreds"""
 
 NAMES = """Runs a program like the run tool does, but for one that goes by the names of things. It looks where they are when it runs, so it is still right
-when things have moved since your last picture, and can be kept for later. It can call all that a program for run can, and
+when things have moved since your last picture, and can be kept for later. It can call all that a program for run can, what the gripper can do by
+itself, and
 
-move(name, where, name2) Take the first thing and put it down at the nearest free place that is `where` from the second: "on", "next to", "left of",
-                         "right of", "in front of", "behind", "far left of" and so on, or "away from". All as the arm sees it: its left is the picture's
-                         right, and in front of a thing is further away from the arm. name: a few plain words, like "scissors" or "pink eraser". name2:
-                         that, or a pixel (x, y), and then `where` can also be "at". The arm works out how to take it and how to turn it so that it
-                         fits. It looks afterwards whether that is so, and tries again. An error if it still isn't
+move(name, where, name2, turn=None)  Take the first thing and put it down at the nearest free place that is `where` from the second: "on", "next to",
+                         "left of", "right of", "in front of", "behind", "far left of" and so on, or "away from". All as the arm sees it: its left is the
+                         picture's right, and in front of a thing is further away from the arm. name: a few plain words, like "scissors" or "pink
+                         eraser". name2: that, or a pixel (x, y), and then `where` can also be "at". The arm works out how to take it and how to turn
+                         it so that it fits. turn: or so that it lies like that, see outline(). It looks whether that is so, and tries again. An error
+                         if it still isn't
+job((name, where, name2, turn), ..., keep=0)  Sees to it that all of those are so at the end. It looks, moves what isn't right yet or is in the way, and
+                         looks again, until all are so in one picture. For anything of more than one step, a swap too. name can also be "every pen",
+                         for all that there are. In place of one of those, two functions: whether something is so, and what makes it so. keep: for so
+                         many minutes more it sees to it that they stay so, whatever people do
 find(name)               The pixels in the middle of all things of that name, in a new picture: [(x, y), ...]
-lies(name, where, name2) Is it so? In a new picture
+lies(name, where, name2, turn=None)  Is it so? In a new picture
 room(wide)               The pixel in the middle of an empty place for something that wide (mm)
-job((name, where, name2), ...)  Sees to it that all of those are so at the end. It looks, moves what isn't right yet or is in the way, and looks again, until
-                         all are so in one picture. For anything of more than one step, a swap too. name can also be "every pen", for all that there
-                         are. In place of one of those, two functions: whether something is so, and what makes it so
+changed(seconds)         Wait until somebody has changed something on the desk and it is quiet again, but at most that long. Returns the pixels around
+                         which it did, or []
 take(name, at=None)      Only take hold of it. at: the pixel it is near, for when there are several
-put(where, name2, at=None, turn=None)  Put down what it took. turn: exactly how far to turn it, deg anticlockwise
+put(where, name2, at=None, turn=None)  Put down what it took. turn: as for move()
+give(name)               Hold it out to somebody on the arm's left, and let go when they pull at it
 keep(f)                  Keep a function of this program, for all later ones: the look tool lists them. For what may be asked for again: write it with
                          names as its parameters and one line that says what it does, call it, and keep it once it has worked
 notes                    A dict that later programs find again as you left it: where things were at the start, say, or how far a long job has got
 about(name, note, size=None, word=None)  Remember a thing: in a sentence what one has to mind with it, its three sides in mm if you know them, and another
-                         word for it if find() doesn't know it by its name. "keychain" may work where "compass" does not
+                         word for it if find() doesn't know it by its name. "keychain" may work where "compass" does not"""
 
-What those can't do, the gripper can. Places are mm from the middle of the arm's base, x ahead, y to its left and z over the desk, for the middle
-between the ends of its two fingers:
+HAND = """
 
-outline(name, at=None, wrist=False)  How a thing lies: a dict of x, y, long, wide, high, and turn, the direction of its long side (deg from x towards y).
-                         wrist: by the wrist's camera, from right where the arm is. Go 10 cm over the thing for that. It sees what is hidden from the other one
+For what move() and job() can't do, a program for run_by_name has the gripper itself. Places are mm from the middle of the arm's base, x ahead, y to its
+left and z over the desk, for the middle between the ends of its two fingers.
+
+outline(name, at=None, wrist=False)  How a thing lies: a dict of x, y, long, wide, high, and turn: the direction of its long side, deg from x towards y, and to its
+                         thin end if it has one, like the blades of scissors. wrist: by the wrist's camera, from 10 cm over the thing: go there first
 reach(x, y, z, tilt=0, roll=-90)  Go there, with what it holds. tilt: 0 points the fingers straight down and 90 straight ahead, away from the base. What
                          pointed ahead on a thing it holds points up then. Level it gets 27 to 36 cm out, with z over 45. roll: the wrist, -110 to
                          40. At -90 the jaws close level with the desk, whatever the tilt. Pointing down, they close along roll + atan2(y, x)
 sink(z)                  Straight down to z, or until something stops it. Returns how high it is then
+feel(x, y, z, tilt=0, roll=-90)  Slowly and straight there, until something stops it that doesn't give way. Returns how many mm were left then, or 0
+stroke(points, tilt=0, roll=-90, speed=40)  In one go through [(x, y, z), ...], at that many mm/s: for drawing, wiping and stirring
 jaws(mm)                 Open or shut them that far. 0 takes hold of what is between them. Returns how wide that is, and 0 is nothing
 snap(wrist=False)        One more picture for you, of right now: from the desk's camera, or from the one on the wrist. At most four in a program
 mm(pixel, high=0, wrist=False)  Which place a pixel shows, `high` over the desk. wrist: a pixel of the last snap(wrist=True)"""
@@ -356,19 +368,29 @@ class Robot:
             return self.answer("run", program)
         return self.run(program, names)
 
-    def wait_for_change(self, seconds):
-        end, self.hands.stopped, self.said = time.monotonic() + seconds, False, ["Nothing has changed."]
-        while time.monotonic() < end and not self.hands.stopped:
-            self.hands.grip.tick()
+    def news(self, seconds):
+        """Waits until something on the desk has changed and it is quiet again. Returns the pixels around which it did, or none after that many seconds."""
+        clock = self.hands.clock.perf_counter
+        end = clock() + seconds
+        while clock() < end:
+            self.wait(.1)
             if self.changed():
                 before = None
                 while before is None or eyes.changes(before, now, self.eye.reach()):  # until whoever does that is done
                     before = self.camera()
-                    time.sleep(1)
+                    self.wait(1)
                     now = self.camera()
                 if where := self.changed():  # and not just a hand that came and went
-                    self.said = [f"Something has changed, around {', '.join(map(str, where))}."]
-                    break
+                    return where
+        return []
+
+    def wait_for_change(self, seconds):
+        self.said, self.hands.stopped = ["Nothing has changed."], False
+        try:
+            if where := self.news(seconds):
+                self.said = [f"Something has changed, around {', '.join(map(str, where))}."]
+        except Stopped:
+            pass
         return self.answer("wait_for_change")
 
     def run(self, program, names=False):
@@ -410,7 +432,8 @@ class Robot:
             world |= dict(demo=self.demo, miss=self.miss)
         if self.names:
             world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, keep=self.keep, about=self.about,
-                          outline=self.outline, reach=self.reach, sink=self.sink, jaws=self.jaws, snap=self.snap)
+                          changed=self.news, give=self.give, outline=self.outline, reach=self.reach, feel=self.feel, stroke=self.stroke, sink=self.sink,
+                          jaws=self.jaws, snap=self.snap)
             for f in self.moves.glob("*.py"):
                 exec(compile(f.read_text("utf-8"), f.name, "exec"), world)
         if self.typist:
@@ -500,8 +523,17 @@ class Robot:
             h.run(h.loose())
         elif h.holding() and not h.held.lifted:
             h.run(h.drop())
-        h.run(h.park(back=self.stuck > 0))
+        self.home(self.stuck > 0)
         self.stuck = 0
+
+    def home(self, back=False):
+        """Folds the arm away, but not while there is a hand in its reach. back: see Hands.park()."""
+        while True:
+            try:
+                return self.hands.run(alongside(self.hands.park(back), self.mind(None, None, -np.inf)))
+            except Upset as why:
+                self.say(f"It stopped on the way, because {why}")
+                self.fresh(fold=False)
 
     def cool(self):
         hot, C = max(self.bus.sync_read("Present_Temperature", num_retry=3).items(), key=lambda t: t[1])
@@ -560,8 +592,10 @@ class Robot:
             raise Refused("the camera isn't calibrated yet: calibrate() first")
         for i in range(100):
             if fold:
-                self.hands.run(self.hands.park())
+                self.home()
             self.last = self.camera()
+            if self.last.mean() < DARK:
+                raise Refused("it is too dark to see the desk")
             self.names.look(self.last, self.eye)
             if self.sim or not self.names.hand:
                 return self.names
@@ -574,7 +608,7 @@ class Robot:
         """Runs alongside a move and looks at the desk all the while. Upset once there is a hand in the arm's reach, or that thing has moved. It ends when the
         fingers come down to `up` (mm over the desk): then the arm hides too much."""
         with ThreadPoolExecutor(1) as looks:
-            while self.webcams and self.hands.tip()[2] > up + CLEAR:
+            while self.webcams and self.names and self.names.im is not None and self.hands.tip()[2] > up + CLEAR:
                 self.names.held = self.hands.tip() if self.hands.held else None
                 look = looks.submit(self.names.upset, self.webcams[0].im, name, thing)
                 while not look.done():
@@ -596,7 +630,7 @@ class Robot:
         self.fresh()
         self.hold(self.names.plan(name, at), name, at)
 
-    def hold(self, todo, name, at=None, then=None):
+    def hold(self, todo, name, at=None, then=None, turn=None):
         """Does what plan() came up with. Returns the spot for lay()."""
         while True:
             (a, b, up, spot), thing = todo, self.names.took.thing
@@ -606,7 +640,7 @@ class Robot:
                 wide = self.hands.run(alongside(self.hands.pick(a, b, up, closer=None if self.names.took.lean else closer, lean=self.names.took.lean), self.mind(name, thing, up)))
                 break
             except Upset as why:
-                todo = self.replan(why, lambda: self.names.plan(name, at, then))
+                todo = self.replan(why, lambda: self.names.plan(name, at, then, turn))
             except Refused:
                 self.learn(False)
                 raise
@@ -631,49 +665,63 @@ class Robot:
             except Refused:  # it lost it on the way
                 self.learn(False)
                 raise
-        self.say(f"put: let go of it {where} the {name}" + f", turned by {by} deg" * bool(by) + ", but it came down on something early" * bool(tip > up + 8))
+        self.say(f"put: let go of it {where} the {name}" + f", turned by {by:.0f} deg" * bool(by) + ", but it came down on something early" * bool(tip > up + 8))
 
     def find(self, name):
         names = self.fresh()
         return [names.pixel(t.at) for t in names.things(name)]
 
-    def lies(self, name, where, other):
-        return self.fresh().so(name, where, other)
+    def lies(self, name, where, other, turn=None):
+        return self.fresh().so(name, where, other, turn)
 
     def room(self, wide):
         return self.fresh().room(wide)
 
-    def move(self, name, where, other, at=None):
-        """at: the pixel that the first thing is near, for when there are several like it."""
+    def move(self, name, where, other, turn=None, at=None):
+        """turn: the direction it should lie along then, see Thing.way(). at: the pixel that the first thing is near, for when there are several like it."""
         for last in (False, False, True):
             self.fresh()
-            todo = self.names.plan(name, at, (where, other))
+            todo = self.names.plan(name, at, (where, other), turn)
             try:
-                spot = self.hold(todo, name, at, (where, other))
-                self.lay(spot, where, other)
+                spot = self.hold(todo, name, at, (where, other), turn)
+                self.lay(spot, where, other, turn=turn)
                 at = self.pixel(*spot[0])
-                if self.fresh().so(name, where, other, at):
+                if self.fresh().so(name, where, other, turn, at):
                     return self.say(f"move: in a new picture the {name} lies {where} the {other}")
-                why = Refused(f"move: in a new picture the {name} doesn't lie {where} the {other}")
+                why = Refused(f"move: in a new picture the {name} doesn't lie {where} the {other}" + " like that" * (turn is not None))
             except Refused as no:
                 why = no
             if last or self.hands.holding():
                 raise why
             self.say(f"{why}. Trying again")
 
-    def job(self, *facts):
-        """Goes round until they are all so in the same picture, whatever happens in between: a move can undo another one, and so can a person. A fact is what
-        move() takes, or two functions: whether it is so, and what makes it so."""
+    def job(self, *facts, keep=0):
+        """Sees to it that they are all so, and that they stay so for `keep` minutes: whenever somebody has changed something on the desk, it looks again. A fact
+        is what move() takes, or two functions: whether it is so, and what makes it so."""
+        clock = self.hands.clock.perf_counter
+        end = clock() + 60 * keep
+        while True:
+            try:
+                self.make(facts)
+            except Refused as no:
+                if not keep or self.hands.holding():
+                    raise
+                self.say(f"{no}. It waits until something changes")  # somebody may be using it
+            if not self.news(end - clock()):
+                return
+
+    def make(self, facts):
+        """Goes round until they are all so in the same picture, whatever happens in between: a move can undo another one, and so can a person."""
         tries, aside = [0] * len(facts), set()
         while wrong := {i: at for i, f in enumerate(facts) if (at := not f[0]() if callable(f[0]) else self.fresh().wrong(*f))}:
             # one that can't be done yet may have to wait for another, and if they all wait, one has to get out of the way
-            for i, away in [(i, False) for i in sorted(wrong, key=lambda i: tries[i])] + [(i, True) for i in wrong if i not in aside and not callable(facts[i][0])]:
-                (name, *rest), at = facts[i], wrong[i]
+            for i, away in [(i, False) for i in sorted(wrong, key=lambda i: tries[i])] + [(i, True) for i in wrong if i not in aside and wrong[i] is not True]:
+                name, *rest = facts[i]
                 try:
                     if callable(name):
                         rest[0]()
                     else:
-                        self.move(self.names.one(name), *(("away from", at) if away else rest), at)
+                        self.move(self.names.one(name), *(("away from", wrong[i]) if away else rest), at=None if wrong[i] is True else wrong[i])
                     break
                 except Refused as no:
                     why = no
@@ -711,9 +759,10 @@ class Robot:
 
     def outline(self, name, at=None, wrist=False):
         thing = self.names.close(self.wrist(), self.carried(), name, self.hands.tip()[:2]) if wrist else self.fresh().find(name, at)
-        _, (a, b), turn = cv2.minAreaRect(np.argwhere(thing.foot).astype(np.float32))
-        x, y, long, wide, high, turn = (round(float(v)) for v in (*thing.at, max(a, b), min(a, b), thing.high, turned(turn if a > b else turn + 90)))
-        return dict(x=x, y=y, long=long, wide=wide, high=high, turn=turn)
+        turn, same = thing.way()
+        long, wide = np.ptp((np.argwhere(thing.foot) @ np.c_[along(turn), along(turn + 90)]), axis=0) + 1
+        x, y, long, wide, high, turn = (round(float(v)) for v in (*thing.at, long, wide, thing.high, turn))
+        return dict(x=x, y=y, long=long, wide=wide, high=high, turn=turn, same=same)
 
     def reach(self, x, y, z, tilt=0, roll=-90):
         self.aim("go there", self.pixel(x, y, z))
@@ -734,6 +783,31 @@ class Robot:
         wide = self.hands.holding().wide if self.hands.holding() else 0
         self.say(f"jaws: holding something about {wide:.0f} mm wide" if wide else "jaws: there is nothing between them")
         return round(wide)
+
+    def feel(self, x, y, z, tilt=0, roll=-90):
+        self.aim("feel its way there", self.pixel(x, y, z))
+        left = self.hands.run(self.hands.feel(self.hands.pose((x, y), z, tilt, roll, max(0, self.hands.width()))))
+        self.say(f"feel: something stopped it {left:.0f} mm before that" if left else "feel: nothing was in its way")
+        return round(left)
+
+    def stroke(self, points, tilt=0, roll=-90, speed=40):
+        points = np.array(points, float)
+        far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(points, axis=0), axis=1))]
+        points = np.array([np.interp(np.unique(np.r_[far, np.arange(0, far[-1], 10)]), far, v) for v in points.T]).T  # a cm apart at most, or it wouldn't go straight
+        self.aim("go through there", *[self.pixel(*p) for p in points[::3]])
+        self.hands.run(self.hands.stroke(np.array([self.hands.pose((x, y), z, tilt, roll, max(0, self.hands.width())) for x, y, z in points]), far[-1] / speed))
+        self.say(f"stroke: {far[-1]:.0f} mm")
+
+    def give(self, name):
+        self.take(name)
+        self.reach(*GIVE)
+        self.say(f"give: somebody can pull at the {name} now")
+        if not self.hands.run(self.hands.tug(60)):
+            self.put("at", self.room(100))
+            raise Refused(f"nobody took the {name}, so it lies on the desk again")
+        self.jaws(min(50, self.hands.held.wide + 15))
+        self.fresh(fold=False)  # until their hand is gone
+        self.say(f"give: somebody has the {name} now")
 
     def snap(self, wrist=False):
         self.close = self.carried() if wrist and self.sits else self.close
@@ -856,7 +930,7 @@ class Robot:
 def serve(robot, pool):
     """The robot's tools, for an agent."""
     typing = (TYPING + ". In this simulation somebody does all that for you" * robot.sim) * bool(robot.typist)
-    mcp = MCPServer("arm", instructions=ABOUT + DEMO * bool(robot.wrist) + typing)  # Claude Code cuts this off after 4096 characters, and each description too
+    mcp = MCPServer("arm", instructions=ABOUT + HAND * bool(robot.names) + DEMO * bool(robot.wrist) + typing)  # Claude Code cuts this off after 4096 characters, and each description too
 
     async def on_arm(f, *args):
         """f(*args) on the robot's thread. If the agent's call is cancelled, with Esc in Claude Code, the arm stops."""

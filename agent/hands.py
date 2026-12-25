@@ -27,12 +27,13 @@ from scipy.spatial.transform import Rotation
 from arm import ARM, MARGIN_DEG, half_range, read_arm, torque_on
 from eyes import level
 from skills import HZ, Refused
-from skills.compliant import SERVO_NM, compliant
+from skills.compliant import SERVO_NM, TUG_DEG, compliant
 from skills.gripper import Gripper, setup
 
 SPEED = 40  # deg/s on average, for the joint that moves most
 PULL = 200  # deg/s2 at most, so that a joint that sticks doesn't spring far past where it should be
 LATE = .2  # s that a reading can be behind the goals: a servo lags a little, and one that has dozed off looks where it is ten times a second
+LAG, GAIN = .08, 6  # s that the arm really is behind them, and how fast a stroke makes up for friction (1/s)
 DOWN = 60  # mm/s
 PARK = np.array([0, -75, 60, 60, 0.])  # folded back over its own base
 BOARD = 0, 75, 55  # mm from the tip, along the gripper: the wrist camera's board, which the model of the arm hasn't got
@@ -516,6 +517,44 @@ class Hands:
             rows.append(q)
         yield from self.go(rows, max(.4, abs(z - end) / DOWN * 1.5), BLOCKED, keep=True)
         return self.tip()[2] - self.high(x, y)
+
+    def feel(self, q):
+        """Slowly and straight to q, until something stops it. Returns how far it still had to go then (mm)."""
+        was, rows = self.at(), []
+        a, b, now = self.kin.fk(was)[0].copy(), self.kin.fk(q)[0].copy(), was
+        for s in np.linspace(0, 1, max(2, round(np.linalg.norm(b - a) / 10) + 1))[1:]:
+            now, off = self.kin.ik(a + s * (b - a), (1 - s) * self.kin.pitch(was) + s * self.kin.pitch(q), np.r_[now[:4], was[4] + s * (q[4] - was[4])])
+            if off > 2 or (why := self.hits(now)):
+                raise Refused(f"it can't go straight there{off <= 2 and f': {why}' or ''}")
+            rows.append(now)
+        try:
+            yield from self.go(rows, speed=SPEED / 4)
+        except Bumped:
+            return np.linalg.norm(self.tip() - b)
+        return 0
+
+    def stroke(self, rows, seconds):
+        """Through all of rows in one go, and all the while it asks for more by what friction leaves missing."""
+        yield from self.over(rows[0])
+        yield from self.settle(rows[0])
+        far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(rows, axis=0), axis=1))]
+        sent = deque(maxlen=round(LAG * HZ))
+        for s in np.linspace(0, far[-1], max(2, round(seconds * HZ))):
+            sent.append(np.array([np.interp(s, far, joint) for joint in rows.T]))
+            self.extra = np.clip(self.extra + (sent[0] - read_arm(self.bus)) * GAIN / HZ, -3, 3)
+            yield self.goals(sent[-1])
+
+    def tug(self, seconds):
+        """Holds still until somebody pulls or pushes at it, but at most that long. Returns whether they did."""
+        yield from self.wait(.5)  # until it has stopped swinging
+        rest = read_arm(self.bus)
+        for _ in range(round(seconds * HZ)):
+            q = read_arm(self.bus)
+            rest += (q - rest) / (2 * HZ)  # settling isn't a pull
+            if np.abs(q - rest).max() > TUG_DEG:
+                return True
+            yield {}
+        return False
 
     def loose(self):
         """Open they may be caught in something, and shut on something that doesn't move."""

@@ -1,6 +1,6 @@
 """Say what you want, and the arm does it as quickly as it can. There are three layers, and each wakes the next one only where it is at its end:
 
-    0  code    finds things by their names, plans, moves, checks that with the camera and tries once more: server.py's move()
+    0  code    finds things by their names, plans, moves, checks that with the camera and tries again: server.py's move() and job()
     1  Haiku   turns a sentence into such moves, in about 0.6 s. It can't see, and says so when it would have to
     2  Opus    looks, thinks and writes a program for all the rest. What it works out it can keep as a new move, which layer 1 has from then on
 
@@ -29,13 +29,18 @@ from mcp.client import Client
 from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 
 LOOK = "LOOK"
-QUICK = f"""You are the quick half of a robot arm at a desk. You turn what a person says into a short Python program for it, and answer with nothing but that program. You can't see the desk. There is one move:
+QUICK = f"""You are the quick half of a robot arm at a desk. You turn what a person says into a short Python program for it, and answer with nothing but that program. You can't see the desk. There are these moves:
 
 move("red pen", "far left of", "blue cup")   takes the first thing and puts it down there
+give("red pen")                              hands it to the person
 
 When several things have to be moved, put all of that into one job. "every key" is all the keys there are:
 
 job(("red pen", "far left of", "blue cup"), ("every key", "on", "tray"))
+
+If it has to stay so, or happen whenever the person puts something down, a job can go on watching. For 10 minutes, if they don't say how long:
+
+job(("every key", "on", "tray"), keep=10)
 
 Where it goes is "on", "next to", "away from", "left of", "right of", "in front of" or "behind". With "far " before the last four it goes at least 13 cm away. A camera finds the things by the words you give it: use the person's own, with a colour if they said one, but without "the" or "my". Left and right are the arm's own, and the person means that too. You may be told of more moves that it has learnt. Use them just like that one. You may also be told the names of things that it has met.
 
@@ -100,13 +105,13 @@ class Half:
 
 
 def program_in(text):
-    """Without what it may have said around it."""
+    """The program in an answer, without what it may have said around it. Empty if there is none."""
     lines = (re.findall(r"```(?:python)?\n(.*?)```", text, re.S) or [text])[-1].strip().splitlines()
     for i in range(len(lines)):
         with contextlib.suppress(SyntaxError):
             ast.parse(program := "\n".join(lines[i:]).strip())
             return program
-    return text
+    return ""
 
 
 async def knows(arm):
@@ -123,10 +128,13 @@ async def do(arm, quick, slow, tell, order):
         tell(layer, text, time.monotonic() - began)
     for _ in range(3):
         say(1)
-        program = program_in(await asyncio.to_thread(quick.ask, ask))
+        answer = await asyncio.to_thread(quick.ask, ask)
+        program = program_in(answer)
         if LOOK in program:
             break
-        say(1, program)
+        say(1, program or answer)
+        if not program:  # "You're welcome."
+            return
         say(0)
         said = (await arm.call_tool("run_by_name", dict(program=program))).content[0].text
         say(0, said)

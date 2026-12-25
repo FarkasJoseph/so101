@@ -56,6 +56,17 @@ class Thing:
         self.foot = foot(self.high)
         self.at = np.argwhere(self.foot).mean(0) - BASE  # the middle of that (mm)
 
+    def way(self):
+        """Which way it lies: the direction of its long side (deg from x towards y), to its thin end if it has one. And how far one can turn it until it looks
+        the same again."""
+        p = np.argwhere(self.foot) - BASE - self.at
+        (short, long), sides = np.linalg.eigh(p.T @ p / len(p))
+        if long < 1.7 * short:  # about as long as wide
+            _, (a, b), turn = cv2.minAreaRect(np.argwhere(self.foot).astype(np.float32))
+            return turn, 90 if len(p) > .88 * a * b else 1  # or it is round
+        skew = ((p @ sides[:, 1]) ** 3).mean() / long ** 1.5
+        x, y = sides[:, 1] * (-1 if skew < 0 else 1)
+        return np.degrees(np.arctan2(y, x)), 360 if abs(skew) > .15 else 180  # .5 for scissors, .7 for a compass on a key ring, and up to .05 for an eraser
 
     def misfit(self, sides):
         """How far its foot is from what it would be, for a thing with those three sides (mm) that is as tall as this one."""
@@ -79,7 +90,7 @@ class Sight:
 
     def look(self, im, eye):
         """Takes a new picture in, unless nothing has changed on the desk. Returns whether it did."""
-        if self.im is not None and eye is self.eye and not changes(self.im, im, eye.reach()) and self.like(im):
+        if self.im is not None and eye is self.eye and not changes(self.im, im, eye.reach()) and self.steady(im):
             return False
         self.im = None  # no picture, until it is through with this one
         self.through(eye)
@@ -91,7 +102,7 @@ class Sight:
         self.shown = [(f"{np.percentile(self.high[m], 80):.0f} mm", self.line(m)) for s, m in self.all(*ANY) if (m & own).mean() < .5 * m.mean()]  # for the page
         return True
 
-    def like(self, im):
+    def steady(self, im):
         """Is the desk as bright as in the last picture, everywhere? changes() doesn't mind that, but then a dark thing on a dark desk could come and go."""
         off = cv2.absdiff(cv2.blur(self.im, (9, 9)), cv2.blur(im, (9, 9))).max(2)
         return (off * self.eye.reach()).max() < 35
@@ -158,8 +169,8 @@ class Sight:
         with self.other(im, self.eye):
             if self.reaching():
                 return "there is a hand in the arm's reach"
-            now, there = [m for s, m in self.all(name) if s > SURE] if isinstance(name, str) else [], grow(was.seen, 4)
-            if now and all((m & there).sum() < .6 * min(m.sum(), was.seen.sum()) for m in now):  # it may outline only a part of it, one time or the other
+            now = [m for s, m in self.all(name) if s > SURE] if isinstance(name, str) else []
+            if now and all((m & grow(was.seen, 4)).sum() < .6 * min(m.sum(), was.seen.sum()) for m in now):  # it may outline only a part of it, one time or the other
                 return f"the {name} has moved"
 
     def glance(self, im, eye):
@@ -192,17 +203,14 @@ class Sight:
         share = np.histogramdd(lab, bins=(3, 8, 8), range=((0, 256), (64, 192), (64, 192)))[0].ravel() / mask.sum()
         return dict(colours={int(i): round(share[i], 3) for i in np.flatnonzero(share > .01)}, area=int(mask.sum()))
 
+    def like(self, name, mask):
+        """How much what is there looks like that thing, if it has met it (0 to 1)."""
+        was, now = self.met.get(name, {}).get("looks"), self.looks(mask)
+        return was and min(1, 1.5 * min(now["area"] / was["area"], was["area"] / now["area"])) * sum(min(v, now["colours"].get(int(i), 0)) for i, v in was["colours"].items()) or 0
+
     def recognised(self, name):
         """The outline of a thing that it has met, recognised by its looks alone: words don't always work."""
-        was = self.met.get(name, {}).get("looks")
-        if not was:
-            return []
-        like = []
-        for s, m in self.all(*ANY):
-            now = self.looks(m)
-            same = sum(min(share, now["colours"].get(int(i), 0)) for i, share in was["colours"].items())
-            like.append((same * min(1, 1.5 * min(now["area"] / was["area"], was["area"] / now["area"])), m))
-        like = sorted(like, key=lambda t: -t[0])[:2]
+        like = sorted([(self.like(name, m), m) for s, m in self.all(*ANY)], key=lambda t: -t[0])[:2]
         return [m for same, m in like[:1] if same > .3 and (len(like) < 2 or same > 1.6 * like[1][0])]
 
     def things(self, name):
@@ -210,6 +218,8 @@ class Sight:
         found, sides = [], self.size(name)
         best = max([s for s, m in self.all(name)], default=0)
         masks = [m for s, m in self.all(name) if s > max(SURE, best - .25)] or self.recognised(name)  # not what it is much less sure of
+        if len(masks) > 1:  # not what is more like another thing that it has met
+            masks = [m for m in masks if max([self.like(other, m) for other in self.met if other != name], default=0) < max(.3, self.like(name, m))]
         if len(masks) == 1 and best > .7:
             self.met.setdefault(name, dict(note="", size=None))["looks"] = self.looks(masks[0])
         for m in masks:
