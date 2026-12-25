@@ -45,7 +45,7 @@ CLOSE = 1.5  # mm that the tip may be off once it has settled. More goes only ma
 PRESS = 3  # mm below the desk that it aims for, so that it surely gets there. The servos give: that is about 1 N
 NEAR, FAR = 5, 12  # mm between a thing and the finger that stays, and the one that closes, as they come down around it
 FINGER = 1.5  # mm from the tip, the middle of the fixed finger's end, to the side that touches things
-WIDEST, LEAST = 50, 3  # mm: what fits between the jaws, and what counts as holding something
+WIDEST, LEAST = 72, 3  # mm: what fits between the jaws, and what counts as holding something
 STUCK = 12  # mm the jaws are behind when they won't open. The motor's own lag makes that up to 8
 BLOCKED = 15  # mm the tip hangs behind on its way down when it has landed on something. Friction alone makes that up to 9
 TWIST, STUCK_AT = 40, 6  # deg/s for turning a lid, and how many deg a joint can be behind in a stroke before something must be in its way
@@ -187,13 +187,19 @@ class Hands:
                 q[4] = turned(q[4] + turned(turn - now) / way)
                 q, off = self.kin.ik((x, y, z + self.high(x, y)), 90, q)
             if off > 2 or self.kin.pitch(q) < 60:
-                raise Refused(f"out of reach: that is {np.hypot(x, y) / 10:.0f} cm from the middle of its base, and it works from about 11 to 33 cm")
+                raise Refused(self.beyond(x, y))
             if not self.kin.lo[4] <= q[4] <= self.kin.hi[4]:
                 raise Refused(f"the wrist can't turn that far: it would be at {q[4]:.0f} deg, and it goes from {self.kin.lo[4]:.0f} to {self.kin.hi[4]:.0f}")
             rows.append(q)
         if min(self.kin.clearance(r)[0] for r in rows) < 3:
             raise Refused("the arm would hit itself")
         return np.array(rows)
+
+    def beyond(self, x, y):
+        """Why the fingertip can't get to (x, y): how far that is, and how far round, next to what the arm can do."""
+        way = np.degrees(np.arctan2(y, x))
+        return (f"out of reach: a fingertip would have to go {np.hypot(x, y) / 10:.0f} cm out and {abs(way):.0f} deg to the arm's {'left' if way > 0 else 'right'}. "
+                f"Pointing down it gets from 11 to 33 cm out, and its base turns {-self.kin.lo[0]:.0f} deg to the left and {self.kin.hi[0]:.0f} to the right")
 
     def either(self, tips, turn, free=-50, exact=False):
         """line() with the jaws along turn or, unless `exact`, the other way round, whichever leaves the wrist nearer to `free` (deg): around -50 a
@@ -226,10 +232,21 @@ class Hands:
     def pose(self, at, high, tilt, roll, wide):
         """Joint angles with the middle between the fingertips, `wide` mm apart, at `at` and `high` over the desk. tilt: how far from straight down to straight
         ahead (deg). roll: the wrist's. At -90 the jaws close level with the desk, whatever the tilt."""
-        x, y = at
         if not self.kin.lo[4] <= roll <= self.kin.hi[4]:
             raise Refused(f"the wrist only turns from {self.kin.lo[4]:.0f} to {self.kin.hi[4]:.0f}, and not to {roll:.0f}")
-        ways = []
+        q = self.posed(at, high, tilt, roll, wide)
+        if q is None:
+            tip = at - (wide / 2 + FINGER) * along(roll + np.degrees(np.arctan2(*at[::-1])))  # where the finger that stays still would be, pointing down
+            turns = self.kin.lo[0] + 2 < -np.degrees(np.arctan2(*tip[::-1])) < self.kin.hi[0] - 2
+            lower = next((z for z in range(int(high) // 10 * 10 - 10, 30, -10) if self.posed(at, z, tilt, roll, wide) is not None), 0) if turns else 0
+            raise Refused(f"it can't get to ({at[0]:.0f}, {at[1]:.0f}, {high:.0f}) with the gripper tilted by {tilt:.0f} deg: " + (f"there it gets up to z {lower}" if lower else self.beyond(*tip)))
+        if why := self.hits(q):
+            raise Refused(f"{why} at ({at[0]:.0f}, {at[1]:.0f}, {high:.0f}), tilted by {tilt:.0f} deg")
+        return q
+
+    def posed(self, at, high, tilt, roll, wide):
+        """pose() as far as the joints allow it, or None."""
+        (x, y), ways = at, []
         for bend in ((0, 60, -60), (0, 0, 90)) if tilt else ((0, 0, 90),):
             q = np.r_[-np.degrees(np.arctan2(y, x)), bend, roll]
             for _ in range(4):
@@ -237,11 +254,7 @@ class Hands:
                 q, off = self.kin.ik((x, y, high + self.high(x, y)) - (wide / 2 + FINGER) * self.turn()[:, 0], 90 - tilt, q)
             ways.append((off > 2, abs(self.kin.pitch(q) - 90 + tilt), q))
         far, off, q = min(ways, key=lambda w: w[:2])
-        if far or off > (8 if tilt else 30):  # it needn't be quite straight down
-            raise Refused(f"it can't get to ({x:.0f}, {y:.0f}, {high:.0f}) with the gripper tilted by {tilt:.0f} deg")
-        if why := self.hits(q):
-            raise Refused(f"{why} at ({x:.0f}, {y:.0f}, {high:.0f}), tilted by {tilt:.0f} deg")
-        return q
+        return None if far or off > (8 if tilt else 30) else q  # it needn't be quite straight down
 
     def turn(self):
         """How the gripper is turned, after a kin.fk(). Its columns: the way the jaws close, the side with the wrist's camera, and back up the fingers."""
@@ -547,15 +560,16 @@ class Hands:
         yield from self.settle(q)
 
     def sink(self, high):
-        """Straight down with the gripper as it is, to `high` mm over the desk or until something stops it. Returns how high the fingertip is then."""
+        """Straight down with the gripper as it is, to `high` mm over the desk, or as low as it can, or until something stops it. Returns how high the fingertip is then."""
         q, (x, y, z) = self.at(), self.kin.fk(self.at())[0]
         end, rows = high + self.high(x, y), []
         for down in np.linspace(z, end, max(2, round(abs(z - end) / 10) + 1))[1:]:
             q, off = self.kin.ik((x, y, down), self.kin.pitch(q), q)
             if off > 2 or self.hits(q):
-                raise Refused(f"it can't get down to {high:.0f} mm like that")
+                break
             rows.append(q)
-        yield from self.go(rows, max(.4, abs(z - end) / DOWN * 1.5), BLOCKED, keep=True)
+        if rows:
+            yield from self.go(rows, max(.4, abs(z - end) / DOWN * 1.5), BLOCKED, keep=True)
         return self.tip()[2] - self.high(x, y)
 
     def feel(self, q):
@@ -607,10 +621,10 @@ class Hands:
         return read_arm(self.bus)[4] - was
 
     def tug(self, seconds):
-        """Holds still until somebody pulls or pushes at it, but at most that long. Returns whether they did."""
+        """Holds still until somebody pulls or pushes at it, or has taken what it holds, but at most that long. Returns whether they did."""
         yield from self.wait(.5)  # until it has stopped swinging
         for _, goals in zip(range(round(seconds * HZ)), compliant(self.bus, self.kin)):
-            if goals:
+            if goals or not self.holding():
                 return True
             yield {}
         return False

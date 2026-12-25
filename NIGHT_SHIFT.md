@@ -13,7 +13,27 @@ Every time, first: clear the desk around the arm, plug in its 12 V, stop anythin
 folder. STOP on the page and F1 in any window stop the arm, except in a lab. There it is
 Ctrl+C in the lab's own terminal, so keep that window in front. With a finger in the jaws: hand under the arm, pull the 12 V plug.
 
-**1. The model that the arm taught itself.** The pink eraser, a card taped where it is now, and both cameras exactly where they are.
+**1. Tell the arm what to do.** Both webcams, and any small things on the desk.
+
+```
+uv run --project vla agent/server.py --real --names --camera USB --wrist Innomaker --pace 1.5 --left 42     # then open http://localhost:8020
+```
+
+`--left 42` keeps it off your side of the desk, as in the night. If a camera has moved since the night, say `calibrate the camera` first (two minutes, on a bare desk). Then try these, one after the other. The right side of the
+page shows who hands what to whom, and what each of them thinks:
+
+- `put the eraser on the note`. Haiku and plain code do that alone. While the arm is on its way, pull the note somewhere else: it should
+  stop, look, and go there
+- `swap the eraser and the glue stick`, and in the middle of that `no, the compass instead of the glue stick`
+- `undo that`, and then `where was the compass before?`
+- `put the blue case on the note`, for something that it has no name for
+- `put the four things in a row, from short to long`. No layer below has a move for that, so Opus wakes up, and you can read what it is told and what it writes
+- five games, with what to lay where: `agent/logs/today/GUIDE.md`, on this PC only
+
+At first it waits for the green button before each move. `--no-ask` leaves that out. What is new since you went to bed (faster motion, watching the desk while it moves, undo, the
+games, the page) has only run in simulation, so stay near F1 for the first few. [agent/README.md](agent/README.md) has the rest.
+
+**2. The model that the arm taught itself.** The pink eraser, a card taped where it was, and both cameras exactly where they were on the 24th.
 
 ```
 uv run --project vla agent/server.py --real --camera USB --wrist Innomaker --policy vla/runs/small_play     # then open http://localhost:8020
@@ -23,23 +43,8 @@ claude --mcp-config agent/mcp.json                                              
 Lay the eraser beside the card and say `put the pink eraser on the note with the small model`. Then press the green button on the page: twice
 for the first job, once for each one after that. From the note you can send it `left of the note`, `right of the note`, `in front of the
 note`, `far left of the note` and `far right of the note`, and back. That is as the arm sees it, so its left is the picture's right, and in
-front is further away from it. Today it did 17 of 18 such jobs by itself. Keep your phone and hands out of the high camera's picture, and
+front is further away from it. It did 17 of 18 such jobs by itself. Keep your phone and hands out of the high camera's picture, and
 cables off the desk: those are what it stumbled over. If it stops and says that it ran into something, look, then press **Go on**. [vla/README.md](vla/README.md) says how to teach it another thing.
-
-**2. Claude on the arm.** The same without `uv run --project vla` and `--policy`:
-
-```
-uv run agent/server.py --real --camera USB --wrist Innomaker
-```
-
-Ask for something, like `put the cap on the card`. The page shows what it aims at, and you press the green button for each move, or
-start it with `--no-ask` and it doesn't wait. It works best with things 1 to 4 cm wide, 13 to 25 cm in front of the arm or to its right: the
-folded arm hides what is on its left from your camera. Expect it to be off by about 5 mm, now and then by 11. If the high camera has moved, or it keeps
-missing the same way, say `calibrate the camera` (two minutes, on a bare desk). If that made it worse, copy
-`calibration/backup/eye_24_dec_1635.json` back over `calibration/eye.json`: that is today's.
-
-Since today it watches the desk: move something while Claude thinks, and the arm doesn't start on the old picture. And you can say
-`when I put the pen down, bring it to the card`.
 
 **3. Labs 1 to 3**, for the three lectures you've seen, 15 to 20 minutes each. They haven't run on the real arm yet, but none of the
 11 brings the wrist camera near the arm or the desk, or turns the wrist further than its cable goes (I ran each one in simulation).
@@ -57,7 +62,7 @@ arm with only `uv run agent/server.py --real`. Then put the keyboard back, 13 cm
 be shown five keys first, and the page says when.
 
 **5. The mini π1 on the real arm**, if you cut some coloured paper: cubes of about 24 mm and squares of 5 cm, in red, green, blue or
-yellow. Same as 2 with `--policy pi/runs/final-varied/model.pt --eye calibration/eye_pi1.json`, then `calibrate the camera` once, so that Claude can mark the
+yellow. Same as 2, but with `--policy pi/runs/final-varied/model.pt --eye calibration/eye_pi1.json`, then `calibrate the camera` once, so that Claude can mark the
 fingers in the wrist's picture. Then `put the red cube on the blue pad with the small model`. It only ever saw simulated rooms, and it
 likes to turn the wrist further than the camera's cable goes, so take this one as an experiment.
 
@@ -157,10 +162,17 @@ B2 goes first, because training needs the hours.
 - [x] G4. The film of it learning: `agent/logs/films/learning/christmas_eve.mp4`, on this PC only
 - [ ] G5. The candle's lid. `e96dd52`, `705a4e4`, `925f4a3`. It grips the lid and turns it without slipping, but the jar has to be held or taped, or it turns along. In
       simulation it turned a lid 1.4 times in 45 s, 5 of 5 times. Say `unscrew the candle's lid`
-- [ ] G6. Which architecture to bet on: four advocates, a battle and a judge. Running
-- [ ] G7. A new page, on which you can follow what each layer thinks and hands on, tested on viewers who don't know the project. Running
-- [ ] G8. Nine projects side by side, each built, attacked and repaired: faster motion, eyes at camera rate, a formal memory, steering by the wrist camera, trying things out
-      in simulation first, touch, speech, lessons from the log, demos for tomorrow. Running
+- [x] G6. Which architecture to bet on. `844ea0c`: four advocates, a battle and a judge. Code first, language models on top of it, and no VLA in the middle.
+      [agent/ARCHITECTURE.md](agent/ARCHITECTURE.md) has the verdict and the answers to your questions
+- [x] G7. The arm repeated its moves because it thought that things had moved: two looks at the desk mixed up their maps. `e96dd52`, 12 of 12 times before and 0 of 12 since
+- [x] G8. A new page: what you say, what the arm sees and does, and who did what. `bb7b6df`
+- [ ] G9. The same page, until somebody who has never seen it can tell what each layer was given, thinks and hands on. Three newcomers got 58 of 89 questions right. Running
+- [x] G10. Words in the middle of a job change that job. `6d0940c`: in simulation the arm broke off within 2.2 s, and 10 of 10 times the desk came out right
+- [x] G11. Faster motion. `307a5df`: it goes past its poses without stopping. In simulation one move takes 13 s where it took 17 s, at the same top speed. It also pushes less when something is in its way
+- [ ] G12. Eight more projects side by side, each built, attacked and repaired: eyes at camera rate, a memory of who moved what, steering by the wrist camera, trying things out
+      in simulation first, touch, speech, lessons from the log, demos for today. Running
+- [ ] G13. Three more out of what six readers found out about where to go next (`agent/logs/research/next.md`, on this PC only): build what a photo shows, make room between things
+      that touch, and the public test for the SO-101. Running
 
 ## Decisions I made for you
 

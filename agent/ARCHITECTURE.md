@@ -89,6 +89,9 @@ it has to say so.
 a second and says that it "cannot revise the fixed phase sequence when a disturbance invalidates the plan". [Another](https://arxiv.org/abs/2611.27182) notices a person in 0.24 s, and then stands still for 4.3 s while its
 model thinks. In about ten searches the judge found nobody who reports reaction time, false stops and finished jobs together. That isn't proof that nobody has.
 
+Two papers from this month come closest, both with a language model that watches while the arm moves. [RoboLive](https://arxiv.org/abs/2612.15093) finished 24 of 25 tries on a real arm, in some of which a person moved the goal. It doesn't
+say how fast it reacts or how often it stops for nothing. [LiveRUA](https://arxiv.org/abs/2612.34811) stopped 90 of 90 times when it was told to or the job changed, never for nothing, but it didn't count whether the jobs got done after that.
+
 The test takes two evenings: 60 jobs of two facts each. A die says how a person meddles: shoves the thing early or in the last 4 cm, moves the goal, undoes what is done, takes a thing away and gives it back, or
 blocks the free place. Then 20 jobs in which nobody does anything, and 20 each with today's code and with Opus deciding after each upset.
 

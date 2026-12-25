@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 
 from eyes import REACH
-from hands import FINGER, NEAR, UP, WIDEST, Refused, along, turned
+from hands import FINGER, NEAR, PRESS, UP, WIDEST, Refused, along, turned
 from sight import ANY, BASE, DESK, FLAT, HAND, HARDLY, ITSELF, PAPER, SHAPE, SURE, Sight, cell, grow
 
 ROOM, TIP, BESIDE, GAP = 4, 14, 24, 8  # mm: what an outline can be off, how wide a fingertip is, what it needs beside a thing, and what stays free around one
@@ -59,11 +59,14 @@ class Names(Sight):
         self.hands, self.took = hands, None
         hands.home = np.r_[0, UP, -50]  # there it hides nothing on the desk from the camera, and the wrist is about where it will be needed
         self.was = {}  # where things were that others were put on
+        self.watch = None  # watch.py's, if there is a webcam
 
     def look(self, im, eye):
         self.held = self.hands.tip() if self.hands.held else None
         if super().look(im, eye):
             self.around()
+        if self.watch:
+            self.watch.know(im, eye, [m for s, m in self.all(*ANY)])
 
     def around(self, *but):
         """Has the arm mind everything tall except those things."""
@@ -138,8 +141,11 @@ class Names(Sight):
         thing = self.find(name, at)
         self.around(thing)
         bare = self.bare | grow(thing.seen, ROOM)
-        why = "its narrow parts are out of reach, too wide for the jaws, or without room for a finger on each side"
         good = [(off - self.luck(name, on := self.on(thing, where, jaws)), where, jaws, *rest, on) for off, where, jaws, *rest in self.grips(thing, bare | self.paper)]
+        if not good:
+            wide, most = min(cv2.minAreaRect(np.argwhere(thing.foot).astype(np.float32))[1]), WIDEST - 2 * ROOM
+            why = ("something lies too close to it, so there is no room for a finger on each side" if self.grips(thing, np.ones(SHAPE, bool)) else
+                   f"it is {wide:.0f} mm wide, and the jaws only fit around {most}" if wide > most else self.hands.beyond(*thing.at))
         for _, where, jaws, wide, lean, on in sorted(good, key=lambda g: g[0])[:12]:
             up = max(0, thing.high / 2 - 5 if lean == LEAN else thing.high - PALM)
             try:
@@ -160,8 +166,10 @@ class Names(Sight):
         try:
             return *grip, then and self.spot(*then, turn=turn)
         except Refused as no:
-            if turn is None and self.took.lean != FURTHER:
-                raise
+            if self.took.lean != FURTHER:
+                if turn is None:
+                    raise
+                self.spot(*then)  # raises as well, if it doesn't fit there whichever way it is turned
             place, goals = self.room(100), self.turns(turn)
             for by in sorted(TURNS, key=lambda by: min(abs(by - goal) for goal in goals)):
                 try:
@@ -215,7 +223,7 @@ class Names(Sight):
         for far, to, by in sorted(places):
             if far < np.inf:
                 try:
-                    rows, _ = self.hands.down(to, jaws + by, wide / 2 + FINGER, up, True, lean)
+                    rows, _ = self.hands.down(to, jaws + by, wide / 2 + FINGER, up - PRESS * bool(lean), True, lean)  # as place() will
                     self.hands.way(over, rows[0])
                     self.hands.way(rows[0], self.hands.home)
                     return np.array(to), up, by
@@ -236,8 +244,8 @@ class Names(Sight):
         return moved(self.took.thing.foot, turn, self.took.at, np.asarray(to))
 
     def one(self, name):
-        """What each of them is called: "pen" for "every pen"."""
-        return name.removeprefix("every ").removeprefix("all ")
+        """What each of them is called: "pen" for "every pen". One that memory.py follows is itself."""
+        return name if hasattr(name, "spot") else name.removeprefix("every ").removeprefix("all ")
 
     def wrong(self, name, where, other, turn=None):
         """The pixels of all that doesn't lie like that. [None] if it can't tell. name: also "every pen"."""
@@ -255,7 +263,8 @@ class Names(Sight):
             x, y = eye[:2] + (thing.at - eye[:2]) * (1 - max(0, there.high) / eye[2])
             if thing.high < .7 * there.high:  # it lies beside it
                 return False
-        return bool(np.isfinite(lies(x, y, where, there, give=15)) and (turn is None or abs((now - turn + same / 2) % same - same / 2) < 15))
+        give = 3 if hasattr(name, "spot") else 15  # what memory.py puts back has to lie just as it did
+        return bool(np.isfinite(lies(x, y, where, there, give)) and (turn is None or abs((now - turn + same / 2) % same - same / 2) < 15))
 
     def hides(self, name, at=None):
         """May the arm hide a part of that, where it is now?"""

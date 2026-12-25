@@ -9,6 +9,7 @@ agent/logs/
 agent/moves/
 agent/things.json
 agent/notes.json
+agent/desk.jsonl
 vla/recordings/
 vla/datasets/
 vla/runs/

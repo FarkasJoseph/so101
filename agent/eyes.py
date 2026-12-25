@@ -61,14 +61,20 @@ def carried(camera, tip, turn, desk):
     return Eye([*turned, *(tip + turn @ np.asarray(camera[3:6])), camera[6]], desk, (1280, 720), camera[7])
 
 
+def colour(im):
+    """Its colours, without how bright they are: shadows and the webcam's exposure change that."""
+    lab = cv2.cvtColor(cv2.GaussianBlur(im, (5, 5), 0), cv2.COLOR_BGR2LAB).astype(np.float32)
+    return (lab[..., 1:] - 128) * 100 / (lab[..., :1] + 30)
+
+
+def unlike(before, now):
+    """Which pixels have another colour than before, or are a lot brighter or darker: a white thing on a grey desk."""
+    return (np.linalg.norm(colour(before) - colour(now), axis=2) > CHANGED) | (cv2.absdiff(cv2.blur(before, (9, 9)), cv2.blur(now, (9, 9))).max(2) > 35)
+
+
 def changes(before, now, where):
-    """The pixels around which the desk has another colour than before, only `where` that is 1. Shadows and the webcam's exposure change how bright
-    it is, and that doesn't count."""
-    colours = []
-    for im in (before, now):
-        lab = cv2.cvtColor(cv2.GaussianBlur(im[::2, ::2], (5, 5), 0), cv2.COLOR_BGR2LAB).astype(np.float32)
-        colours.append((lab[..., 1:] - 128) * 100 / (lab[..., :1] + 30))
-    off = np.uint8(np.linalg.norm(colours[0] - colours[1], axis=2) > CHANGED) * where[::2, ::2]
+    """The pixels around which the desk has another colour than before, only `where` that is 1."""
+    off = np.uint8(np.linalg.norm(colour(before[::2, ::2]) - colour(now[::2, ::2]), axis=2) > CHANGED) * where[::2, ::2]
     _, _, blobs, middles = cv2.connectedComponentsWithStats(cv2.morphologyEx(off, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8)))
     return [tuple(int(2 * v) for v in at) for at, blob in zip(middles[1:], blobs[1:]) if blob[4] > 75]
 
@@ -80,6 +86,7 @@ def show(hands, picture):
     hands.run(hands.jaw(60))  # so that the other finger isn't in front of the tip, nor on the desk before it
     pictures, places = [], []
     for r, angle, z in SHOWN:
+        angle = min(angle, -hands.kin.lo[0] - 3)
         at = r * np.cos(np.radians(angle)), r * np.sin(np.radians(angle))
         turn = max(TURN, angle - 110)  # further, and a camera on the wrist pulls its cable out
         if z:
