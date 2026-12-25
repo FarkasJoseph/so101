@@ -381,7 +381,7 @@ class Hands:
             raise Refused("it is holding something already: put that down first")
         if wide > WIDEST:
             raise Refused(f"those points are {wide:.0f} mm apart, and the jaws only fit around {WIDEST}")
-        middle, away, up = (a + b) / 2, wide / 2 + NEAR + FINGER, high and high + PRESS + 2  # clear of what is under it
+        middle, away, up = (a + b) / 2, wide / 2 + NEAR + FINGER, high and high + PRESS + 4  # clear of what is under it: the finger that closes swings 2 mm lower
         rows, turn = self.down(middle, np.degrees(np.arctan2(*(b - a)[::-1])), away, up)
         again = closer and (lambda: self.down(middle + closer(), turn, away, up, exact=True)[0])
         height, blocked = yield from alongside(self.lower(rows, again), self.jaw(wide + NEAR + FAR))  # they are open long before it is down
@@ -416,7 +416,7 @@ class Hands:
         if not self.holding():
             raise Refused("it isn't holding anything")
         wide, was = self.held[:2]
-        rows, turn = self.down(at, was + (turn or 0), wide / 2 + FINGER, high, turn is not None)
+        rows, turn = self.down(at, was + (turn or 0), wide / 2 + FINGER, high and high + 2, turn is not None)  # so that opening them doesn't shove what is under it
         height, _ = yield from self.lower(rows)
         lost = not self.holding()
         yield from self.jaw(wide + 8)
@@ -537,7 +537,8 @@ class Hands:
         yield from self.wait(.2)
         return self.tip()
 
-    def park(self):
+    def park(self, back=False):
+        """back: first towards its base, and only then round. When it has run into something, only that way is sure to be free."""
         q, (x, y, z) = self.at(), self.tip()
         if np.abs(q - PARK).max() < 1:
             return
@@ -545,4 +546,6 @@ class Hands:
             up, off = self.kin.ik((x, y, OVER), self.kin.pitch(q), q)
             if off < 2:
                 yield from self.go(up)
+        if back:
+            yield from self.go(np.r_[self.at()[0], PARK[1:]])
         yield from self.over(PARK, must=True)

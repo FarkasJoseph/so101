@@ -492,7 +492,7 @@ class Robot:
             h.run(h.loose())
         elif h.holding() and not h.held.lifted:
             h.run(h.drop())
-        h.run(h.park())
+        h.run(h.park(back=self.stuck > 0))
         self.stuck = 0
 
     def cool(self):

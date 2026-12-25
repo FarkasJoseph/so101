@@ -116,7 +116,7 @@ class Kinematics:
                 free &= ~stuck
             was, x = x, np.clip(x + np.clip(step, -20, 20), lo, hi)
             if np.abs(x - was).max() < 1e-4:
-                if np.linalg.norm(r[:3]) < .01 and np.abs(x - q0[:4]).max() < 40:
+                if np.linalg.norm(r) < .01 and np.abs(x - q0[:4]).max() < 40:
                     return np.r_[x, q0[4]], np.linalg.norm(r[:3])
                 break
 
@@ -127,4 +127,6 @@ class Kinematics:
             err = np.linalg.norm(self.fk(q)[0] - pos)
             if best is None or err < best[1] - 0.1:
                 best = (q, err)
+            if err < 0.1:  # the other one would have to be 0.1 mm nearer
+                break
         return best
