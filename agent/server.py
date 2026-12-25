@@ -257,6 +257,8 @@ class Robot:
         elif self.sim and "keyboard" in bus.at:
             self.typist = Typist(self.hands, bus, self.log / "keyboard.json", self.interrupt)
         self.calls, self.last = 0, self.camera()
+        if self.names and self.eye:
+            self.names.look(self.last, self.eye)  # the first look takes seconds
         if self.page:
             self.page.aim(self.last, [])
 
