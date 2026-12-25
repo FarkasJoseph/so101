@@ -336,7 +336,7 @@ class Robot:
     def answer(self, tool, asked=""):
         """What a tool sends back: what has been said, and a picture. Also goes in the log, in simulation with where things really are."""
         self.calls, self.last = self.calls + 1, self.camera()
-        picture, text, snaps, self.snaps = jpeg(self.last, 70 if self.snaps else 90), "\n".join(self.said)[-4000:], self.snaps[-4:], []  # over 1 MB it wouldn't get through
+        picture, text, snaps, self.snaps = jpeg(self.last, 70 if self.snaps else 90), "\n".join(self.said)[-8000:], self.snaps[-4:], []  # over 1 MB it wouldn't get through
         for i, im in enumerate([picture, *snaps]):
             (self.log / f"{self.calls:03d}{f'_{i}' * (i > 0)}.jpg").write_bytes(im.data)
         line = dict(at=time.strftime("%H:%M:%S"), tool=tool, asked=asked, said=text, picture=f"{self.calls:03d}.jpg")
@@ -364,6 +364,13 @@ class Robot:
         for name, known in self.names.met.items() if self.names else ():
             grips = known.get("grips", [])
             self.say(f"It has met the {name}: {known['note']} " + f"It held on to it {sum(g[-1] for g in grips)} of {len(grips)} times." * bool(grips))
+        if self.names and self.eye and (im := self.camera()).mean() > DARK:
+            self.names.look(im, self.eye)
+            for name in self.names.met:
+                for thing in self.names.things(name):
+                    self.say(f"outline({name!r}) is {self.lying(thing)} now, around the pixel {self.names.pixel(thing.at)}")
+            for thing in self.names.nameless():
+                self.say(f"Something that it has no name for: {thing}")
         return self.answer("look")
 
     def changed(self):
@@ -821,7 +828,10 @@ class Robot:
         self.things.write_text(json.dumps(self.names.met), "utf-8")
 
     def outline(self, name, at=None, wrist=False):
-        thing = self.names.close(self.wrist(), self.carried(), name, self.hands.tip()[:2]) if wrist else self.fresh().find(name, at)
+        return self.lying(self.names.close(self.wrist(), self.carried(), name, self.hands.tip()[:2]) if wrist else self.fresh().find(name, at))
+
+    def lying(self, thing):
+        """How a thing lies, for a program and for whoever writes one."""
         turn, same = thing.way()
         long, wide = np.ptp((np.argwhere(thing.foot) @ np.c_[along(turn), along(turn + 90)]), axis=0) + 1
         x, y, long, wide, high, turn = (round(float(v)) for v in (*thing.at, long, wide, thing.high, turn))

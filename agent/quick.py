@@ -91,9 +91,10 @@ class Half:
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", cwd=tempfile.gettempdir())
         self.news = []  # what has happened since it was last asked
 
-    def ask(self, text, tell=None):
-        """tell(layer, program): hears of the programs that it runs by itself."""
-        self.p.stdin.write(json.dumps(dict(type="user", message=dict(role="user", content="\n\n".join([*self.news, text])))) + "\n")
+    def ask(self, text, tell=None, desk=()):
+        """tell(layer, program): hears of the programs that it runs by itself. desk: what look() gave, for it to see with that."""
+        parts = [dict(type="text", text=c.text) if c.type == "text" else dict(type="image", source=dict(type="base64", media_type=c.mime_type, data=c.data)) for c in desk]
+        self.p.stdin.write(json.dumps(dict(type="user", message=dict(role="user", content=[*parts, dict(type="text", text="\n\n".join([*self.news, text]))]))) + "\n")
         self.p.stdin.flush()
         self.news = []
         for line in self.p.stdout:
@@ -155,7 +156,7 @@ async def do(arm, quick, slow, tell, order):
             return
     say(1, "can't do that with its moves")
     say(2)
-    said = await asyncio.to_thread(slow.ask, order, say)
+    said = await asyncio.to_thread(slow.ask, order, say, (await arm.call_tool("look", {})).content)
     say(2, said)
     quick.news += [f"(The slow half took that over. It says: {said})", *await knows(arm)]
 
