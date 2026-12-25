@@ -263,6 +263,7 @@ class Watch:
 
     def run(self, camera):
         """For a thread of its own: every picture of that webcam, as soon as it is there."""
+        cv2.setNumThreads(1)  # with all of them it is hardly quicker, and takes twice the processor's time
         n = 0
         while True:
             with camera.fresh:
