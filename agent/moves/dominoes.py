@@ -5,8 +5,9 @@ def dominoes(name="domino", bearing=38):
     size = np.inf
 
     def lying():
-        "Those that lie flat. One that stands hides the desk behind it, so it looks longer than those, or tall."
-        return [o | dict(at=p, r=np.hypot(o["x"], o["y"])) for p in find(name) for o in [outline(name, at=p)] if o["high"] < o["long"] / 3 and o["long"] < 1.2 * size]
+        "Those that lie flat, or lean on each other along the row after a fall. One that stands looks tall, or longer than those: it hides the desk behind it."
+        every = [o | dict(at=p, r=np.hypot(o["x"], o["y"])) for p in find(name) for o in [outline(name, at=p)]]
+        return [o for o in every if o["high"] < o["long"] / 3 and o["long"] < 1.2 * size or abs((o["turn"] - bearing + 90) % 180 - 90) < 25]
 
     def stand(o, r):
         "Stands that one up, r mm from the arm's base. Returns whether it could."
@@ -52,6 +53,8 @@ def dominoes(name="domino", bearing=38):
             except Exception as no:
                 print(no)
         else:
+            print(f"I can't get at the rest. Please lay each {name} flat and nearer to me, with some room around it")
+            changed(30)
             missed += 1
     if stood:
         topple(392 - gap * (stood - 1))
