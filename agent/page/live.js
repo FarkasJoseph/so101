@@ -110,14 +110,15 @@ const box = $("#box textarea"), PLAINER = [[/[\u2018\u2019\u201a\u2032]/g, "'"],
 const types = () => !!last?.state?.typing && (!last.state.names || $("#type").checked);
 let sendable = true;
 function boxed({ state: s, status: [which], busy, awake }) {
-  const off = which === "off" || !s, mute = !off && !s.names && !s.typing, shut = !off && !!s.typing && (s.busy || busy);  // what the arm types must not get in here
-  const at_it = shut && s.steps.some(([, what]) => what === "type"), hot = Object.entries(s?.heard.Present_Temperature ?? {}).filter(([, C]) => C >= 50);
+  const off = which === "off" || !s, mute = !off && !s.names && !s.typing, hot = Object.entries(s?.heard.Present_Temperature ?? {}).filter(([, C]) => C >= 50);
+  const at_it = !off && s.busy && s.steps.some(([, what]) => what === "type");  // then the box is away: what the arm types must not get in there
   if ($("#line").hidden === at_it) {
     if (!at_it && s?.typing?.there === box.value) box.value = "";  // that one is done
     $("#line").hidden = !at_it, $("#box").hidden = at_it;
   }
-  box.disabled = off || mute || shut;
-  $("#keys").hidden = off || !s.typing || shut;
+  box.disabled = mute || types() && (s.busy || busy);  // a text to type can't wait its turn
+  box.readOnly = off;  // so it keeps the cursor when the server is only late, on a busy PC
+  $("#keys").hidden = off || !s.typing || at_it;
   $("#type").parentNode.hidden = $("#layers").hidden = !off && !s.names, $("#moved").parentNode.hidden = !types();
   const say = off ? "the arm's server isn't running" : mute ? "start the server with --names to tell it here what to do" : types() ? "what the arm should type"
     : awake === false ? "it is waking up: some seconds. You can write already" : busy ? "what next? It waits its turn" : `tell it what to do${PHONE.matches ? "" : ", like: put the eraser on the note"}`;
@@ -130,11 +131,11 @@ function compose({ signs, sticky }) {
   const odd = [...new Set(text)].filter(c => !can.has(c)), shifts = [...text].filter(c => c in signs).length;
   sendable = !!text.trim() && !odd.length;
   $("#state span").className = odd.length ? "no" : "";
-  return odd.length ? `it can't type ${odd.map(c => c === "\t" ? "Tab" : c).join("  ")}` : text && `about ${secs(Math.round(1.3 * (text.length + shifts)))}` + (shifts && !sticky ? ". Needs Sticky Keys: press Shift five times" : "");
+  return odd.length ? `it can't type ${odd.map(c => c === "\t" ? "Tab" : c).join(", ")}` : text && `about ${secs(Math.round(1.3 * (text.length + shifts)))}` + (shifts && !sticky ? ". Needs Sticky Keys: press Shift five times" : "");
 }
 function send() {
   if (last) boxed(last);
-  if (box.disabled || !sendable || !box.value.trim()) return;
+  if (box.disabled || box.readOnly || !sendable || !box.value.trim()) return;
   if (types()) tell({ write: box.value, moved: $("#moved").checked }), $("#moved").checked = false;
   else tell({ order: box.value }), box.value = "";
   BOTH.forEach(settle);  // what comes of it is worth seeing, wherever somebody has scrolled to

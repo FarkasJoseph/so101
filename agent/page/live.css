@@ -80,9 +80,9 @@ body { --is: var(--now); }
 #box textarea:focus { box-shadow: inset 0 0 0 1px var(--dim); }
 #box textarea::placeholder { color: var(--dim); }
 #box textarea:placeholder-shown { padding-right: 18px; }
-#box textarea:disabled { opacity: .6; }
+#box textarea:is(:disabled, :read-only) { opacity: .6; }
 #send { position: absolute; right: 9px; bottom: 9px; height: 42px; padding: 0 16px; font-size: 16px; background: var(--line); }
-#box :is(textarea:placeholder-shown, textarea:disabled) + #send { opacity: 0; pointer-events: none; }
+#box textarea:is(:placeholder-shown, :disabled, :read-only) + #send { opacity: 0; pointer-events: none; }
 #stop { min-width: 164px; min-height: 60px; font-size: 22px; font-weight: 700; color: #fff; background: var(--stop); border-radius: 12px; }
 #stop:hover { background: #e23d2d; }
 #stop:active { background: #992217; }
