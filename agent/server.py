@@ -51,7 +51,8 @@ DARK = 25  # of 255: how bright a picture has to be, on average
 TALL = 18  # mm: the desk's camera is right about where lower things are, so there a second look from the wrist doesn't help
 CLEAR = 40  # mm over a thing: so far up the arm still leaves the camera most of it to see
 ABOUT = """You have a small robot arm on a desk, and a camera that looks at it. Say where things are in pixels of the camera's picture,
-(x, y) from its top left corner: it is 1280 wide and 720 high. The arm reaches from about 11 to 33 cm around its own base.
+(x, y) from its top left corner: it is 1280 wide and 720 high. The arm reaches from about 11 to 33 cm around its own base,
+which turns %d deg to its left and %d to its right.
 Look first. Afterwards, check in the new picture that what was asked for is really so."""
 
 RUN = """Runs a short Python program that moves the arm, then folds the arm away. You get back what each move did and a new
@@ -137,7 +138,8 @@ left and z over the desk, for the middle between the ends of its two fingers, as
 outline(name, at=None, wrist=False)  How a thing lies: a dict of x, y, long, wide, high, and turn: the direction of its long side, deg from x towards y, and to its
                          thin end if it has one, like the blades of scissors. wrist: by the wrist's camera, from 10 cm over the thing: go there first
 reach(x, y, z, tilt=0, roll=-90)  Go there, with what it holds. tilt: 0 points the fingers straight down and 90 straight ahead, away from the base. What
-                         pointed ahead on a thing it holds points up then. Level it gets 27 to 36 cm out, with z over 45. roll: the wrist, -110 to
+                         pointed ahead on a thing it holds points up then. Level it gets 27 to 36 cm out, with z over 45. Pointing down it gets up to
+                         z 110 at 12 cm from its base, 160 at 20 and 130 at 30. roll: the wrist, -110 to
                          40. At -90 the jaws close level with the desk, whatever the tilt. Pointing down, they close along roll + atan2(y, x)
 sink(z)                  Straight down to z, or until something stops it. Returns how high it is then
 feel(x, y, z, tilt=0, roll=-90)  Slowly and straight there, until something stops it that doesn't give way. Returns how many mm were left then, or 0
@@ -1003,7 +1005,7 @@ class Robot:
 def serve(robot, pool):
     """The robot's tools, for an agent."""
     typing = (TYPING + ". In this simulation somebody does all that for you" * robot.sim) * bool(robot.typist)
-    mcp = MCPServer("arm", instructions=ABOUT + HAND * bool(robot.names) + DEMO * bool(robot.wrist) + typing)  # Claude Code cuts this off after 4096 characters, and each description too
+    mcp = MCPServer("arm", instructions=ABOUT % (-robot.hands.kin.lo[0], robot.hands.kin.hi[0]) + HAND * bool(robot.names) + DEMO * bool(robot.wrist) + typing)  # Claude Code cuts this off after 4096 characters, and each description too
 
     async def on_arm(f, *args):
         """f(*args) on the robot's thread. If the agent's call is cancelled, with Esc in Claude Code, the arm stops."""
