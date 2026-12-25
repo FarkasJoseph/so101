@@ -14,7 +14,7 @@ from hands import FINGER, NEAR, WIDEST, Refused, along, turned
 
 MODEL = "vil-uob/sam3-litetext-s0"  # 2 GB, downloaded the first time
 SURE, HARDLY = .5, .2  # of 1: how sure it has to be of a thing that was asked for, and of one that is only in the way
-DESK, PAPER, ANY = ("desk", "surface"), ("piece of paper",), ("object",)  # its words for what is bare, what is flat, and what lies about
+DESK, PAPER, ANY, HAND = ("desk", "surface"), ("piece of paper",), ("object",), ("hand",)  # its words for what is bare, flat, in the way, and somebody's
 SHAPE, BASE = (360, 640), np.array([20, 320])  # the map's size, a pixel for each mm ahead and across, and where the arm's base is on it
 HIGH = 6  # mm over the desk, where outlines are read: right for things about a cm tall
 ROOM, TIP, BESIDE, GAP = 4, 14, 24, 8  # mm: what an outline can be off, how wide a fingertip is, what it needs beside a thing, and what stays free around one
@@ -62,7 +62,8 @@ class Names:
         self.x, self.y = np.mgrid[:SHAPE[0], :SHAPE[1]] - BASE[:, None, None]
         self.inside = (np.hypot(self.x, self.y) < 330) & (self.x > 0)
         self.im, self.before = None, None  # the picture that it knows all about, and the one from a second ago
-        self.took = None  # what was taken: its outline as it lay, where the jaws have it, and what is bare without it
+        self.took = None  # what grip() was for last: its outline, where the jaws take it, their direction, its width there, and what is bare without it
+        self.bad = []  # where the jaws missed, until something changes
 
     def look(self, im, eye):
         """Has the network look at a new picture of the desk, unless nothing has changed on it."""
@@ -74,9 +75,9 @@ class Names:
         with torch.inference_mode():
             pixels = self.words(images=im[..., ::-1].copy(), return_tensors="pt").pixel_values
             self.seen = self.net.get_vision_features(pixels.to("cuda", torch.float16))
-        self.im, self.known = im, {}
+        self.im, self.known, self.bad = im, {}, []
         self.desk = self.cover(DESK, SURE) & ~self.cover(ANY, HARDLY)
-        self.flat = self.cover(PAPER, SURE)
+        self.flat, self.hand = self.cover(PAPER, SURE), (self.cover(HAND, SURE) & self.inside).any()
 
     def glance(self, im, eye):
         """Once a second while the arm is idle: looks as soon as the desk is quiet, so that the next job can begin at once."""
@@ -146,23 +147,21 @@ class Names:
         """The two points (mm) for Hands.pick()."""
         thing = self.find(name, at)
         why = "its narrow parts are out of reach, too wide for the jaws, or without room for a finger on each side"
-        for where, jaws, wide in self.grips(thing, self.bare(thing) | self.flat)[:12]:
+        good = [g for g in self.grips(thing, self.bare(thing) | self.flat) if all(np.linalg.norm(g[0] - p) > 12 for p in self.bad)]
+        for where, jaws, wide in good[:12]:
             try:
-                self.hands.down(where, jaws, wide / 2 + ROOM + NEAR + FINGER, 0)
+                _, turn = self.hands.down(where, jaws, wide / 2 + ROOM + NEAR + FINGER, 0)
             except Refused as no:
                 why = no
                 continue
-            self.took = thing, where, self.bare(thing)
+            self.took = thing, where, turn, wide, self.bare(thing)
             half = (wide / 2 + ROOM) * along(jaws)
             return where - half, where + half
         raise Refused(f"I can't take the {name}: {why}")
 
     def spot(self, where, name, at=None, turn=None):
-        """Where to let go of what was taken (mm), and how far to turn it (deg), so that it lies `where` from that thing, and on nothing else."""
-        if not self.took:
-            raise Refused("take() something first")
-        thing, grip, bare = self.took
-        there, (wide, jaws, _) = self.find(name, at), self.hands.held
+        """Where to let go of what grip() was for (mm), and how far to turn it (deg), so that it lies `where` from that thing, and on nothing else."""
+        (thing, grip, jaws, wide, bare), there = self.took, self.find(name, at)
         free = self.inside & (bare | grow(there, ROOM) if where == "on" else bare & ~there)
         fingers = (np.abs((self.x - grip[0]) * along(jaws)[0] + (self.y - grip[1]) * along(jaws)[1]) < wide / 2 + BESIDE) & (
             np.abs((self.y - grip[1]) * along(jaws)[0] - (self.x - grip[0]) * along(jaws)[1]) < TIP / 2)

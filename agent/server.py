@@ -10,6 +10,7 @@ live.py's page, that this starts too, shows the arm and what the agent is aiming
 the usual way to hand it tools, so another one that speaks MCP can drive too.
 """
 import argparse
+import ast
 import asyncio
 import json
 import os
@@ -98,15 +99,20 @@ NAMES = """
 
 It can also find things by their names, any thing, and work out by itself how to take them and where they fit:
 
-take(name, at=None)      Takes hold of that thing where its shape suits the jaws. name: a few plain words, like "scissors" or "pink eraser". at: the
-                         pixel it is near, for when there are several
-put(where, name, at=None, turn=None)  Puts what it took down at the nearest free place that is `where` from another thing: "on", "next to", "left of",
+move(name, where, name2) Takes the first thing and puts it down at the nearest free place that is `where` from the second: "on", "next to", "left of",
                          "right of", "in front of", "behind", or "far left of" and so on. All as the arm sees it: its left is the picture's right, and
-                         in front of a thing is further away from the arm. It only turns it if it must, or by `turn`
-find(name)               The pixels in the middle of all things of that name, in a new picture
+                         in front of a thing is further away from the arm. name: a few plain words, like "scissors" or "pink eraser". It checks that in
+                         a new picture, and tries once more. An error if it still isn't so
+take(name, at=None)      Only takes hold of it, where its shape suits the jaws. at: the pixel it is near, for when there are several
+put(where, name2, at=None, turn=None)  Puts down what it took. It only turns it if it must, or by `turn`. Or use place(), for a pixel
+find(name)               The pixels in the middle of all things of that name, in a new picture: [(x, y), ...]
 lies(name, where, name2) Is it so now? In a new picture
 
-They look when the program runs, so such a program is still right when things have moved. They work for things up to about 2 cm tall"""
+They look when the program runs, so such a program is still right when things have moved: run it with fresh=False. They work for things up to
+about 2 cm tall.
+
+keep(f)                  Keeps a function of this program, for all later ones: the look tool lists them. For what may be asked for again: write it
+                         with names as its parameters and one line that says what it does, call it, and keep it once it has worked"""
 
 TYPING = """
 
@@ -301,19 +307,23 @@ class Robot:
             self.say("The camera isn't calibrated yet: calibrate() first.")
         for f in self.moves.glob("*.json"):
             self.say(f"It has been shown {f.stem}: {json.loads(f.read_text())['note']}")
+        for f in self.moves.glob("*.py"):
+            skill = ast.parse(f.read_text("utf-8")).body[0]
+            self.say(f"It knows {skill.name}({ast.unparse(skill.args)}): {ast.get_docstring(skill)}")
         return self.answer("look")
 
     def changed(self):
         """Where the desk has changed since the picture that Claude saw last. The arm was folded away in that one, as it is now."""
         return eyes.changes(self.last, self.camera(), self.eye.reach()) if self.eye else []
 
-    def run_fresh(self, program):
-        """run(), but not on an old picture: somebody may have moved something since, or be reaching in."""
+    def run_fresh(self, program, fresh=True):
+        """run(), but not on an old picture: somebody may have moved something since, or be reaching in. fresh=False: a program that only goes by names
+        doesn't mind."""
         if self.halted:
             self.safely(lambda: None)  # waits for Go on first: until then somebody may clear the way
             if self.halted:  # stopped again, or it ran into something
                 return self.answer("run", program)
-        if where := self.changed():
+        if where := fresh and self.changed():
             self.said = [f"Your program hasn't started: the desk has changed since your last picture, around {', '.join(map(str, where))}. This is how it is now."]
             return self.answer("run", program)
         return self.run(program)
@@ -371,7 +381,9 @@ class Robot:
         if self.wrist:
             world |= dict(demo=self.demo, miss=self.miss)
         if self.names:
-            world |= dict(take=self.take, put=self.put, find=self.find, lies=self.lies)
+            world |= dict(move=self.move, take=self.take, put=self.put, find=self.find, lies=self.lies, keep=self.keep)
+            for f in self.moves.glob("*.py"):
+                exec(compile(f.read_text("utf-8"), f.name, "exec"), world)
         if self.typist:
             world["write"] = self.write
         try:
@@ -497,22 +509,30 @@ class Robot:
         self.say(f"place: let go with the fingertips {max(0, round(tip - on))} mm over the spot{early}")
 
     def fresh(self):
-        """names.py, once it has seen the desk as it is now."""
+        """names.py, once it has seen the desk as it is now, without anybody's hand in the arm's reach."""
         if not self.eye:
             raise Refused("the camera isn't calibrated yet: calibrate() first")
-        self.names.look(self.see(), self.eye)
-        return self.names
+        for _ in range(100):
+            self.names.look(self.see(), self.eye)
+            if not self.names.hand:
+                return self.names
+            self.wait(.3)
+        raise Refused("there is still a hand in the arm's reach")
 
-    def take(self, name, at=None):
-        a, b = self.fresh().grip(name, at)
+    def take(self, name, at=None, grip=None):
+        a, b = grip or self.fresh().grip(name, at)
         self.aim(f"take the {name}", self.pixel(*a), self.pixel(*b))
-        wide = self.hands.run(self.hands.pick(a, b))
+        try:
+            wide = self.hands.run(self.hands.pick(a, b))
+        except Refused:
+            self.names.bad.append((a + b) / 2)
+            raise
         self.say(f"take: holding the {name} where it is about {wide:.0f} mm wide")
 
-    def put(self, where, name, at=None, turn=None):
+    def put(self, where, name, at=None, turn=None, spot=None):
         if not self.hands.holding():
             raise Refused("it isn't holding anything")
-        to, turn = self.names.spot(where, name, at, turn)
+        to, turn = spot or self.names.spot(where, name, at, turn)
         self.aim(f"put it {where} the {name}", self.pixel(*to))
         self.hands.run(self.hands.place(to, turn=turn))
         self.say(f"put: let go of it {where} the {name}" + f", turned by {turn} deg" * bool(turn))
@@ -522,6 +542,30 @@ class Robot:
 
     def lies(self, name, where, other):
         return self.fresh().so(name, where, other)
+
+    def move(self, name, where, other):
+        for last in (False, True):
+            grip = self.fresh().grip(name)
+            spot = self.names.spot(where, other)  # so that it doesn't take what it can't put there
+            try:
+                self.take(name, grip=grip)
+                self.put(where, other, spot=spot)
+                if self.lies(name, where, other):
+                    return self.say(f"move: in a new picture the {name} lies {where} the {other}")
+                why = Refused(f"move: in a new picture the {name} doesn't lie {where} the {other}")
+            except Refused as no:
+                why = no
+            if last or self.hands.holding():
+                raise why
+            self.say(f"{why}. Trying again")
+
+    def keep(self, skill):
+        source = {n.name: ast.get_source_segment(self.program, n) for n in ast.parse(self.program).body if isinstance(n, ast.FunctionDef)}
+        if skill.__name__ not in source or not skill.__doc__:
+            raise Refused("keep() is for a function of this very program, with a line that says what it does")
+        self.moves.mkdir(exist_ok=True)
+        (self.moves / f"{skill.__name__}.py").write_text(source[skill.__name__] + "\n", "utf-8")
+        self.say(f"keep: it knows {skill.__name__} from now on")
 
     def push(self, a, b):
         self.aim("push", a, b)
@@ -657,8 +701,8 @@ def serve(robot, pool):
     typing = (TYPING + ". In this simulation somebody does all that for you" * robot.sim) * bool(robot.typist)
 
     @mcp.tool(description=RUN + (POLICY + robot.small.knows if robot.small else "") + DEMO * bool(robot.wrist) + NAMES * bool(robot.names) + typing)
-    async def run(program: str):
-        return await on_arm(robot.run_fresh, program)
+    async def run(program: str, fresh: bool = True):
+        return await on_arm(robot.run_fresh, program, fresh)
 
     if not robot.sim and not robot.blind:
         @mcp.tool()
