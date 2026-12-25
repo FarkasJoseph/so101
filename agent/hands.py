@@ -203,10 +203,13 @@ class Hands:
             rows = np.array([self.pose(middle, h, lean, -90, 2 * (away - FINGER)) for h in (OVER + z, z + LOW, z)])
             return rows, self.jaws(rows[2])
 
-        def tips(t):
+        def tips(t, over=OVER):
             x, y = np.asarray(middle, float) - away * along(t)
-            return (x, y, OVER + z), (x, y, z + LOW), (x, y, z - PRESS)  # what it holds that far up hangs lower
-        return self.either(tips, turn, exact=exact)
+            return (x, y, over + z), (x, y, z + LOW), (x, y, z - PRESS)  # what it holds that far up hangs lower
+        try:
+            return self.either(tips, turn, exact=exact)
+        except Refused:  # near its base it can't get that high over a stack
+            return self.either(lambda t: tips(t, OVER / 2), turn, exact=exact)
 
     def pose(self, at, high, tilt, roll, wide):
         """Joint angles with the middle between the fingertips, `wide` mm apart, at `at` and `high` over the desk. tilt: how far from straight down to straight
@@ -334,7 +337,7 @@ class Hands:
         """The jaws to mm apart, without a squeeze."""
         cal, now = self.grip.cal, self.grip.read("Present_Position")
         self.grip.closed, self.grip.squeezed = False, None
-        for s in np.linspace(0, 1, round(HZ / 2 / self.pace))[1:]:
+        for s in np.linspace(0, 1, HZ // 2)[1:]:  # at any pace: the motor isn't faster
             self.grip.goal(round(now + (steps(mm, cal) - now) * s))
             yield {}
         if mm - gap(now := self.grip.read("Present_Position"), cal) > STUCK:

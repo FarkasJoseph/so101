@@ -411,7 +411,7 @@ class Robot:
                     self.say(first)
                 self.click("Go on, the way is clear")
                 self.halted = self.hands.stopped
-            self.fold()
+            self.fold(back=True)  # after a stop or a bump: otherwise it is folded
             self.cool()
             return job()
         except Refused as e:
@@ -519,14 +519,14 @@ class Robot:
 
     # --- what a program has ---
 
-    def fold(self):
+    def fold(self, back=False):
         """Back over its own base, with what it carries. After it ran into something, it works itself loose first."""
         h = self.hands
         if self.stuck and (not h.held or self.stuck > 1):
             h.run(h.loose())
         elif h.holding() and not h.held.lifted:
             h.run(h.drop())
-        self.home(self.stuck > 0)
+        self.home(back)
         self.stuck = 0
 
     def home(self, back=False):

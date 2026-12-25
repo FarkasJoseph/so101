@@ -38,8 +38,8 @@ def lies(x, y, where, there, give=0):
     far, way = np.hypot(u, v), where.removeprefix("far ")
     if way == "on":
         hull = cv2.convexHull(np.argwhere(there.foot)[:, ::-1])  # a thing on it may hide its middle
-        edge = 0 if give else int(np.sqrt(there.foot.sum()) / 5)
-        so = cv2.erode(cv2.fillConvexPoly(np.zeros(SHAPE, np.uint8), hull, 1), np.ones((2 * edge + 1, 2 * edge + 1)))[cell(x, y)] > 0
+        top = cv2.fillConvexPoly(np.zeros(SHAPE, np.uint8), hull, 1)
+        so = (grow(top, max(0, int(there.high / 5))) if give else ~grow(1 - top, int(np.sqrt(there.foot.sum()) / 5)))[cell(x, y)]  # up there it sees worse
     elif way == "at":
         so = far < 15 + give
     elif way == "next to":
@@ -183,7 +183,7 @@ class Names(Sight):
         thing, grip, jaws, wide, up, over, then, lean = self.took[:8]
         there, bare = self.find(name, at), self.bare | grow(thing.seen, ROOM) if self.bare is then else self.bare
         if where == "on":
-            up, free = up + max(0, there.high), bare | grow(there.seen | self.paper, ROOM)
+            up, free = up + max(0, there.high), bare | grow(there.seen | self.paper, ROOM) | (self.high < there.high - 10)  # what is lower is in nobody's way
             self.around(thing, there)
             self.was[name] = there
         else:
@@ -191,7 +191,8 @@ class Names(Sight):
             self.around(thing)
             if not np.isfinite(lies(self.x, self.y, where, there)[self.inside & (np.hypot(self.x, self.y) > RANGE[0][0])]).any():
                 raise Refused(f"everything {where} the {name} is out of the arm's reach")
-        lying = [m for s, m in self.all(*ANY) if s > SURE and (m & there.seen).sum() < .5 * (m | there.seen).sum()]  # and not the paper itself
+        lying = [m for s, m in self.all(*ANY) if s > SURE and (m & there.seen).sum() < .5 * (m | there.seen).sum()  # and not the paper itself
+                 and (where != "on" or np.percentile(self.high[m], 80) > there.high - 10)]
         free &= ~np.any([np.zeros(SHAPE, bool), *lying], 0) | grow(thing.seen, ROOM)
         (c, s), x, y = along(jaws), self.x - grip[0], self.y - grip[1]
         fingers = (np.abs(c * x + s * y) < wide / 2 + BESIDE) & (np.abs(c * y - s * x) < TIP / 2) & (up < 20)  # or they stay up there
@@ -248,7 +249,16 @@ class Names(Sight):
 
     def so(self, name, where, other, turn=None, at=None):
         """Does it lie there, and along `turn`?"""
-        thing, was = self.find(name, at), where == "on" and isinstance(other, str) and self.was.get(other)
-        hidden = was and sum(t.seen.sum() for t in self.things(other)) < .7 * was.seen.sum() and was  # by what lies on it
-        now, same = thing.way()
-        return bool(np.isfinite(lies(*thing.at, where, hidden or self.find(other), give=15)) and (turn is None or abs((now - turn + same / 2) % same - same / 2) < 15))
+        thing, there, eye = self.whole(name, at), self.whole(other), self.eye.at
+        (x, y), (now, same) = thing.at, thing.way()
+        if where == "on":  # so far up it seems to be further from the camera
+            x, y = eye[:2] + (thing.at - eye[:2]) * (1 - max(0, there.high) / eye[2])
+            if thing.high < .7 * there.high:  # it lies beside it
+                return False
+        return bool(np.isfinite(lies(x, y, where, there, give=15)) and (turn is None or abs((now - turn + same / 2) % same - same / 2) < 15))
+
+    def whole(self, name, at=None):
+        """find(), but if something was put on that thing and hides a part of it: how it was before."""
+        if isinstance(name, str) and (was := self.was.get(name)) and all((t.seen & grow(was.seen, 6)).sum() > .8 * t.seen.sum() for t in self.things(name)):
+            return was
+        return self.find(name, at)
