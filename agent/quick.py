@@ -23,12 +23,14 @@ import sys
 import tempfile
 import threading
 import time
+import types
 
 import httpx2
 from mcp.client import Client
 from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 
-LOOK = "LOOK"
+LOOK, LATER = "LOOK", "LATER"
+STOP = re.compile(r"\W*(please\W+)?(stop|halt|wait|no|don't)(\W+(stop|halt|wait|no|don't|it|that|now|please))*\W*", re.I)  # that has no time for Haiku
 QUICK = f"""You are the quick half of a robot arm at a desk. You turn what a person says into a short Python program for it, and answer with nothing but that program. You can't see the desk. There are these moves:
 
 move("red pen", "far left of", "blue cup")   takes the first thing and puts it down there
@@ -54,6 +56,13 @@ The other half of you is slow, but it can see and think. Answer only {LOOK} to w
 
 If somebody stopped the arm and now says to go on, give the program that was running once more.
 
+What the person says while a program of yours still runs has (Meanwhile) in front. If it changes what the arm is at, or if that program goes on for minutes, answer with the whole program as it should be from now on: first what is new, then one job with everything else that has to be so, done or not, and with its keep=10 if it had that. For example, when they want a pen while job(("cup", "on", "tray"), keep=10) runs:
+
+give("pen")
+job(("cup", "on", "tray"), keep=10)
+
+If it should just end, answer job(), with nothing in it. If what they say has time until the arm is done, answer only {LATER}.
+
 You are told how each program of yours ended. If the camera didn't know a thing by its name, answer with the program from that line on, and another name for that same thing. Often a fuller one helps, with its colour if you know it. Never put another thing in its place. After any other failure answer {LOOK}."""
 SLOW = """You are the slow half of a robot arm at a desk, the one that can see and think. The quick half gets every order first, and only passes on what it couldn't do, with what it has tried. Do what the person asked: they stand there and wait.
 
@@ -72,7 +81,7 @@ def gather(a, b, goal):
 gather("pen", "ruler", "cup")
 keep(gather)
 
-Use the run tool, and pixels, only where that can't work. At the end say in one short sentence what came of it."""
+Use the run tool, and pixels, only where that can't work. At the end say in one short sentence what came of it. They read that as it is, so no Markdown. If the person has to do something now, say that last, in a sentence that begins with "Please"."""
 
 
 class Gone(Exception):
@@ -88,36 +97,53 @@ class Half:
         self.p = subprocess.Popen([shutil.which("claude"), "-p", "--model", model, "--effort", "low", "--system-prompt", system, "--tools", "", *tools, "--strict-mcp-config", "--setting-sources", "",
                                    "--no-session-persistence", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", cwd=tempfile.gettempdir())
-        self.news = []  # what has happened since it was last asked
+        self.news, self.lock = [], threading.Lock()  # what has happened since it was last asked
 
     def ask(self, text, tell=None):
-        """tell(layer, program): hears of the programs that it runs by itself."""
+        """tell: do()'s. It hears what this one thinks, and which programs it runs by itself."""
+        with self.lock:
+            return self.answer(text, tell)
+
+    def answer(self, text, tell):
         self.p.stdin.write(json.dumps(dict(type="user", message=dict(role="user", content="\n\n".join([*self.news, text])))) + "\n")
         self.p.stdin.flush()
-        self.news = []
+        self.news, calls = [], 0  # how many programs of its haven't come back: it may call several at once
         for line in self.p.stdout:
             said = json.loads(line)
             if said["type"] == "result":
                 if said["is_error"]:
                     raise Gone(said.get("result", "Claude couldn't answer"))
                 return said["result"]
-            if said["type"] == "user" and tell:  # what a program of its came to: it thinks on
-                tell(2)
-            for part in said["message"]["content"] if said["type"] == "assistant" else []:
-                if program := part.get("input", {}).get("program"):
-                    tell(2, program)
+            if said["type"] == "user" and tell:  # what a program of its came to
+                calls -= 1
+                if not calls:
+                    tell(2)
+            for part in said["message"]["content"] if said["type"] == "assistant" and tell else []:
+                if words := (part.get("thinking") or part.get("text") or "").strip():
+                    tell(2, words)
+                    tell(2)
+                elif part["type"] == "tool_use":
+                    calls += 1
+                    tell(2, program=part["input"].get("program") or part["name"].split("__")[-1] + "()")
                     tell(0)
         raise Gone("Claude has ended")
 
 
 def program_in(text):
-    """The program in an answer, without what it may have said around it. Empty if there is none. What goes on for minutes comes last in it."""
+    """The program in an answer, without what it may have said around it. Empty if there is none. What goes on from now on comes last in it: that is a
+    keep=10. One that has another time stays where the person said it."""
     lines = (re.findall(r"```(?:python)?\n(.*?)```", text, re.S) or [text])[-1].strip().splitlines()
     for i in range(len(lines)):
         with contextlib.suppress(SyntaxError):
             steps = ast.parse(program := "\n".join(lines[i:]).strip()).body
-            return "\n".join(sorted((ast.get_source_segment(program, step) for step in steps), key=lambda step: "keep=" in step))
+            return "\n".join(sorted((ast.get_source_segment(program, step) for step in steps), key=lambda step: "keep=10)" in step))
     return ""
+
+
+def resumed(program):
+    """The same, for an arm that may still hold something, or have done a part of it: a job() sees to both."""
+    program = re.sub(r"(?m)^move\((.*)\)$", r"job((\1))", program)
+    return program if re.match(r"(job|take|give)\(", program) else "job()\n" + program
 
 
 async def knows(arm):
@@ -126,29 +152,38 @@ async def knows(arm):
     return [f"(The arm also knows this move: {k})" for k in re.findall("^It knows (.*)", said, re.M)] + [f"(Things that it has met: {', '.join(re.findall('^It has met the (.*?):', said, re.M))})"]
 
 
-async def do(arm, quick, slow, tell, order):
-    """tell(layer) says that this one is at work now, and tell(layer, text) what came of it."""
+async def do(arm, quick, slow, tell, now, order):
+    """tell(layer) says that this one is at work now, and tell(layer, text) or tell(layer, program=...) what came of it. now: see meanwhile()."""
     began, ask = time.monotonic(), order
     await arm.call_tool("order", dict(words=order))  # for the memory: what follows is all for that
 
-    def say(layer, text=None):
-        tell(layer, text, time.monotonic() - began)
-    for _ in range(3):
+    def say(layer, text="", program=""):
+        tell(layer, text, program, time.monotonic() - began)
+    for again in range(3):
         say(1)
         answer = await asyncio.to_thread(quick.ask, ask)
         program = program_in(answer)
-        if LOOK in program:
+        if LOOK in program or again and not program:  # words are only an answer before it has tried anything
             break
-        say(1, program or answer)
         if not program:
-            if "<" not in answer:  # "You're welcome."
+            say(1, answer)
+            if not re.search(r"<|\w\(", answer):  # "You're welcome."
                 return
-            ask = "That isn't Python. Answer with the program"  # now and then it writes a tool call, though it has no tools
+            ask = "That isn't Python. Answer with the program"  # now and then it writes a tool call, though it has no tools, or words around the program
             continue
-        say(0)
-        said = (await arm.call_tool("run_by_name", dict(program=program))).content[0].text
-        say(0, said)
-        slow.news.append(f"(The person asked: {order}\nThe quick half ran:\n{program}\nand that ended with: {said})")
+        while program:
+            if now.held:
+                program = resumed(program)
+            say(1, program=program)
+            say(0)
+            now.runs, now.next = program, ""
+            said = (await arm.call_tool("run_by_name", dict(program=program))).content[0].text
+            now.runs, now.held = "", "Somebody stopped" in said or "still holds" in said or now.next
+            say(0, said)
+            slow.news.append(f"(The person asked: {order}\nThe quick half ran:\n{program}\nand that ended with: {said})")
+            program = "" if "Somebody stopped" in said else now.next
+            if program:
+                say(1)
         ask = f"That ended with: {said}"
         if "The program ended there" not in said or "Somebody stopped" in said or "ran into something" in said:  # done, or up to a person now
             quick.news.append(f"({ask})")
@@ -156,21 +191,44 @@ async def do(arm, quick, slow, tell, order):
     say(1, "can't do that with its moves")
     say(2)
     said = await asyncio.to_thread(slow.ask, order, say)
-    say(2, said)
     quick.news += [f"(The slow half took that over. It says: {said})", *await knows(arm)]
+
+
+async def meanwhile(arm, quick, now, text):
+    """What somebody says while the arm is at an order. Returns LATER if it has time until that is done, or an answer. now: the quick half's program that runs, the
+    one that is to follow it at once, and whether the arm may still hold something."""
+    if STOP.fullmatch(text):
+        await arm.call_tool("stop", {})
+        return "It has stopped."
+    if not now.runs:
+        return LATER
+    answer = await asyncio.to_thread(quick.ask, f"(Meanwhile) {text}")
+    program = program_in(answer)
+    if not now.runs or re.search(f"{LATER}|{LOOK}", answer):
+        return LATER
+    if not program:
+        return answer
+    if resumed(program) == resumed(now.runs):  # "thanks"
+        return "It is at that."
+    now.next = program
+    await arm.call_tool("enough", {})
+    return "That changes what it is doing now."
 
 
 @contextlib.asynccontextmanager
 async def layers(port, tell):
-    """Gets all three ready. Gives two functions: one takes an order and sees to it, the other stops the arm. tell(layer, text, seconds): see do()."""
+    """Gets all three ready. Gives three functions: one takes an order and sees to it, one stops the arm, and one takes what somebody says in the middle of an order.
+    tell(layer, text, program, seconds): see do()."""
     url = f"http://127.0.0.1:{port}/mcp"
     patient = create_mcp_http_client(timeout=httpx2.Timeout(30, read=None))  # a call that times out would stop the arm
     async with Client(streamable_http_client(url, http_client=patient)) as arm:
         quick = Half("haiku", QUICK)
-        slow = Half("opus", SLOW, "--mcp-config", json.dumps(dict(mcpServers=dict(arm=dict(type="http", url=url, timeout=3600000)))), "--allowedTools", "mcp__arm")
+        slow = Half("opus", SLOW, "--mcp-config", json.dumps(dict(mcpServers=dict(arm=dict(type="http", url=url, timeout=3600000)))), "--allowedTools", "mcp__arm",
+                    "--thinking-display", "summarized")  # or its thoughts come empty. Claude's own SDK has it as `display`
         await asyncio.gather(*[asyncio.to_thread(half.ask, "Nobody is there yet.") for half in (quick, slow)])  # their first answer takes seconds
         quick.news += await knows(arm)
-        yield functools.partial(do, arm, quick, slow, tell), functools.partial(arm.call_tool, "stop", {})
+        now = types.SimpleNamespace(runs="", next="", held=False)
+        yield functools.partial(do, arm, quick, slow, tell, now), functools.partial(arm.call_tool, "stop", {}), functools.partial(meanwhile, arm, quick, now)
 
 
 async def main():
@@ -179,13 +237,13 @@ async def main():
     ap.add_argument("--port", type=int, default=8013)
     args = ap.parse_args()
 
-    def tell(layer, text, seconds):
-        if text:
+    def tell(layer, text, program, seconds):
+        if text := program or text:
             print(f"{seconds:5.1f} s  {layer}  " + text.strip().replace("\n", "\n            "), flush=True)
-    async with layers(args.port, tell) as (do, stop):
+    async with layers(args.port, tell) as (do, stop, meanwhile):
         if args.order:
             return await do(" ".join(args.order))
-        print("Say what you want. While the arm is at it, Enter stops it. So does F1, in any window")
+        print("Say what you want, also while the arm is at something. Enter alone stops it, and so does F1, in any window")
         lines, loop = asyncio.Queue(), asyncio.get_running_loop()
 
         def read():
@@ -198,14 +256,22 @@ async def main():
             if (order := await lines.get()) is None:
                 return
             if order:
-                job = asyncio.create_task(do(order))
+                job, later = asyncio.create_task(do(order)), []
                 while not job.done():
                     typed = asyncio.create_task(lines.get())
                     await asyncio.wait({job, typed}, return_when=asyncio.FIRST_COMPLETED)
-                    if not job.done():
+                    if not typed.done():
+                        typed.cancel()
+                    elif not (text := typed.result()):
                         await stop()
-                    typed.cancel()
+                    elif (said := await meanwhile(text)) == LATER:
+                        later.append(text)
+                        print("       It will do that after this")
+                    else:
+                        print("      ", said)
                 job.result()
+                for text in later:
+                    lines.put_nowait(text)
 
 
 if __name__ == "__main__":

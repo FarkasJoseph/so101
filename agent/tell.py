@@ -60,7 +60,8 @@ def state(robot, heard, thread):
     h, t, page = robot.hands, robot.typist, robot.page
     busy, line = at_line(thread)
     s = dict(real=not robot.sim, up=robot.bus.is_connected, busy=busy, line=line, stopped=h.stopped, bumped=robot.stuck > 0,
-             button=(page.offer or [None])[0], said=[line[:500] for line in robot.said[-40:]], heard=heard)
+             button=(page.offer or [None])[0], said=[line[:500] for line in robot.said[-40:]], heard=heard,
+             run=robot.steps[0][0], steps=[[since, what, [line[:300] for line in said[-8:]]] for since, what, said in robot.steps[-12:]], facts=robot.facts)  # the page has the ones before that
     if t:
         s["typing"] = dict(text=getattr(t, "text", ""), there=getattr(t, "there", ""), shift=getattr(t, "shift", 0), map=t.map, slip=t.slip,
                            sticky=bool(t.keyboard.sticky()))
@@ -97,6 +98,7 @@ def tell(robot, thread):
             try:
                 again = time.monotonic() > due  # now and then all of it, for a page that came later
                 if again or robot.program is not program:
+                    program = robot.program
                     send(layout(robot))
                 send(state(robot, heard, thread))
                 live = [w and w.im for w in robot.webcams]
@@ -105,7 +107,7 @@ def tell(robot, thread):
                         shown[name] = im
                         small = cv2.resize(im, (640, 360), interpolation=cv2.INTER_AREA)
                         send(name + cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 70])[1].tobytes())  # a packet can't be over 65 KB
-                program, due = robot.program, time.monotonic() + 1 if again else due
+                due = time.monotonic() + 1 if again else due
             except Exception:  # too much for one packet, say. The arm has nothing to do with that
                 pass
     for f in look, listen:

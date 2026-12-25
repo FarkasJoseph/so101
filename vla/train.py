@@ -93,12 +93,15 @@ def main():
     chunk = net.config.chunk_size
 
     states, goals, which = [], [], []
-    seen = open(out / "seen", "w+b", 0)  # on the disk: 12 GB for 250 recordings
+    seen, size = open(out / "seen", "a+b", 0), 0  # on the disk: 12 GB for 250 recordings. After a run that was cut off it goes on from there
     scale = lambda x, k: (x - stats[k]["mean"]) / (stats[k]["std"] + 1e-8)  # as `before` will do it
     for n, (ask, files, rows) in enumerate(demos, 1):
         print(f"\rLooking at recording {n} of {len(demos)}", end="\n" * (n == len(demos)), flush=True)
         starts = torch.arange(0, len(rows), EVERY)
-        seen.write(look(net, files).view(torch.uint8).numpy())
+        was, size = size, size + len(starts) * len(CAMERAS) * 64 * 960 * 2
+        if seen.seek(0, 2) < size:
+            seen.truncate(was)
+            seen.write(look(net, files).view(torch.uint8).numpy())
         ahead = starts[:, None] + torch.arange(chunk)
         states.append(scale(rows[starts, 0], "observation.state"))
         goals.append(scale(rows[ahead.clamp(max=len(rows) - 1), 1], "action"))  # after the end: stay there

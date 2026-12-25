@@ -12,6 +12,7 @@ the usual way to hand it tools, so another one that speaks MCP can drive too.
 import argparse
 import ast
 import asyncio
+import contextlib
 import ctypes
 import json
 import os
@@ -36,7 +37,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE.parent / "labs"), str(HERE.parent / "
 import arm  # noqa: E402
 import eyes  # noqa: E402
 import skills.gripper  # noqa: E402
-from hands import SPEED, Bumped, Hands, Refused, Stopped, alongside, turned  # noqa: E402
+from hands import SPEED, Bumped, Hands, Left, Refused, Stopped, alongside, turned  # noqa: E402
 from kinematics import Kinematics  # noqa: E402
 from sim_arm import SimClock  # noqa: E402
 from table import HEIGHT, WIDTH, Table  # noqa: E402
@@ -302,6 +303,7 @@ class Robot:
         self.log = Path(args.log or HERE / "logs" / time.strftime("%Y-%m-%d_%H%M%S"))
         self.log.mkdir(parents=True, exist_ok=True)
         self.typist, self.program = None, ""
+        self.steps, self.facts = [[time.time(), "", []]], []  # for the live page: [since when, what it does, what it said about that], and [what a job sees to, is it so]
         if not self.sim and args.wrist is None:  # for the keys the wrist has to turn further than the camera's cable goes
             self.typist = Typist(self.hands, Keyboard(), HERE.parent / "calibration" / "keyboard.json", self.interrupt)
         elif self.sim and "keyboard" in bus.at:
@@ -332,8 +334,17 @@ class Robot:
         else:
             self.bus.sync_read("Present_Position", ["gripper"], num_retry=3)  # q hasn't got the jaws, and tell.py passes on what it overhears
 
+    def begin(self, what):
+        """What it does from now on, for the live page. The same once more, or what took no time, isn't worth another line."""
+        since, was, said = self.steps[-1]
+        if said or was != what and time.time() - since > .3:
+            self.steps.append([time.time(), what, []])
+        else:
+            self.steps[-1][1] = what
+
     def say(self, *what):
         self.said.append(" ".join(map(str, what)))
+        self.steps[-1][2].append(self.said[-1])
         if self.args.program:
             print(self.said[-1], flush=True)
 
@@ -376,6 +387,7 @@ class Robot:
 
     def run_fresh(self, program, names=False):
         """run(), but not on an old picture: somebody may have moved something since, or be reaching in. A program that goes by names doesn't mind."""
+        self.program = program  # the live page shows what waits for Go on
         if self.halted and not self.safely(lambda: True):  # it waits for Go on first: until then somebody may clear the way
             return self.answer("run", program)  # stopped again, or it ran into something
         if where := not names and self.changed():
@@ -385,6 +397,7 @@ class Robot:
 
     def news(self, seconds):
         """Waits until something on the desk has changed and it is quiet again. Returns the pixels around which it did, or none after that many seconds."""
+        self.begin("watch the desk" + f" for {seconds / 60:.0f} min" * (seconds > 90))
         clock = self.hands.clock.perf_counter
         end = clock() + seconds
         while clock() < end:
@@ -418,7 +431,7 @@ class Robot:
     def safely(self, job, first=""):
         """Folds the arm out of the camera's way and does the job. If that can't be, or is ended early, says why. After a stop,
         or if there is something to say first, it waits for somebody to press Go on."""
-        self.said, self.hands.stopped = [], False
+        self.said, self.steps, self.facts, self.hands.stopped, self.hands.enough = [], [[time.time(), "", []]], [], False, False
         try:
             if self.halted or first:
                 if first:
@@ -435,6 +448,8 @@ class Robot:
             self.say(f"{e}. The next program first works it loose and folds it back" + ", once somebody has looked and pressed Go on, on its page" * (not self.sim) + ".")
         except Stopped:
             self.say(STOPPED)
+        except Left:
+            self.say("The program ended there, because somebody wants something else now.")
         except ConnectionError as e:
             self.say(f"Lost the arm: {e}")
             self.bus.disconnect(False)  # tick() connects again
@@ -474,6 +489,7 @@ class Robot:
     def calibrate(self):
         if self.blind:
             return "There is no camera: somebody has to start the server with --camera and a part of its name."
+        self.program = "calibrate()"
         first = f"The arm will go to {len(eyes.SHOWN)} places in front of it, and touch the desk." if self.args.ask or not self.sim else ""
         def show():
             pictures, places = eyes.show(self.hands, self.camera)
@@ -536,6 +552,7 @@ class Robot:
 
     def fold(self, back=False):
         """Back over its own base, with what it carries. After it ran into something, it works itself loose first."""
+        self.begin("fold away")
         h = self.hands
         if self.stuck and (not h.held or self.stuck > 1):
             h.run(h.loose())
@@ -567,10 +584,12 @@ class Robot:
             self.page.aim(self.last, points, shapes)
         if self.args.ask:
             self.click(f"Let it {move}")
+        self.begin(move)
 
     def click(self, label):
         """Waits until somebody presses the green button. Or Stop: then nothing moves."""
         if self.page:
+            self.begin("wait for you")
             pressed = self.page.button(label)
             while not pressed() and not self.hands.stopped:
                 time.sleep(.2)
@@ -606,6 +625,7 @@ class Robot:
 
     def fresh(self, fold=True):
         """names.py, once it has seen the desk as it is now, without anybody's hand in the arm's reach. fold: with the arm out of the way."""
+        self.begin("look")
         if not self.eye:
             raise Refused("the camera isn't calibrated yet: calibrate() first")
         for i in range(100):
@@ -615,6 +635,8 @@ class Robot:
             if self.last.mean() < DARK:
                 raise Refused("it is too dark to see the desk")
             self.names.look(self.last, self.eye)
+            if self.page:
+                self.page.aim(self.last, [], self.names.shown)  # what it aimed at before is over
             if self.sim or not self.names.hand:
                 if fold:
                     self.memory.sees(self.names)
@@ -638,12 +660,28 @@ class Robot:
                     raise Upset(why)
 
     def replan(self, why, plan):
-        """After an Upset the arm goes home and looks from there: what it holds would hide a hand that is near it."""
+        """After an Upset the arm holds still until nobody's hand is there any more. Then it looks from home: what it holds would hide a hand that is near it."""
         self.say(f"It stopped on the way, because {why}")
+        self.fresh(fold=False)
         self.fresh()
         return plan()
 
+    def unload(self, *facts):
+        """What it still holds, from the program before or because it couldn't put that where it should go: there, if a fact wants it so, or else out of the way."""
+        if self.hands.holding():
+            if not self.names.took:
+                raise Refused("it is holding something that it didn't take by its name: put that down first")
+            self.fresh()
+            for name, where, *there in facts:
+                if isinstance(name, str) and self.names.one(name) == self.names.took.name:
+                    with contextlib.suppress(Refused):
+                        return self.put(where, there[0], None, *there[1:])
+            self.put("at", self.room(100))
+
     def take(self, name, at=None):
+        if self.hands.holding() and self.names.took.name == name:
+            return self.say(f"take: it still holds the {name}")
+        self.unload()
         for last in (False, False, True):
             self.fresh()
             todo = self.names.plan(name, at)
@@ -680,7 +718,7 @@ class Robot:
     def lay(self, spot, where, name, at=None, turn=None):
         while True:
             to, up, by = spot
-            self.aim(f"put it {where} the {name}", self.pixel(*to), shapes=[("", self.names.line(self.names.landed(to, by)))])
+            self.aim(f"put it {where} the {name}" if isinstance(name, str) else "put it down", self.pixel(*to), shapes=[("", self.names.line(self.names.landed(to, by)))])
             try:
                 tip = self.hands.run(alongside(self.hands.place(to, up, by), self.mind(name, self.names.find(name, at), up)))
                 break
@@ -730,8 +768,9 @@ class Robot:
         end = clock() + 60 * keep
         while True:
             try:
-                if self.hands.holding():  # it couldn't put that there the last time
-                    self.put("at", self.room(100))
+                self.unload(*facts)
+                if not facts:
+                    return self.say("job: there is nothing left to do")
                 self.make(facts)
             except Refused as no:
                 if not keep:
@@ -767,7 +806,10 @@ class Robot:
                 continue
             tries[i] += 1
             aside |= {i} if away else set()
-            if tries[i] > (3 if callable(name) or self.names.one(name) == name else 12):
+            single = callable(name) or self.names.one(name) == name
+            if single and not away:  # it was moved for that, but nobody has looked yet: for the live page that is None
+                self.facts = [[fact, None if n == i else so] for n, (fact, so) in enumerate(self.facts)]
+            if tries[i] > (3 if single else 12):
                 raise Refused(f"job: that doesn't stay so: {facts[i]}")
         self.say(f"job: all {len(facts)} are so, in one picture")
 
@@ -775,7 +817,10 @@ class Robot:
         """[(which fact isn't so, the pixel of what lies wrong, or None if it can't tell)], from home. just: the one that it has seen to a moment ago. Then the arm
         needn't fold back in between: it looks from where it is, and leaves out that one and all that it may hide."""
         if just is None:
-            return [(i, at) for i, f in enumerate(facts) for at in ([None] * (not f[0]()) if callable(f[0]) else self.fresh().wrong(*f))]
+            wrong = [(i, at) for i, f in enumerate(facts) for at in ([None] * (not f[0]()) if callable(f[0]) else self.fresh().wrong(*f))]
+            says = ["a check of its own" if callable(f[0]) else f"{f[0]} {f[1]} the {f[2]}" if isinstance(f[2], str) else f"{f[0]} in its place" for f in facts]
+            self.facts = [[fact, i not in dict(wrong)] for i, fact in enumerate(says)]  # the live page ticks them off
+            return wrong
         names = self.fresh(fold=False)
         return [(i, at) for i, f in enumerate(facts) if i != just and not callable(f[0]) for at in names.wrong(*f) if at is not None and not names.hides(f[0], at) and not names.hides(f[2])]
 
@@ -848,6 +893,7 @@ class Robot:
         return round(z)
 
     def jaws(self, mm):
+        self.begin("open the jaws" if mm else "close the jaws")
         if mm:
             self.hands.run(self.hands.jaw(mm))
             self.hands.held = None
@@ -898,6 +944,7 @@ class Robot:
             return self.say(f"give: nobody took the {name}, so it lies on the desk again")
         self.jaws(min(50, self.hands.held.wide + 15))
         self.say(f"give: somebody pulled at the {name}, and it let go")
+        self.fresh(fold=False)  # until their hand is gone: they may still have it between the jaws
 
     def snap(self, wrist=False):
         self.close = self.carried() if wrist and self.sits else self.close
@@ -965,6 +1012,7 @@ class Robot:
             raise Refused("it is holding something: put that down first")
         if odd := set(text) - {*PLAIN, *SHIFTED, "\t", "\n"}:
             raise Refused(f"write: it can't type {' '.join(map(repr, sorted(odd)))}, so it hasn't typed anything")
+        self.begin("type")
         asked = len(self.said)
         t.text, t.there = text, ""  # for the live page
         if t.map is None or moved:
@@ -1001,7 +1049,10 @@ class Robot:
             if not self.fingers:
                 raise Refused("the wrist's camera isn't calibrated yet: calibrate() first")
             self.small.calibrate(self.eye, self.fingers)
-        return self.hands.run(self.small.do(ask, self.say))
+        try:
+            return self.hands.run(alongside(self.small.do(ask, self.say), self.mind(None, None, -np.inf)))
+        except Upset as why:
+            raise Refused(f"policy: it stopped, because {why}")
 
     def miss(self, a, b, to=None):
         self.aim("miss", a, b)
@@ -1055,6 +1106,12 @@ def serve(robot, pool):
         """Stops the arm at once, like its Stop button: for a person who says so while it moves."""
         robot.stop()
         return STOPPED
+
+    @mcp.tool()
+    async def enough():
+        """Ends the program that runs, as soon as the arm is up: for when somebody wants something else now. It goes on holding what it has."""
+        robot.hands.enough = True
+        return "The program that runs ends as soon as the arm is up."
 
     if not robot.sim and not robot.blind:
         @mcp.tool()
