@@ -1,5 +1,5 @@
-"""The arm's page: both webcams, the arm in 3D, what it types, what its program is thinking, and the buttons. server.py starts this by
-itself. On its own it can run before and after that too.
+"""The arm's page: what somebody tells it to do and what it answers, how it goes about that, the pictures, and the buttons. server.py
+starts this by itself. On its own it can run before and after that too.
 
     uv run agent/live.py                          then open http://localhost:8020
     curl -d "The h was off" localhost:8020/note   puts a line of yours on the page, for whoever drives the arm

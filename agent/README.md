@@ -158,8 +158,8 @@ cable goes, so with `--wrist` it doesn't type.
 5. Click where the text should go and press the right arrow key, and it starts. The one on the laptop will do, so that your
    hand is out of the way.
 
-You can also leave Claude out: when the arm is ready, its page has a box for a text of your own. Tick **keyboard moved** there if it
-has to be shown the keys again.
+You can also leave Claude out: when the arm is ready, its page has a box for a text of your own. Tick **the keyboard has moved** there
+if it has to be shown the keys again.
 
 Esc stops it, and so does nearly any other key you press yourself. It won't type on when another window comes to the front,
 but it can't tell the tabs of one browser window apart, so stay in the one with your email. It doesn't send the email: that
@@ -224,10 +224,15 @@ Claude sees whatever the camera sees, so mind what is on the desk.
 
 ## The arm's page
 
-`server.py` starts `live.py`, and that is the page on http://localhost:8020. It has the red Stop button and the green one for when the
-arm waits for you, and it says what to do next. It shows two webcams, the arm in 3D, the text and the key it is going for, the program
-with the line it is at, what is sent to the servos, and what went wrong on the way. With `--camera` also Claude's own picture, with
-the points it aims at.
+`server.py` starts `live.py`, and that is the page on http://localhost:8020. It shows the desk, with what the arm sees and what it aims
+at drawn in, every step of the program that runs, and the red Stop button. When the arm needs something from you, the page says what,
+with a button if there is something to press. A green one makes the arm move right away.
+
+With `uv run --project vla agent/server.py --names` it also has a box where you tell the arm what to do, and the answer comes above
+that. What you ask for while it is still at work waits its turn. On the right you can watch how it goes about an order: Haiku (1) turns
+your words into a program, the code (0) carries that out, and Opus (2) only wakes up when that isn't enough. Every step has its time,
+and what went wrong is red. Click on an earlier order to see its steps again. The joints and what is sent to the servos are under
+**details**.
 
 When the page has no link to the server it takes Stop away and says so. Then use F1, or pull the arm's 12 V plug.
 
