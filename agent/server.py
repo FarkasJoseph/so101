@@ -58,7 +58,7 @@ RUN = """Runs a short Python program that moves the arm, then folds the arm away
 picture. Put all the moves you are sure of in one program: that is quicker than one at a time. It can call
 
 pick(a, b, high, on=0)   Take hold of a thing, straight down. a and b are the pixels where the two fingers will touch it: on
-                         opposite sides of it, halfway up. They close along the line from a to b and open to 5 cm, so go across
+                         opposite sides of it, halfway up. They close along the line from a to b and open to 7 cm, so go across
                          its narrow way. high: how tall it is in mm. on: how high the thing it stands on is (0: the desk).
                          Good guesses will do. Returns how wide it is in mm
 place(at, on=0, turn=None)  Put it down with its middle at pixel `at`, on something `on` mm high. at: the spot itself, not
