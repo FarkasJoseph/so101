@@ -88,7 +88,7 @@ function header({ status: [which, word, todo, order], state: s }) {
   if (sum === needed) return;
   needed = sum, since = performance.now();
   $("#need").hidden = !offer && !todo;
-  put($("#need p"), todo);
+  put($("#need p"), todo.replace(/\n+/g, "\n"));
   go.hidden = !offer && !order, go.disabled = false, go.className = offer ? "moves" : "";
   go.what = offer ? { go: offer } : { order };
   put(go, offer ? offer[1] : order.replace(/^./, c => c.toUpperCase()));

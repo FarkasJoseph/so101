@@ -399,7 +399,9 @@ class Story:
         s = self.was
         if not s or time.monotonic() - self.at > LATE:
             return "off", "offline", "", ""
-        said, last, go = " ".join(s["said"]), s["said"][-1] if s["said"] else "", "go on" * (s["names"] and not self.turn)
+        said, last = " ".join(s["said"]), s["said"][-1] if s["said"] else ""
+        question = re.search(r"\btell me\b|\?", self.asks) and "go on" not in self.asks  # to that a button would be no answer
+        go = "go on" * (s["names"] and not self.turn and not question)
         _, what, lines = s["steps"][-1]
 
         def you(what):
@@ -409,25 +411,29 @@ class Story:
         if s["stopped"]:
             return "stopped", "stopped", "" if self.turn else self.asks or ("Say what next, or let it go on with that." if go else "Send a text, or tell Claude to go on."), go
         if s["button"]:  # it may have said what for
-            if not s["button"][1].startswith(("Go on", "Done")):
+            if not s["button"][1].startswith(("Go on", "Done", "Let it come")):
                 return you("What it goes for is marked in the picture.")
-            return you(sentence(last.removeprefix("watch: ")) or "Is the way clear? It moves as soon as you press this.")
+            mine = [e["text"] for e in self.talk if e["kind"] == "order" and e["began"] and not re.fullmatch(r"(done, )?go on\W*", e["text"], re.I)]
+            coming = mine[-1] if self.turn and mine else s["program"].split("\n")[0]
+            return you(sentence(re.sub("^(watch|write): ", "", last)) or f"Next: {coming}\nIs the way clear? It moves as soon as you press this.")
         if not s["busy"]:
             if s["bumped"]:
                 return "bumped", "bumped", "It ran into something. Look what it hit, and clear the way.", go
-            return ("thinking", "thinking", "", "") if self.turn else ("ready", "ready", self.asks, "done, go on" * s["names"])
+            return ("thinking", "thinking", "", "") if self.turn else ("ready", "ready", self.asks, go and "done, " + go)
         if last.endswith("et go of it now"):
             return you("Let go of it now.")
         if lines and "pull at" in lines[-1]:
             return you(re.sub(".*pull at (.*) now", r"Pull at \1, and it lets go.", last))
         if lines and lines[-1].startswith("There is a hand"):
             return you("Take your hand out of the arm's reach, and it goes on.")
-        if "show it where the keys are" in said:
-            left = [key for key in ("1", "-", "Z", "/", "space") if f"write: got {'the space bar' if key == 'space' else key}." not in said]
-            return you(f"Press {'  '.join(left)} with its tip.")
+        left = [key for key in ("1", "-", "Z", "/", "space") if f"write: got {'the space bar' if key == 'space' else key}." not in said]
+        if "show it where the keys are" in said and left:
+            return you(f"Press {', '.join(left)} with its tip.")
         if "click where this should go" in said:
             return you("Turn on Sticky Keys: press Shift five times." if {*s["typing"]["text"]} & {*s["signs"]} and not s["typing"]["sticky"] else "Click where the text goes, then press the right arrow key.")
-        return ("typing", "typing", "", "") if last == "write: typing now" else ("moving", "watching" if what.startswith("watch") else "moving", "", "")
+        if not what.startswith("watch"):
+            return ("typing", "typing", "", "") if last == "write: typing now" else ("moving", "moving", "", "")
+        return you(sentence(last)) if last.endswith("until something changes") else ("moving", "watching", "", "")
 
     def see(self, s):
         """What is new in s, against the one before it."""
