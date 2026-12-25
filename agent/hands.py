@@ -61,6 +61,10 @@ class Bumped(BaseException):
     """The arm ran into something, and holds where that was. A program can't shrug that off either, and push on."""
 
 
+class Left(BaseException):
+    """Somebody wants something else now. It ended with the arm up, and with what it held still in the jaws."""
+
+
 def gap(steps, cal):
     """mm between the fingertips, from the gripper's encoder."""
     return 14.5 + 73 * np.radians((steps - cal.range_min) * 360 / 4096 - 10)
@@ -118,7 +122,7 @@ class Hands:
         half = np.array([half_range(bus, j) for j in ARM])
         kin.lo, kin.hi = np.maximum(kin.lo, -half), np.minimum(kin.hi, half)
         self.ends = half + MARGIN_DEG - .1  # a servo ignores goals past these
-        self.grip, self.stopped = Gripper(bus), False
+        self.grip, self.stopped, self.enough = Gripper(bus), False, False  # enough: end the program as soon as the arm is up
         self.extra = np.zeros(5)  # deg added to every goal, from settle()
         self.desk, self.shut = np.zeros(3), 0.  # the desk's height, for level(), and what the jaws read shut on nothing (mm)
         self.bend = 0.  # mm that the fingers give as they squeeze something. In simulation they don't
@@ -133,6 +137,9 @@ class Hands:
             raise Refused(f"{', '.join(limp)} has let go or lost power: hold the arm up and start the server again")
         tick, k = self.clock.perf_counter(), 0
         while not self.stopped:
+            if self.enough and (self.held or not self.grip.closed) and self.tip()[2] > OVER - 20:  # not with the fingers down among the things
+                skill.close()
+                raise Left
             try:
                 goals = next(skill)
             except StopIteration as end:

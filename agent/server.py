@@ -12,6 +12,7 @@ the usual way to hand it tools, so another one that speaks MCP can drive too.
 import argparse
 import ast
 import asyncio
+import contextlib
 import ctypes
 import json
 import os
@@ -36,7 +37,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE.parent / "labs"), str(HERE.parent / "
 import arm  # noqa: E402
 import eyes  # noqa: E402
 import skills.gripper  # noqa: E402
-from hands import SPEED, Bumped, Hands, Refused, Stopped, along, alongside, turned  # noqa: E402
+from hands import SPEED, Bumped, Hands, Left, Refused, Stopped, along, alongside, turned  # noqa: E402
 from kinematics import Kinematics  # noqa: E402
 from sim_arm import SimClock  # noqa: E402
 from table import HEIGHT, WIDTH, Table  # noqa: E402
@@ -421,7 +422,7 @@ class Robot:
     def safely(self, job, first=""):
         """Folds the arm out of the camera's way and does the job. If that can't be, or is ended early, says why. After a stop,
         or if there is something to say first, it waits for somebody to press Go on."""
-        self.said, self.steps, self.facts, self.hands.stopped = [], [[time.time(), "", []]], [], False
+        self.said, self.steps, self.facts, self.hands.stopped, self.hands.enough = [], [[time.time(), "", []]], [], False, False
         try:
             if self.halted or first:
                 if first:
@@ -438,6 +439,8 @@ class Robot:
             self.say(f"{e}. The next program first works it loose and folds it back" + ", once somebody has looked and pressed Go on, on its page" * (not self.sim) + ".")
         except Stopped:
             self.say(STOPPED)
+        except Left:
+            self.say("The program ended there, because somebody wants something else now.")
         except ConnectionError as e:
             self.say(f"Lost the arm: {e}")
             self.bus.disconnect(False)  # tick() connects again
@@ -650,7 +653,22 @@ class Robot:
         self.fresh()
         return plan()
 
+    def unload(self, *facts):
+        """What it still holds, from the program before or because it couldn't put that where it should go: there, if a fact wants it so, or else out of the way."""
+        if self.hands.holding():
+            if not self.names.took:
+                raise Refused("it is holding something that it didn't take by its name: put that down first")
+            self.fresh()
+            for name, where, *there in facts:
+                if isinstance(name, str) and self.names.one(name) == self.names.took.name:
+                    with contextlib.suppress(Refused):
+                        return self.put(where, there[0], None, *there[1:])
+            self.put("at", self.room(100))
+
     def take(self, name, at=None):
+        if self.hands.holding() and self.names.took.name == name:
+            return self.say(f"take: it still holds the {name}")
+        self.unload()
         for last in (False, False, True):
             self.fresh()
             todo = self.names.plan(name, at)
@@ -736,8 +754,9 @@ class Robot:
         end = clock() + 60 * keep
         while True:
             try:
-                if self.hands.holding():  # it couldn't put that there the last time
-                    self.put("at", self.room(100))
+                self.unload(*facts)
+                if not facts:
+                    return self.say("job: there is nothing left to do")
                 self.make(facts)
             except Refused as no:
                 if not keep:
@@ -1064,6 +1083,12 @@ def serve(robot, pool):
         """Stops the arm at once, like its Stop button: for a person who says so while it moves."""
         robot.stop()
         return STOPPED
+
+    @mcp.tool()
+    async def enough():
+        """Ends the program that runs, as soon as the arm is up: for when somebody wants something else now. It goes on holding what it has."""
+        robot.hands.enough = True
+        return "The program that runs ends as soon as the arm is up."
 
     if not robot.sim and not robot.blind:
         @mcp.tool()
