@@ -57,7 +57,7 @@ class Names(Sight):
     def __init__(self, hands, sim=None):
         super().__init__(sim)
         self.hands, self.took = hands, None
-        hands.home = np.r_[0, UP, 0]  # there it hides nothing on the desk from the camera
+        hands.home = np.r_[0, UP, -50]  # there it hides nothing on the desk from the camera, and the wrist is about where it will be needed
         self.was = {}  # where things were that others were put on
 
     def look(self, im, eye):

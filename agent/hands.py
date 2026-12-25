@@ -123,6 +123,7 @@ class Hands:
         self.bend = 0.  # mm that the fingers give as they squeeze something. In simulation they don't
         self.held = None  # or a Held
         self.home = PARK  # where park() goes
+        self.pace = 1.  # 2: everything in half the time
         self.clear = lambda x, y, z: True  # may the tip be there, z over the desk? names.py knows what is tall
 
     def run(self, skill):
@@ -261,7 +262,7 @@ class Hands:
         slack = np.abs(was - read_arm(self.bus))  # friction, or what the jaws' squeeze has pushed it aside
         rows = np.vstack([was, q])
         far = np.r_[0, np.cumsum(np.abs(np.diff(rows, axis=0)).max(1))]  # deg
-        n = max(2, round((seconds or max(far[-1] / speed, np.pi * np.sqrt(far[-1] / 2 / PULL))) * HZ))
+        n = max(2, round((seconds or max(far[-1] / speed, np.pi * np.sqrt(far[-1] / 2 / PULL))) / self.pace * HZ))
         for s in np.linspace(0, 1, n)[1:]:
             want = np.array([np.interp(far[-1] * (.5 - .5 * np.cos(np.pi * s)), far, joint) for joint in rows.T])
             if not keep:
@@ -333,7 +334,7 @@ class Hands:
         """The jaws to mm apart, without a squeeze."""
         cal, now = self.grip.cal, self.grip.read("Present_Position")
         self.grip.closed, self.grip.squeezed = False, None
-        for s in np.linspace(0, 1, HZ // 2)[1:]:
+        for s in np.linspace(0, 1, round(HZ / 2 / self.pace))[1:]:
             self.grip.goal(round(now + (steps(mm, cal) - now) * s))
             yield {}
         if mm - gap(now := self.grip.read("Present_Position"), cal) > STUCK:

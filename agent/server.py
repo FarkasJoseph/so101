@@ -47,6 +47,7 @@ PORT = 8013
 HOT = 55  # C: a servo this warm gets a rest. At 60 the gripper lets go
 GIVE = 190, 190, 170, 45  # x, y and z in mm, and the tilt in deg: where it holds something out to somebody on its left
 DARK = 25  # of 255: how bright a picture has to be, on average
+TALL = 18  # mm: the desk's camera is right about where lower things are, so there a second look from the wrist doesn't help
 CLEAR = 40  # mm over a thing: so far up the arm still leaves the camera most of it to see
 ABOUT = """You have a small robot arm on a desk, and a camera that looks at it. Say where things are in pixels of the camera's picture,
 (x, y) from its top left corner: it is 1280 wide and 720 high. The arm reaches from about 11 to 33 cm around its own base.
@@ -262,6 +263,7 @@ class Robot:
         self.bus, kin = bus, bus.kin if self.sim else Kinematics.load(args.id)
         self.page = None if args.fast else Page(kin, self.sim)
         self.hands = Hands(bus, kin, clock, self.show if self.page else None)
+        self.hands.pace = args.pace
         if args.wrist is not None:
             kin.lo[4], kin.hi[4] = np.clip([kin.lo[4], kin.hi[4]], -110, 40)  # deg. At -145 the camera's cable came out
         self.file, self.eye, self.said, self.places, self.moves = Path(args.eye), None, [], None, HERE / "moves"
@@ -635,7 +637,7 @@ class Robot:
         while True:
             (a, b, up, spot), thing = todo, self.names.took.thing
             self.aim(f"take the {name}", self.pixel(*a), self.pixel(*b), shapes=[(name, self.names.line(thing.seen))])
-            closer = self.sits and (lambda: self.names.closer(self.wrist(), self.carried(), name, thing))
+            closer = self.sits and thing.high > TALL and (lambda: self.names.closer(self.wrist(), self.carried(), name, thing))
             try:
                 wide = self.hands.run(alongside(self.hands.pick(a, b, up, closer=None if self.names.took.lean else closer, lean=self.names.took.lean), self.mind(name, thing, up)))
                 break
@@ -897,10 +899,11 @@ class Robot:
             self.hands.run(t.ready(text, self.say))
         del self.said[asked:]  # the person has done all that
         self.say("write: typing now")
-        t.there = ""
+        t.there, self.hands.pace = "", 1
         try:
             self.hands.run(t.type(text, self.cool))
         finally:
+            self.hands.pace = self.args.pace
             good = len(commonprefix([t.there, text]))
             self.say(f"write: {good} of {len(text)} characters are there" + f", and then {t.there[good:]!r}" * (good < len(t.there)))
 
@@ -1027,6 +1030,7 @@ def main():
     ap.add_argument("--fast", action="store_true", help="simulate as fast as it goes, without the page")
     ap.add_argument("--policy", type=Path, help="a model for the agent to hand jobs to: a file that pi/train.py made, or a folder that vla/small.py or vla/train.py made. On the real arm it also needs --wrist")
     ap.add_argument("--wrist", type=webcam, help="which webcam is on the real arm's wrist, for --policy and demo()")
+    ap.add_argument("--pace", type=float, default=1, help="how fast the arm moves: 2 is twice as fast. It types at 1 all the same")
     ap.add_argument("--names", action="store_true", help="let it find things by name. It needs vla/'s environment, and 2 GB on an Nvidia card")
     ap.add_argument("--program", type=Path, help="run this program and stop: no agent needed")
     ap.add_argument("--eye", help="the camera's calibration")
