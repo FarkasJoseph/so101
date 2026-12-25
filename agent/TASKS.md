@@ -14,7 +14,7 @@ Easiest first, researched on Christmas Eve and checked by a sceptic. "Now" is wh
 | 8 | `draw a house on this card and sign it` | a felt pen pushed through a cork, a tape roll as its stand, a taped A6 card | It can draw lines in simulation, 0.2 mm off. Never held a pen | 55% for a house, 35% for a name |
 | 9 | `glue the cork onto the card and show me that it holds` | glue stick without its cap, standing in a tape roll | It can press down until something stops it, in simulation | 50% |
 | 10 | `put the compass in the drawer and shut it` | a small chest, taped down | One showing was enough in simulation, 13 of 13 | 45% |
-| 11 | `set these up like dominoes and knock the first one over` | five Jenga blocks | 10 of 10 times in simulation. Never on the real arm | 25% |
+| 11 | `set these up like dominoes and knock the first one over` | five Jenga blocks | 10 of 10 times in simulation. On the real arm on 25 December it stood five up and all five fell. A second round was cut short by the camera's cable | 25% |
 | 12 | `make a birthday card` | everything from 8 and 9 | For January | 10% |
 
 New since that list: `unscrew the candle's lid`. The arm grips a lid of 76 mm and turns it, but somebody has to hold the jar.

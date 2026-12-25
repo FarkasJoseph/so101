@@ -39,7 +39,8 @@ has them all.
 | `put the blue case on the note` | if the camera has no word for a thing, Opus points it out in the picture. From then on that is its name |
 | `find out how to hold the compass` | takes something new again and again until it knows which grips hold |
 | `stand the glue stick up`, `unscrew the candle's lid` | moves that Opus has worked out before |
-| `let's play noughts and crosses`, `draw a Christmas tree` | games that lie ready in `moves/`. There are dominoes too, and it can copy what you build |
+| `let's play noughts and crosses`, `draw a Christmas tree` | games that lie ready in `moves/`. It can also copy what you build |
+| `set these up like dominoes and knock the first one over` | Opus puts it together from the moves `stand_up`, `push_over`, `drag`, `look_around` and `look_closer` |
 | anything else | wakes Opus |
 
 You can go on talking while it moves. `no, on the yellow one` changes what it is doing within about two seconds, and `when you're done, hand me the
@@ -68,7 +69,7 @@ shutting its jaws, it does without asking. Once you trust it, start it with `--n
 
 While it takes a thing by its name and puts it down, it watches the desk with every picture of the camera. When a hand reaches in, or that
 thing or its goal isn't where it lay, it stops, looks again and goes on from there. **Keep your hands away all the same.** It doesn't look for
-them in the last 2 cm over the desk, nor while it draws, plays dominoes, stands something up, unscrews or calibrates, nor in anything else
+them in the last 2 cm over the desk, nor while it draws, stands something up, pushes or drags, unscrews or calibrates, nor in anything else
 that Opus has put together from single moves. And it takes up to half a second to see a hand that comes in from the front, and never sees a
 fingertip. If it keeps stopping for a hand that isn't there, with
 the sun on the desk for instance, `--no-watch` makes it look only before it sets off.
