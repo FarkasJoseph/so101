@@ -395,14 +395,20 @@ class Story:
                 self.see(over)
             self.was = over
 
+    def broke_off(self):
+        """Did the last program end early, and was it for an order from here? Then that can go on."""
+        entry, p = self.running[:2] if self.running else ({}, {})
+        return entry.get("kind") == "order" and bool(p["steps"]) and p["steps"][-1][3]
+
     def where(self):
         """The arm's state now: (which, in a word, what somebody has to do, and an order that says they have)."""
         s = self.was
         if not s or time.monotonic() - self.at > LATE:
             return "off", "offline", "", ""
         said, last = " ".join(s["said"]), s["said"][-1] if s["said"] else ""
-        question = re.search(r"\btell me\b|\?", self.asks) and "go on" not in self.asks  # to that a button would be no answer
-        go = "go on" * (s["names"] and not self.turn and not question)
+        question = re.search(r"\btell me\b|\?", self.asks) and "go on" not in self.asks  # to that a button is no answer
+        button = s["names"] and not self.turn and not question
+        go = "go on" if button and (self.asks or self.broke_off()) else ""
         _, what, lines = s["steps"][-1]
 
         def you(what):
@@ -410,7 +416,8 @@ class Story:
         if not s["up"]:
             return "lost", "offline", "Check the arm's USB cable and its power.", ""
         if s["stopped"]:
-            return "stopped", "stopped", "" if self.turn else self.asks or ("Say what next, or let it go on with that." if go else "Send a text, or tell Claude to go on."), go
+            first = "Say what next" if s["names"] else "Send a text"
+            return "stopped", "stopped", "" if self.turn else self.asks or first + (", or let it go on with that." if go else ", or tell Claude to go on."), go
         if s["button"]:  # it may have said what for
             if not s["button"][1].startswith(("Go on", "Done", "Let it come")):
                 return you("What it goes for is marked in the picture.")
@@ -420,7 +427,7 @@ class Story:
         if not s["busy"]:
             if s["bumped"]:
                 return "bumped", "bumped", "It ran into something. Look what it hit, and clear the way.", go
-            return ("thinking", "thinking", "", "") if self.turn else ("ready", "ready", self.asks, go and "done, " + go)
+            return ("thinking", "thinking", "", "") if self.turn else ("ready", "ready", self.asks, "done, go on" if button else "")
         if last.endswith("et go of it now"):
             return you("Let go of it now.")
         if lines and "pull at" in lines[-1]:
@@ -445,6 +452,8 @@ class Story:
             again = last["kind"] == "program" and its["code"] == s["program"] and s["run"] - (last["ended"] or s["run"]) < 3  # until now that one waited for Go on
             entry = self.turn if mine else last if again else self.add("program", "", part(None, s["program"]))
             entry["began"] = entry["began"] or s["run"]
+            if not mine:
+                self.asks = ""  # that is out of date once somebody else has gone on
             p = next((p for p in mine if p["code"] == s["program"]), entry["parts"][-1])  # Opus may have called several at once
             if self.running and self.running[1] is not p:
                 self.running[1]["over"] = self.running[1]["over"] or s["run"]
