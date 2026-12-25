@@ -177,14 +177,15 @@ function entry(t) {
   }
   e.how?.replaceChildren(make("summary", {}, make("span", { textContent: text }), lasting(t.began, t.ended)), make("ol", {}, ...rows(t)));
   const time = make("time", { textContent: t.at });
-  li.className = t.kind;
+  if (PHONE.matches && t.ended && !li.matches(".done") && e.how) e.how.open = false;  // there the answer comes below it
+  li.className = `${t.kind}${t.ended ? " done" : ""}`;
   li.replaceChildren(make("p", { textContent: text }), time);
   if (t.kind === "order" && !t.began) {
     li.className = "order waits";
     time.replaceChildren(last?.awake ? "waits its turn" : "it is waking up", make("button", { textContent: "×", title: "never mind", tabIndex: -1, onclick: () => tell({ drop: t.id }) }));
   } else if (t.kind === "order") {
-    const now = !p ? "" : p.ended ? doing(p.steps.at(-1)?.[1] || "start") : `${["", "Haiku", "Opus"][p.layer]} is thinking`;
-    li.append(t.ended ? make("p", { textContent: t.answer }) : make("p", { className: "doing", textContent: now }), lasting(t.began, t.ended));
+    const now = !p ? "" : p.ended ? doing(p.steps.at(-1)?.[1] || "start") : `${["", "Haiku", "Opus"][p.layer]} is thinking`, [, said, asks] = /^([^]*?)(\bPlease\b[^]*)?$/.exec(t.answer);
+    li.append(t.ended ? make("p", {}, said.replace(/\n+/g, "\n"), make("span", { textContent: asks ?? "" })) : make("p", { className: "doing", textContent: now }), lasting(t.began, t.ended));
   }
   if (!li.parentNode) $("#talk").append(li);
   if (e.how && PHONE.matches) time.after(e.how);
@@ -197,11 +198,9 @@ let at_line = null;
 function tick({ now, state: s }) {  // the clocks, and the line that a program is at
   for (const el of document.querySelectorAll("time[data-from]")) put(el, secs(Math.max(0, now - el.dataset.from)));
   const t = [...shown.values()].findLast(e => e.how && e.t.kind === "order")?.t, p = t && !t.ended && t.parts.at(-1), spent = [0, 0, 0];
-  for (const p of t?.parts ?? []) {
-    if (p.layer) spent[p.layer] += (p.ended ?? now) - p.began;
-    if (p.code && p.ended) spent[0] += (p.over ?? now) - p.ended;
-  }
-  layers.forEach((li, i) => { li.className = p && i === (p.ended ? 0 : p.layer) ? "now" : "", put($("time", li), spent[i] ? secs(spent[i]) : ""); });
+  for (const p of t?.parts ?? []) if (p.layer) spent[p.layer] += (p.ended ?? now) - p.began;
+  if (t) spent[0] = (t.ended ?? now) - t.began - spent[1] - spent[2];  // the code has all the rest
+  layers.forEach((li, i) => { li.className = p && i === (p.ended ? 0 : p.layer) ? "now" : "", put($("time", li), spent[i] > .05 ? secs(spent[i]) : ""); });
   const code = s?.line && [...document.querySelectorAll(".code")].at(-1), li = code && code.children[1] && code.children[s.line - 1];
   if (li === at_line) return;
   at_line?.classList.remove("at"), li?.classList.add("at");
@@ -221,14 +220,17 @@ function code(p) {
   return make("ol", { className: "code" }, ...lines.map((inside, i) => make("li", { className: i + 1 === bad ? "bad" : "" }, make("div", {}, ...inside))));
 }
 
-const ends = [$("#talk"), $("#how")];  // both stay at their end, unless somebody has scrolled up
-for (const el of ends) new ResizeObserver(() => { el.scrollTop = el.scrollHeight; }).observe(el);
+function settle(el) {  // at its end, or at the beginning of an answer that is too long for it
+  const li = $("li.done:last-child", el);
+  el.scrollTop = li ? li.offsetTop - 8 : el.scrollHeight, el.at = el.scrollTop;
+}
+for (const el of [$("#talk"), $("#how")]) new ResizeObserver(() => settle(el)).observe(el);
 function conversation(news) {
-  const at_end = ends.filter(el => el.scrollHeight - el.scrollTop - el.clientHeight < 40);
+  const still = [$("#talk"), $("#how")].filter(el => Math.abs(el.scrollTop - el.at) < 40);  // nobody has scrolled there
   news.forEach(entry);
   for (const [id, { li, how }] of [...shown].slice(0, -60)) li.remove(), how?.remove(), shown.delete(id);  // live.py keeps as many
   if (last) tick(last);
-  for (const el of at_end) el.scrollTop = el.scrollHeight;
+  still.forEach(settle);
 }
 
 // --- typing ---

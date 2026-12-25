@@ -90,20 +90,23 @@ class Half:
         """tell: do()'s. It hears what this one thinks, and which programs it runs by itself."""
         self.p.stdin.write(json.dumps(dict(type="user", message=dict(role="user", content="\n\n".join([*self.news, text])))) + "\n")
         self.p.stdin.flush()
-        self.news = []
+        self.news, calls = [], 0  # how many programs of its haven't come back: it may call several at once
         for line in self.p.stdout:
             said = json.loads(line)
             if said["type"] == "result":
                 if said["is_error"]:
                     raise Gone(said.get("result", "Claude couldn't answer"))
                 return said["result"]
-            if said["type"] == "user" and tell:  # what a program of its came to: it thinks on
-                tell(2)
+            if said["type"] == "user" and tell:  # what a program of its came to
+                calls -= 1
+                if not calls:
+                    tell(2)
             for part in said["message"]["content"] if said["type"] == "assistant" and tell else []:
                 if words := (part.get("thinking") or part.get("text") or "").strip():
                     tell(2, words)
                     tell(2)
                 elif part["type"] == "tool_use":
+                    calls += 1
                     tell(2, program=part["input"].get("program") or part["name"].split("__")[-1] + "()")
                     tell(0)
         raise Gone("Claude has ended")

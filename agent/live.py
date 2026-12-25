@@ -415,10 +415,13 @@ class Story:
         """What is new in s, against the one before it."""
         was = self.was or dict(busy=False)
         if s["busy"] and (not self.running or s["run"] != self.running[2]):  # another program: the order's, or somebody else's, like Claude's in a terminal
-            mine = self.turn and self.turn["parts"] and not self.turn["parts"][-1]["over"]
+            mine = [p for p in self.turn["parts"] if not p["over"]] if self.turn else []
             entry = self.turn if mine else self.add("program", "", part(None, s["program"]))
             entry["began"] = entry["began"] or s["run"]
-            self.running = entry, entry["parts"][-1], s["run"]
+            p = next((p for p in mine if p["code"] == s["program"]), entry["parts"][-1])  # Opus may have called several at once
+            if self.running and self.running[1] is not p:
+                self.running[1]["over"] = self.running[1]["over"] or s["run"]
+            self.running = entry, p, s["run"]
         if self.running and (s["busy"] or was["busy"]):
             entry, p, _ = self.running
             (n, steps), new = s["steps"], dict(facts=s["facts"])
