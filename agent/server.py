@@ -703,6 +703,10 @@ class Robot:
                 break
             except Upset as why:
                 todo = self.replan(why, lambda: self.names.plan(name, at, then, turn))
+            except (Left, Stopped):
+                if self.hands.held:  # already
+                    self.learn(True)
+                raise
             except Refused:
                 self.learn(False)
                 raise

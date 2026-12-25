@@ -143,7 +143,7 @@ def program_in(text):
 def resumed(program):
     """The same, for an arm that may still hold something, or have done a part of it: a job() sees to both."""
     program = re.sub(r"(?m)^move\((.*)\)$", r"job((\1))", program)
-    return program if re.match(r"(job|take|give)\(", program) else "job()\n" + program
+    return program if re.match(r"(job|take|give|back)\(", program) else "job()\n" + program
 
 
 async def knows(arm):
