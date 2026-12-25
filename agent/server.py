@@ -824,6 +824,7 @@ class Robot:
         clock = self.hands.clock.perf_counter
         end = clock() + 60 * keep
         while True:
+            patience = np.inf
             try:
                 self.unload(*facts)
                 if not facts:
@@ -832,9 +833,9 @@ class Robot:
             except Refused as no:
                 if not keep:
                     raise
-                self.say(f"{no}. It waits until something changes")  # somebody may be using it
-                self.last = self.camera()  # or it would take itself for the change
-            if not self.news(end - clock(), "put right whatever somebody changes"):
+                self.say(f"{no}. It tries again soon")  # somebody may be using it
+                self.last, patience = self.camera(), 10  # or it would take itself for a change
+            if not self.news(min(patience, end - clock()), "put right whatever somebody changes") and clock() >= end:
                 return
 
     def make(self, facts):

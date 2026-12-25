@@ -87,7 +87,7 @@ SAYS = [  # and what the last line of a program comes to, for somebody who asked
     (r"(Line \d+: )?(.*)\. The (program ended there|next program first).*", r"\2"),
     (rf"({MOVES}): ", ""),
 ]
-WRONG = re.compile("Trying again|Another way|until something changes|ended there(?!, because somebody wants)|Somebody stopped|next program first|"
+WRONG = re.compile("Trying again|Another way|tries again soon|ended there(?!, because somebody wants)|Somebody stopped|next program first|"
                    "nothing between|nobody took|was stuck|Lost the arm")
 NEWS = {  # what quick.py puts in front of an order: how it begins, and what that is
     "(That ended with": "how the last program ended", "(Opus took": "Opus's last answer", "(The arm also knows": "the learnt moves",
