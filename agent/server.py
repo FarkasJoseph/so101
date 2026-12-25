@@ -621,6 +621,8 @@ class Robot:
         for i in range(100):
             if fold:
                 self.home()
+            else:
+                self.hands.run(self.hands.rise())
             self.last = self.camera()
             if self.last.mean() < DARK:
                 raise Refused("it is too dark to see the desk")
@@ -638,6 +640,8 @@ class Robot:
         """Runs alongside a move and looks at the desk all the while. Upset once there is a hand in the arm's reach, or that thing has moved. It ends when the
         fingers come down to `up` (mm over the desk): then the arm hides too much."""
         with ThreadPoolExecutor(1) as looks:
+            while self.hands.tip()[2] < up + CLEAR:  # it still has to come up from where it took the thing
+                yield from self.hands.wait(.1)
             while self.webcams and self.names and self.names.im is not None and self.hands.tip()[2] > up + CLEAR:
                 self.names.held = self.hands.tip() if self.hands.held else None
                 look = looks.submit(self.names.upset, self.webcams[0].im, name, thing)
@@ -686,7 +690,7 @@ class Robot:
             self.aim(f"take the {name}", self.pixel(*a), self.pixel(*b), shapes=[(name, self.names.line(thing.seen))])
             closer = self.sits and thing.high > TALL and (lambda: self.names.closer(self.wrist(), self.carried(), name, thing))
             try:
-                wide = self.hands.run(alongside(self.hands.pick(a, b, up, closer=None if self.names.took.lean else closer, lean=self.names.took.lean), self.mind(name, thing, up)))
+                wide = self.hands.run(alongside(self.hands.pick(a, b, up, closer=None if self.names.took.lean else closer, lean=self.names.took.lean, stay=then is not None), self.mind(name, thing, up)))
                 break
             except Upset as why:
                 todo = self.replan(why, lambda: self.names.plan(name, at, then, turn))
@@ -702,12 +706,12 @@ class Robot:
             raise Refused("it isn't holding anything")
         self.lay(self.names.spot(where, name, at, turn), where, name, at, turn)
 
-    def lay(self, spot, where, name, at=None, turn=None):
+    def lay(self, spot, where, name, at=None, turn=None, stay=False):
         while True:
             to, up, by = spot
             self.aim(f"put it {where} the {name}" if isinstance(name, str) else "put it down", self.pixel(*to), shapes=[("", self.names.line(self.names.landed(to, by)))])
             try:
-                tip = self.hands.run(alongside(self.hands.place(to, up, by), self.mind(name, self.names.find(name, at), up)))
+                tip = self.hands.run(alongside(self.hands.place(to, up, by, stay), self.mind(name, self.names.find(name, at), up)))
                 break
             except Upset as why:
                 spot = self.replan(why, lambda: self.names.spot(where, name, at, turn))
@@ -745,7 +749,7 @@ class Robot:
             self.say(f"{why}. Trying again")
 
     def carry(self, todo, name, where, other, turn=None, at=None):
-        self.lay(self.hold(todo, name, at, (where, other), turn), where, other, turn=turn)
+        self.lay(self.hold(todo, name, at, (where, other), turn), where, other, turn=turn, stay=True)
 
     def job(self, *facts, keep=0):
         """Sees to it that they are all so, and that they stay so for `keep` minutes: whenever somebody has changed something on the desk, it looks again. A fact

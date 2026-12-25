@@ -264,6 +264,7 @@ It sorted the cubes at 40 desks out of 40 that it had never seen, in about 46 s 
 ## What's in here
 
 - `server.py` is what you start: the tools Claude gets.
+- `glide.py` works out how the arm gets past a row of poses without stopping at each.
 - `hands.py` has the moves, `eyes.py` the camera's maths and calibration, and `typist.py` the typing.
 - `policy.py` runs the small model.
 - `live.py` is the arm's page and `page/` what that is made of. `tell.py` goes between it and the server, and
