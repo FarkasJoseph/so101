@@ -304,8 +304,8 @@ class Robot:
         self.log = Path(args.log or HERE / "logs" / time.strftime("%Y-%m-%d_%H%M%S"))
         self.log.mkdir(parents=True, exist_ok=True)
         self.typist, self.program = None, ""
-        self.steps, self.facts = [[time.time(), "", []]], []  # for the live page: [since when, what it does, what it said about that], and [what a job sees to, is it so]
-        self.then = ""  # and what it does next
+        self.steps, self.facts = [[time.time(), "", []]], []  # for the live page: [since when, what it does, what it said about that], and [what it sees to, is it so]. None: nobody has looked
+        self.then, self.wanted = "", False  # what it does next, and whether somebody waits for it to end its watching
         if not self.sim and args.wrist is None:  # for the keys the wrist has to turn further than the camera's cable goes
             self.typist = Typist(self.hands, Keyboard(), HERE.parent / "calibration" / "keyboard.json", self.interrupt)
         elif self.sim and "keyboard" in bus.at:
@@ -401,6 +401,7 @@ class Robot:
         clock = self.hands.clock.perf_counter
         end = clock() + seconds
         while clock() < end:
+            self.hands.enough |= self.wanted
             self.wait(.1)
             if self.changed():
                 before = None
@@ -429,7 +430,7 @@ class Robot:
     def safely(self, job, first=""):
         """Folds the arm out of the camera's way and does the job. If that can't be, or is ended early, says why. After a stop,
         or if there is something to say first, it waits for somebody to press Go on."""
-        self.said, self.steps, self.facts, self.hands.stopped, self.hands.enough = [], [[time.time(), "", []]], [], False, False
+        self.said, self.steps, self.facts, self.hands.stopped, self.hands.enough, self.wanted = [], [[time.time(), "", []]], [], False, False, False
         try:
             if self.halted or first:
                 if first:
@@ -447,7 +448,7 @@ class Robot:
         except Stopped:
             self.say(STOPPED)
         except Left:
-            self.say("The program ended there, because somebody wants something else now.")
+            self.say(f"The {'watching' if self.wanted else 'program'} ended there, because somebody wants something else now.")
         except ConnectionError as e:
             self.say(f"Lost the arm: {e}")
             self.bus.disconnect(False)  # tick() connects again
@@ -1097,9 +1098,13 @@ def serve(robot, pool):
         return STOPPED
 
     @mcp.tool()
-    async def enough():
-        """Ends the program that runs, as soon as the arm is up: for when somebody wants something else now. It goes on holding what it has."""
-        robot.hands.enough = True
+    async def enough(watching: bool = False):
+        """Ends the program that runs, as soon as the arm is up: for when somebody wants something else now. It goes on holding what it has. watching: not before
+        it only watches the desk."""
+        if watching:
+            robot.wanted = True
+        else:
+            robot.hands.enough = True
         return "The program that runs ends as soon as the arm is up."
 
     if not robot.sim and not robot.blind:

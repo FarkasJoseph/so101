@@ -204,6 +204,8 @@ async def meanwhile(arm, quick, now, text, tell):
     answer = await asyncio.to_thread(quick.ask, f"(Meanwhile) {text}", tell)
     program = program_in(answer)
     if not now.runs or re.search(f"{LATER}|{LOOK}", answer):
+        if LOOK in answer:  # that is for Opus, and not for in ten minutes
+            await arm.call_tool("enough", dict(watching=True))
         return LATER
     if not program:
         return answer

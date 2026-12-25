@@ -266,10 +266,9 @@ function entry(t) {
 const layers = [...document.querySelectorAll("#layers li")], at = {};  // at: the line that a program is at
 function tick({ now, state: s, awake }) {  // the clocks, what waits, who is at what, and the line that a program is at
   for (const el of document.querySelectorAll("time[data-from]")) put(el, secs(Math.max(0, now - el.dataset.from)));
-  const until = s?.busy && s.steps.at(-1)[1].startsWith("watch the desk") ? "waits until the watching is over. Stop ends that now" : "waits until that is done";
   for (const { t, at } of shown.values()) if (t.kind === "order" && !t.began) {
     at.lastChild.hidden = !!t.parts.length;
-    put(at.firstChild, !awake ? "it is waking up" : t.parts.length ? "Haiku reads it" : until);
+    put(at.firstChild, !awake ? "it is waking up" : t.parts.length ? "Haiku reads it" : "waits until that is done");
   }
   const t = turn(), parts = t?.parts ?? [], spent = [0, 0, 0];
   for (const p of parts) if (p.layer) spent[p.layer] += (p.ended ?? now) - p.began;
