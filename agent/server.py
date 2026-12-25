@@ -977,8 +977,8 @@ class Robot:
         @functools.wraps(skill)
         def run(*args, **kwargs):
             facts, got = self.facts, skill(*args, **kwargs)
-            named = ", ".join(repr(a) for a in args if isinstance(a, str))
-            self.facts = facts + [[f"{skill.__name__}({named})", True if {"look", "watch"} & {*self.steps[-1][1].split()} else None]]
+            named = ", ".join(a for a in args if isinstance(a, str))
+            self.facts = facts + [[f"{skill.__name__.replace('_', ' ')} {named}".strip(), True if {"look", "watch"} & {*self.steps[-1][1].split()} else None]]
             return got
         return run
 

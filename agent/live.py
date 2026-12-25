@@ -217,16 +217,16 @@ def outcome(said, facts, holds):
     """What a program came to, as an answer: all that it has seen to, whether that was checked, and how it ended. holds: whether the arm still has something in its jaws."""
     lines = [line for line in said.splitlines() if not line.startswith(("There is a hand", "It stopped on the way"))] or ["The desk now:"]
     moved = {m[1]: short(f"{m[1]} {m[2]}") for m in re.finditer("^move: in a new picture the (.*?) lies (.*)", said, re.M)
-             if not any(fact.startswith(f"{m[1]} ") for fact, _ in facts)}  # that is where it lies in the end
+             if f"holding the {m[1]} " not in said[m.end():]}  # not where it only was for a while
     so, unsure = [*moved.values(), *(fact for fact, so in facts if so and "its own" not in fact)], [fact for fact, so in facts if so is None]
     done, end, all_so = "Done, and checked in a new picture", short(lines[-1], SAYS), lines[-1].startswith("job: all ")
     if all_so and not re.search("^(take|put|jaws): ", said, re.M):
         done = "That was so already, so nothing has moved"
     if lines[-1].startswith("Somebody stopped the arm"):
         took = re.findall("^(?:take|pick|jaws): holding (the .*?|something) (?:where|about)", said, re.M)
-        end = f"Stopped, with {(took or ['something'])[-1] if holds else 'nothing'} in its jaws"
-    unchecked = "It did all the steps, but nobody has checked whether that worked"
-    parts = [unsure and f"{unchecked}: {', '.join(unsure)}", so and f"{done}: {', '.join(so)}", end]
+        end, unsure = f"Stopped, with {(took or ['something'])[-1] if holds else 'nothing'} in its jaws", []
+    unchecked = ("Nobody" if end else "It did all the steps, but nobody") + " has checked whether that worked"
+    parts = [unsure and f"{unchecked}: {', '.join(unsure)}", so and f"{done}: {', '.join(dict.fromkeys(so))}", end]
     if not any(parts):
         parts = [done if all_so else unchecked]
     return " ".join(sentence(part) for part in parts if part)
