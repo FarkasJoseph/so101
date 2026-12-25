@@ -35,7 +35,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE.parent / "labs"), str(HERE.parent / "
 import arm  # noqa: E402
 import eyes  # noqa: E402
 import skills.gripper  # noqa: E402
-from hands import SPEED, Bumped, Hands, Refused, Stopped, along, alongside  # noqa: E402
+from hands import SPEED, Bumped, Hands, Refused, Stopped, along, alongside, turned  # noqa: E402
 from kinematics import Kinematics  # noqa: E402
 from sim_arm import SimClock  # noqa: E402
 from table import HEIGHT, WIDTH, Table  # noqa: E402
@@ -45,7 +45,7 @@ from typist import PLAIN, SHIFTED, SHOW, Keyboard, Typist  # noqa: E402
 
 PORT = 8013
 HOT = 55  # C: a servo this warm gets a rest. At 60 the gripper lets go
-GIVE = 190, 190, 170, 45  # x, y and z in mm, and the tilt in deg: where it holds something out to somebody on its left
+GIVE = 190, 190, 170, 45  # x, y and z in mm, and the tilt in deg: where it holds something out to somebody at its left front
 DARK = 25  # of 255: how bright a picture has to be, on average
 TALL = 18  # mm: the desk's camera is right about where lower things are, so there a second look from the wrist doesn't help
 CLEAR = 40  # mm over a thing: so far up the arm still leaves the camera most of it to see
@@ -121,6 +121,7 @@ changed(seconds)         Wait until somebody has changed something on the desk a
 take(name, at=None)      Only take hold of it. at: the pixel it is near, for when there are several
 put(where, name2, at=None, turn=None)  Put down what it took. turn: as for move()
 give(name)               Hold it out to somebody on the arm's left, and let go when they pull at it
+practice(name)           For a thing that is new: take it again and again until it knows which grips hold
 keep(f)                  Keep a function of this program, for all later ones: the look tool lists them. For what may be asked for again: write it with
                          names as its parameters and one line that says what it does, call it, and keep it once it has worked
 notes                    A dict that later programs find again as you left it: where things were at the start, say, or how far a long job has got
@@ -433,7 +434,7 @@ class Robot:
         if self.wrist:
             world |= dict(demo=self.demo, miss=self.miss)
         if self.names:
-            world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, keep=self.keep, about=self.about,
+            world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, practice=self.practice, keep=self.keep, about=self.about,
                           changed=self.news, give=self.give, outline=self.outline, reach=self.reach, feel=self.feel, stroke=self.stroke, sink=self.sink,
                           jaws=self.jaws, snap=self.snap)
             for f in self.moves.glob("*.py"):
@@ -738,6 +739,21 @@ class Robot:
                 raise Refused(f"job: that doesn't stay so: {facts[i]}")
         self.say(f"job: all {len(facts)} are so, in one picture")
 
+    def practice(self, name):
+        """Takes it and puts it elsewhere, each time turned another way, until that has worked three times in a row. So it finds out which grips hold."""
+        for turn in (0, 60, 120, 30, 90, 150):
+            where, = self.find(name)
+            try:
+                self.move(name, "away from", where, turn)
+            except Refused as no:
+                if self.hands.holding():
+                    raise
+                self.say(f"{no}. Another way")
+            held = [grip[-1] for grip in self.names.met[name]["grips"]]
+            if held[-3:] == [True] * 3:
+                return self.say(f"practice: it can handle the {name} now. It has held {sum(held)} of {len(held)} times")
+        raise Refused(f"practice: it can't handle the {name} yet, it has held {sum(held)} of {len(held)} times")
+
     def keep(self, skill):
         source = {n.name: ast.get_source_segment(self.program, n) for n in ast.parse(self.program).body if isinstance(n, ast.FunctionDef)}
         if skill.__name__ not in source or not skill.__doc__:
@@ -782,9 +798,14 @@ class Robot:
             self.hands.held = None
             return mm
         self.hands.run(self.hands.clamp())
-        wide = self.hands.holding().wide if self.hands.holding() else 0
-        self.say(f"jaws: holding something about {wide:.0f} mm wide" if wide else "jaws: there is nothing between them")
-        return round(wide)
+        if not (held := self.hands.holding()):
+            self.say("jaws: there is nothing between them")
+            return 0
+        x, y, z = self.hands.grasp(arm.read_arm(self.bus))[0]
+        if self.names.by_hand(x, y, held.turn, held.wide, z - self.hands.high(x, y)):
+            self.learn(True)
+        self.say(f"jaws: holding something about {held.wide:.0f} mm wide")
+        return round(held.wide)
 
     def feel(self, x, y, z, tilt=0, roll=-90):
         self.aim("feel its way there", self.pixel(x, y, z))
@@ -802,7 +823,8 @@ class Robot:
 
     def give(self, name):
         self.take(name)
-        self.reach(*GIVE)
+        thin = self.names.took.thing.way()[0] - self.hands.held.turn  # its thin end points back to the arm then, like the blades of scissors
+        self.reach(*GIVE, np.clip(turned(180 - thin), self.hands.kin.lo[4] + 1, self.hands.kin.hi[4] - 1))
         self.say(f"give: somebody can pull at the {name} now")
         if not self.hands.run(self.hands.tug(60)):
             self.put("at", self.room(100))

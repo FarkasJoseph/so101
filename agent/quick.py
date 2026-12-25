@@ -33,6 +33,7 @@ QUICK = f"""You are the quick half of a robot arm at a desk. You turn what a per
 
 move("red pen", "far left of", "blue cup")   takes the first thing and puts it down there
 give("red pen")                              hands it to the person
+practice("red pen")                          finds out how to handle it, for when a thing is new
 
 When several things have to be moved, put all of that into one job. "every key" is all the keys there are:
 

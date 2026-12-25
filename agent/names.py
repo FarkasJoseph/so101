@@ -8,7 +8,7 @@ import numpy as np
 
 from eyes import REACH
 from hands import FINGER, NEAR, UP, WIDEST, Refused, along, turned
-from sight import ANY, BASE, FLAT, SHAPE, SURE, Sight, cell, grow
+from sight import ANY, BASE, DESK, FLAT, HAND, ITSELF, PAPER, SHAPE, SURE, Sight, cell, grow
 
 ROOM, TIP, BESIDE, GAP = 4, 14, 24, 8  # mm: what an outline can be off, how wide a fingertip is, what it needs beside a thing, and what stays free around one
 PALM = 40  # mm: how much of a tall thing fits between the fingers
@@ -120,6 +120,16 @@ class Names(Sight):
         self.took.grip[4:] = [held]
         known.append(self.took.grip)
         del known[:-30]
+
+    def by_hand(self, x, y, turn, wide, up):
+        """Remembers a grip that somebody else has worked out, as if grip() had: what lay there in the last picture, how it was taken, and that it held.
+        Returns what it is called, if it goes by any name."""
+        known = [(t, name) for name in {*self.met, *self.known} - {*DESK, *ANY, *PAPER, *HAND, *ITSELF} for t in self.things(name) if t.seen[cell(x, y)]]
+        if known:
+            thing, name = min(known, key=lambda k: k[0].foot.sum())  # a thing on a thing
+            at = np.array([x, y])
+            self.took = Took(thing, at, turn, wide, up, self.hands.home, self.bare, 0, name, self.on(thing, at, turn))
+            return name
 
     def grip(self, name, at=None):
         """The two points for Hands.pick(), and how far over the desk to take it (mm)."""
