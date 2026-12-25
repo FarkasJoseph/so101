@@ -36,7 +36,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE.parent / "labs"), str(HERE.parent / "
 import arm  # noqa: E402
 import eyes  # noqa: E402
 import skills.gripper  # noqa: E402
-from hands import SPEED, Bumped, Hands, Refused, Stopped, along, alongside, turned  # noqa: E402
+from hands import OVER, SPEED, Bumped, Hands, Refused, Stopped, along, alongside, turned  # noqa: E402
 from kinematics import Kinematics  # noqa: E402
 from sim_arm import SimClock  # noqa: E402
 from table import HEIGHT, WIDTH, Table  # noqa: E402
@@ -49,7 +49,7 @@ HOT = 55  # C: a servo this warm gets a rest. At 60 the gripper lets go
 GIVE = 190, 190, 170, 45  # x, y and z in mm, and the tilt in deg: where it holds something out to somebody at its left front
 DARK = 25  # of 255: how bright a picture has to be, on average
 TALL = 18  # mm: the desk's camera is right about where lower things are, so there a second look from the wrist doesn't help
-CLEAR = 40  # mm over a thing: so far up the arm still leaves the camera most of it to see
+CLEAR = 15  # mm over where the fingers close: until there it minds the desk
 ABOUT = """You have a small robot arm on a desk, and a camera that looks at it. Say where things are in pixels of the camera's picture,
 (x, y) from its top left corner: it is 1280 wide and 720 high. The arm reaches from about 11 to 33 cm around its own base.
 Look first. Afterwards, check in the new picture that what was asked for is really so."""
@@ -403,9 +403,9 @@ class Robot:
         return []
 
     def calm(self):
-        """Waits until whoever does something on the desk is done: until nothing has changed there for a second. A fifth of one is enough if a watcher sees no hand."""
+        """Waits until whoever does something on the desk is done: at once if a watcher says so, or else when nothing has changed there for a second."""
         if watch := self.names and self.names.watch:
-            while watch.quiet < (30 if watch.hand else 6):
+            while watch.busy():
                 self.wait(.03)
             return
         before = None
@@ -557,10 +557,10 @@ class Robot:
         self.stuck = 0
 
     def home(self, back=False, seen=None):
-        """Folds the arm away, but not while there is a hand in its reach. back: see Hands.park(). seen: only until all of that thing is in sight."""
+        """Folds the arm away, but not while there is a hand in its reach. back: see Hands.park(). seen: only until it is up and all of that thing is in sight."""
         while True:
             try:
-                way = until(lambda: seen and self.names.watch.sees(seen), self.hands.park(back))
+                way = until(lambda: seen and self.names.watch.sees(seen) and self.hands.tip()[2] > OVER - 20, self.hands.park(back))
                 return self.hands.run(alongside(way, self.mind(None, None, -np.inf)))
             except Upset as why:
                 self.say(f"It stopped on the way, because {why}")
@@ -638,19 +638,27 @@ class Robot:
 
     def mind(self, name, thing, up):
         """Runs alongside a move and asks the watcher all the while. Upset once there is a hand in the arm's reach, or that thing isn't where it lay. It ends when
-        the fingers come down to `up` (mm over the desk): then the arm hides too much."""
+        the fingers come down to `up` (mm over the desk): there they close or open, and a stop would leave them half way."""
         watch = self.names and self.names.watch
-        if watch and isinstance(name, str):
+        if not watch:
+            return
+        if isinstance(name, str):
             watch.follow(name, thing.seen)
-        while watch and self.hands.tip()[2] > up + CLEAR:
+
+        def high():
+            """By the angles that the move itself has just read: asking the servos once more takes too long."""
+            return self.hands.kin.fk(watch.joints())[0][2] > up + CLEAR
+        while high():
             if why := watch.upset(name):
                 raise Upset(why)
             yield {}
 
     def replan(self, why, plan, name):
-        """After an Upset: looks again and goes on. It gets out of the way first, but only as far as it has to."""
+        """After an Upset: goes on at once if a hand has only passed by. Otherwise it looks again first, out of the way as far as it has to be."""
         self.say(f"It stopped on the way, because {why}")
         self.calm()
+        if self.names.watch.untouched(name):
+            return plan()
         self.home(seen=name)
         try:
             self.fresh(fold=False)
