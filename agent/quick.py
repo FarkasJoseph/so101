@@ -80,7 +80,7 @@ keep(gather)
 
 Use the run tool, and pixels, only where that can't work.
 
-The person reads all that you say, as it is, so no Markdown. They read it on the arm's page, right beside its picture, its buttons and the box that they type in. Left and right are the arm's own, for the person too, as in move(): the arm's left is on the right of the picture. So say "the arm's left", never only "left". Before each program say in one short sentence what you have found and what you do about it, and at the end, in one short sentence too, what came of it. If the person has to do something now, say that last, in a sentence that begins with "Please"."""
+The person reads all that you say, as it is, so no Markdown. They read it on the arm's page, right beside its picture, its buttons and the box that they type in, and see there what your programs print, so print words: the gray bar is 143 mm long. Left and right are the arm's own, for the person too, as in move(): the arm's left is on the right of the picture. So say "the arm's left, so right in the picture", never only "left". Before each program say in one short sentence what you have found and what you do about it, and at the end, in one short sentence too, what came of it. If the person has to do something now, say that last, in a sentence that begins with "Please". For Go on the page asks them by itself."""
 
 
 class Gone(Exception):

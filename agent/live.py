@@ -61,6 +61,7 @@ NUMBERS = [  # what a program of Claude's prints, for somebody who doesn't think
     (r"^\{\}$", ""),
     (r"^([^\d\[]*?):? ?\[\(\d+, \d+\)\]", lambda m: f"{m[1]} found".strip()),
     (r"(?<![\[,]) \(\d+, \d+\)", ""),
+    (r"(left|right) of the [^,;.\n]+", lambda m: f"{m[0]} (the arm's {m[1]}, so {dict(left='right', right='left')[m[1]]} in the picture)"),
 ]
 SHORT = [  # what server.py and typist.py say, as short as the page wants it. Nothing at all where the state says it already
     (r"write: (show it where|.*click where this should go|typing now|that's all of them).*|watch: .*press Done|job: all 0 .*", ""),
@@ -242,13 +243,13 @@ def plain(program, moves):
 
     def words(call):
         if call.func.id == "job":
-            facts = [CALLS["move"].format(*map(thing, fact.elts)) if len(getattr(fact, "elts", ())) > 2 else "see to something" for fact in call.args]
+            facts = [short(CALLS["move"].format(*map(thing, fact.elts))) if len(getattr(fact, "elts", ())) > 2 else "see to something" for fact in call.args]
             keep = [f", and keep it so for {ast.unparse(k.value)} min" for k in call.keywords if k.arg == "keep"]
             return " and ".join(facts or ["put down what it still holds"]) + "".join(keep)
         if call.func.id in moves:
             does = re.split(r"(?<=[\w)])\.(?: |$)|\n", moves[call.func.id])[0]
             return ast.get_source_segment(program, call) + f": {does[:1].lower()}{does[1:]}" * bool(does)
-        return CALLS[call.func.id].format(*map(thing, call.args), *["something"] * 3)
+        return short(CALLS[call.func.id].format(*map(thing, call.args), *["something"] * 3))
     calls = [n for step in steps if not isinstance(step, ast.FunctionDef) for n in ast.walk(step)
              if isinstance(n, ast.Call) and getattr(n.func, "id", "") in {"job", *moves, *CALLS}]
     said = [*dict.fromkeys(map(words, sorted(calls, key=lambda n: (n.lineno, n.col_offset))))]
@@ -607,9 +608,9 @@ class Story:
         if self.running and (s["busy"] or was["busy"]):
             entry, p, _ = self.running
             steps = [step for step in p["steps"] if step[0] < s["steps"][0][0]]  # those are over
-            steps += [[since, what, "\n".join(filter(None, map(short, said))), any(map(WRONG.search, said))]
+            steps += [[since, short(what), "\n".join(filter(None, map(short, said))), any(map(WRONG.search, said))]
                       for since, what, said in s["steps"] if said or time.time() - since > .3]
-            new = dict(facts=s["facts"], steps=steps[-200:], then=s.get("then", ""))  # it may play for hours
+            new = dict(facts=[[short(fact), so] for fact, so in s["facts"]], steps=steps[-200:], then=short(s.get("then", "")))  # it may play for hours
             if entry["kind"] == "program":
                 says = p["says"] if p["code"] == s["program"] else plain(s["program"], self.moves)
                 new |= dict(code=s["program"], says=says, over=None if s["busy"] else time.time())
