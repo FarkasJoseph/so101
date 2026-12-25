@@ -59,11 +59,14 @@ class Names(Sight):
         self.hands, self.took = hands, None
         hands.home = np.r_[0, UP, -50]  # there it hides nothing on the desk from the camera, and the wrist is about where it will be needed
         self.was = {}  # where things were that others were put on
+        self.watch = None  # watch.py's, if there is a webcam
 
     def look(self, im, eye):
         self.held = self.hands.tip() if self.hands.held else None
         if super().look(im, eye):
             self.around()
+            if self.watch:
+                self.watch.know(im, eye, [m for s, m in self.all(*ANY)])
 
     def around(self, *but):
         """Has the arm mind everything tall except those things."""

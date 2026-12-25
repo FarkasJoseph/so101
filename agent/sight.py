@@ -93,7 +93,7 @@ class Sight:
         self.x, self.y = np.mgrid[:SHAPE[0], :SHAPE[1]] - BASE[:, None, None]
         self.inside = (np.hypot(self.x, self.y) < REACH) & (self.x > 0)
         self.im, self.before = None, None  # the picture that it knows all about, and the one from a second ago
-        self.looking = threading.Lock()  # one look at a time: while the arm moves, another thread minds the desk
+        self.looking = threading.Lock()  # one look at a time
         self.held = None  # where the arm has hold of something (mm): that can look like a hand
         self.met = {}  # {name: dict(note, size: its three sides (mm), word: what the finder knows it by, looks, grips)}, of the things it knows something about
 
@@ -172,16 +172,6 @@ class Sight:
         """Is there a hand in the arm's reach?"""
         hands = [np.argwhere(m).mean(0) - BASE for name in HAND for s, m in self.all(name) if s > SURE and (m & self.inside).any()]
         return any(self.held is None or np.linalg.norm(at - self.eye.place(self.eye.pixel(self.held), HIGH)) > 60 for at in hands)
-
-    def upset(self, im, name, was):
-        """What speaks against going on to that thing, if anything does. was: what find() said. im: a newer picture, with the arm over the desk: it can hide a
-        part of the thing, but not make it show up elsewhere."""
-        with self.other(im, self.eye):
-            if self.reaching():
-                return "there is a hand in the arm's reach"
-            now = [m for s, m in self.all(name) if s > SURE] if isinstance(name, str) else []
-            if now and all((m & grow(was.seen, 4)).sum() < .6 * min(m.sum(), was.seen.sum()) for m in now):  # it may outline only a part of it, one time or the other
-                return f"the {name} has moved"
 
     def glance(self, im, eye):
         """Once a second while the arm is idle: looks as soon as the desk is quiet, so that the next job can begin at once."""
