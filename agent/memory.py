@@ -22,6 +22,7 @@ move the wrong thing. So this follows only what the arm has had between its jaws
     What the jaws hold goes where they put it.
     What else has moved in the meantime the arm has pushed, unless it saw somebody.
 """
+import contextlib
 import json
 import time
 from itertools import groupby
@@ -73,7 +74,10 @@ def apart(a, b):
 class Memory:
     def __init__(self, file, clock=time):
         self.file, self.clock = file, clock
-        self.lines = [json.loads(line) for line in file.read_text("utf-8").splitlines()] if file.exists() else []
+        self.lines = []
+        for line in file.read_text("utf-8", "replace").splitlines() if file.exists() else ():
+            with contextlib.suppress(ValueError):  # the PC froze while it was written
+                self.lines.append(json.loads(line))
         self.known = {}  # {what the diary calls it: Known}, what has moved last at the end: that lies on top. A second pen is "pen #2"
         for line in self.lines:
             if "what" in line:
@@ -81,6 +85,7 @@ class Memory:
                 k.place, k.spot = line["to"] or line["from"], line["to"] and box(line["to"])
         self.holds = None  # what is between the jaws
         self.did = None  # the order, if the arm has taken or put something for it since the last look
+        self.acted = None  # the last order that the arm has moved for, whether or not a thing moved
         self.im, self.top = None, None  # the last picture, and the desk from above in it
         self.said, self.order = "", (self.now(), "")  # the person's words, if quick.py has told them, and the order that the arm is at: (when, words)
 
@@ -91,7 +96,7 @@ class Memory:
     def write(self, **line):
         self.lines.append(dict(when=self.now(), **line))
         with open(self.file, "a", encoding="utf-8") as f:
-            f.write(json.dumps(self.lines[-1]) + "\n")
+            f.write("\n" + json.dumps(self.lines[-1]))  # not in a line that was cut off
 
     # --- what happens ---
 
@@ -107,7 +112,7 @@ class Memory:
     def takes(self, names, held):
         """The jaws have closed on what names.py had planned to take. held: did they get it?"""
         name, thing = names.took.name, names.took.thing
-        there = [what for what, k in reversed(self.known.items()) if match(thing.seen, k.spot)] + [what for what, k in self.known.items() if k == name and (k.spot is None or k.lost)]
+        there = [what for what, k in reversed(self.known.items()) if match(thing.seen, k.spot)] + [what for what, k in self.known.items() if k == name and (k.spot is None or k.lost or names.bare[k.spot].mean() > .8)]
         if there or held:
             what = there[0] if there else name + f" #{sum(k == name for k in self.known.values()) + 1}" * (name in self.known)
             k = self.known.setdefault(what, Known(name))
@@ -218,6 +223,8 @@ class Memory:
         names, order, facts = robot.fresh(), None, []
         if not what and not minutes:
             order = self.last()
+            if self.acted and self.acted[0] > (order or "") and not any(self.acted[0] in (m.get("undoing"), m.get("undone")) for m in self.lines):
+                raise Refused(f"for {self.acted[1]!r} the arm hasn't moved anything that it knows of, so there is nothing to put back")
             self.write(undoing=self.order[0])
         for w, p in self.before(order=order, what=what if what in (None, "everything") else self.which(names, what), minutes=minutes):
             facts.append((self.known[w], "at", names.pixel((p["x"], p["y"])), p["turn"] if p["same"] > 1 else None))  # how something round is turned doesn't matter
@@ -225,6 +232,7 @@ class Memory:
         if order:  # all of it. If something was in the way, the next back() tries that order again
             self.write(undone=order)
             robot.say("undone:", next(m["by"] for m in self.lines if m.get("order") == order))
+            self.order = self.now(), self.order[1]  # what else was asked for with that is no undoing
 
     def tells(self, names, what=None):
         """In words: who has moved that last, when, and where it lay before. Without a name: all that has been moved in the last hour."""

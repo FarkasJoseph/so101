@@ -33,7 +33,7 @@ from mcp.client.streamable_http import create_mcp_http_client, streamable_http_c
 
 LOOK, LATER, CHANGES = "LOOK", "LATER", "That changes what it is doing now."
 LOG = Path(__file__).parent / "logs" / "orders.jsonl"  # for whoever wants to know later what was asked, and what came of it
-STOP = re.compile(r"\W*(please\W+)?(stop|halt|wait|no|don't)(\W+(stop|halt|wait|no|don't|it|that|now|please))*\W*", re.I)  # that has no time for Haiku
+STOP = re.compile(r"\W*(please\W+)?((stop|halt|freeze)\b.*|(wait|no|don't)(\W+(stop|halt|wait|no|don't|it|that|now|please))*\W*)", re.I | re.S)  # that has no time for Haiku
 QUICK = f"""You are Haiku, the quick half of a robot arm at a desk. You turn what a person says into a short Python program for it, and answer with nothing but that program. You can't see the desk. There are these moves:
 
 move("red pen", "far left of", "blue cup")   takes the first thing and puts it down there
@@ -66,12 +66,7 @@ job(("cup", "on", "tray"), keep=10)
 
 If it should just end, answer job(), with nothing in it. If what they say has time until the arm is done, answer only {LATER}.
 
-You are told how each program of yours ended. If the camera didn't know a thing by its name, you hear what else lies there. If the person said its colour, and just one of those has that colour and about the right size, point it out, and go on with the program from that line:
-
-called("green thermos", (640, 410))
-move("green thermos", "on", "tray")
-
-If they didn't say its colour, or after any other failure, answer {LOOK}."""
+You are told how each program of yours ended. If the camera didn't know a thing by its name, you hear what else lies there. If one of the names there is just another word for what they want, go on with that name, from that line of the program. Otherwise try one other everyday word for the very same thing, like "tape" for "sellotape", but only once, and never a word for another thing. After any other failure answer {LOOK}."""
 SLOW = """You are Opus, the slow half of a robot arm at a desk, the one that can see and think. Haiku, the quick half, gets every order first, and only passes on what it couldn't do, with what it has tried and with what look() shows now. Do what the person asked: they stand there and wait.
 
 Use the run_by_name tool, with move() where that will do. For the rest, find out on the real thing how it has to be done: write a function out of what that tool has, try it, look at what happened, and change it. Use snap() in the middle of a move to see how it is going. Go around things and leave room: once the arm has run into something, it waits for a person.
@@ -174,7 +169,8 @@ async def do(arm, quick, slow, tell, now, order):
     """tell(layer, got=...) says that this one is at work from now on, and what it was given for that. tell(layer, text) or tell(layer, program=...) says what
     it came up with, tell(0) that the code runs that, and tell(0, text, pictures=...) what came back from it. now: see meanwhile()."""
     ask, tries = order, 0
-    await arm.call_tool("order", dict(words=order))  # for the memory: what follows is all for that
+    if not re.match(r"\W*(done\W+)?go on\b", order, re.I):  # that is still the order that was stopped
+        await arm.call_tool("order", dict(words=order))  # for the memory: what follows is all for that
     for again in range(3):
         answer = await asyncio.to_thread(quick.ask, ask, tell)
         program = program_in(answer)
@@ -225,7 +221,7 @@ async def meanwhile(arm, quick, now, text, tell):
         return answer
     if ask := re.fullmatch(r'moved\((?:"(.*)")?\)', program):  # the arm can go on while it answers that
         return (await arm.call_tool("moved", dict(name=ask[1]))).content[0].text
-    if resumed(program) == resumed(now.runs):  # "thanks"
+    if resumed(program) == resumed(now.next or now.runs):  # "thanks"
         return "It is at that."
     now.next, now.words = program, text
     tell(1, program=program)

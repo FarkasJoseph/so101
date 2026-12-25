@@ -22,7 +22,7 @@ You need an Nvidia card with 3 GB to spare, [uv](https://docs.astral.sh/uv/), an
 starts a simulated arm at a desk with things on it. The first time it downloads 2 GB:
 
 ```
-uv run --project vla agent/server.py --names --task sort
+uv run --project vla agent/server.py --names --task one
 ```
 
 Open http://localhost:8020 and type `put the red cube on the blue pad`. `--task stack --seed 4` starts at another desk, and `tasks.py`
@@ -36,13 +36,13 @@ has them all.
 | `put every pen on the tray, and keep it like that` | does it, and for ten minutes more puts right whatever you change |
 | `hand me the scissors` | holds them out to its left. Pull a little, and it lets go |
 | `undo that`, `put everything back as it was ten minutes ago`, `where was the eraser before?` | goes by its diary of the desk, which has all that it has ever held, also when it was you who moved it since |
-| `put the blue case on the note` | if the camera has no word for a thing, its colour is enough. From then on that is its name |
+| `put the blue case on the note` | if the camera has no word for a thing, Opus points it out in the picture. From then on that is its name |
 | `find out how to hold the compass` | takes something new again and again until it knows which grips hold |
 | `stand the glue stick up`, `unscrew the candle's lid` | moves that Opus has worked out before |
 | `let's play noughts and crosses`, `draw a Christmas tree` | games that lie ready in `moves/`. There are dominoes too, and it can copy what you build |
 | anything else | wakes Opus |
 
-You can go on talking while it moves. `no, on the green one` changes what it is doing within about two seconds, and `when you're done, hand me the
+You can go on talking while it moves. `no, on the yellow one` changes what it is doing within about two seconds, and `when you're done, hand me the
 pen` waits its turn. While Opus is at work, all that you say waits until it is done, and only Stop ends it.
 
 **To stop it:** the red button on the page, or F1, F2, F3, F4 or F6 in any window. `stop` in the box does it too. It holds where it is, with
@@ -69,7 +69,8 @@ shutting its jaws, it does without asking. Once you trust it, start it with `--n
 While it takes a thing by its name and puts it down, it watches the desk with every picture of the camera. When a hand reaches in, or that
 thing or its goal isn't where it lay, it stops, looks again and goes on from there. **Keep your hands away all the same.** It doesn't look for
 them in the last 2 cm over the desk, nor while it draws, plays dominoes, stands something up, unscrews or calibrates, nor in anything else
-that Opus has put together from single moves. And a fingertip is too small for it. If it keeps stopping for a hand that isn't there, with
+that Opus has put together from single moves. And it takes up to half a second to see a hand that comes in from the front, and never sees a
+fingertip. If it keeps stopping for a hand that isn't there, with
 the sun on the desk for instance, `--no-watch` makes it look only before it sets off.
 
 ## What it can't do

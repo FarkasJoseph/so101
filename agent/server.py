@@ -264,6 +264,13 @@ def until(done, skill):
         yield goals
 
 
+def save(file, what):
+    """All of it or nothing: the PC may freeze in the middle of a write."""
+    new = file.with_suffix(".new")
+    new.write_text(json.dumps(what, default=lambda v: np.round(v, 1).tolist()), "utf-8")
+    new.replace(file)
+
+
 class Upset(Refused):
     """Somebody has got in the way of what the arm was about to do."""
 
@@ -317,7 +324,7 @@ class Robot:
         self.names = None
         if args.names:
             from names import Names
-            self.names = Names(self.hands, bus if self.sim else None)
+            self.names, self.looks = Names(self.hands, bus if self.sim else None), ThreadPoolExecutor(1)
         self.log = Path(args.log or HERE / "logs" / time.strftime("%Y-%m-%d_%H%M%S"))
         self.log.mkdir(parents=True, exist_ok=True)
         self.typist, self.program = None, ""
@@ -382,7 +389,7 @@ class Robot:
             self.last = self.camera()
         except OSError as gone:  # with the picture before that, or nobody would hear of it
             self.say(gone)
-        picture, text, snaps, self.snaps = jpeg(self.last, 70 if self.snaps else 90), "\n".join(self.said)[-8000:], self.snaps[-4:], []  # over 1 MB it wouldn't get through
+        picture, text, snaps, self.snaps = jpeg(self.last, 70 if self.snaps else 90), "\n".join(self.said)[0 if tool == "look" else -8000:], self.snaps[-4:], []  # over 1 MB it wouldn't get through
         for i, im in enumerate([picture, *snaps]):
             (self.log / f"{self.calls:03d}{f'_{i}' * (i > 0)}.jpg").write_bytes(im.data)
         line = dict(at=time.strftime("%Y-%m-%d %H:%M:%S"), tool=tool, asked=asked, said=text, picture=f"{self.calls:03d}.jpg")
@@ -450,6 +457,7 @@ class Robot:
     def calm(self):
         """Waits until whoever does something on the desk is done: at once if a watcher says so, or else when nothing has changed there for a second."""
         if watch := self.names and self.names.watch:
+            watch.quiet = 0  # what somebody has just begun may not have come in yet
             while watch.busy():
                 self.wait(.03)
             return
@@ -528,7 +536,7 @@ class Robot:
             line = [f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename == "<program>"] or [getattr(e, "lineno", "?")]
             self.say(f"Line {line[-1]}: {e if isinstance(e, Refused) else repr(e)}. The program ended there.")
         if world["notes"] or notes.exists():
-            notes.write_text(json.dumps(world["notes"], default=lambda v: np.round(v, 1).tolist()), "utf-8")
+            save(notes, world["notes"])
         self.fold()
         if self.hands.holding():
             self.say(f"The arm still holds what is about {self.hands.held.wide:.0f} mm wide.")
@@ -629,6 +637,8 @@ class Robot:
         if not self.eye:
             raise Refused("the camera isn't calibrated yet: calibrate() first")
         self.hands.held or self.cool()  # what it holds comes down first
+        if self.names:
+            self.memory.did = self.memory.acted = self.memory.order  # so what pick() moves counts as well
         if self.page:
             self.page.aim(self.last, points, shapes)
         if self.args.ask:
@@ -640,10 +650,12 @@ class Robot:
         if self.page:
             self.begin("wait for you")
             pressed = self.page.button(label)
-            while not pressed() and not self.hands.stopped:
+            while not pressed() and not self.hands.stopped and not self.hands.enough:
                 time.sleep(.2)
                 self.hands.grip.tick()
             self.page.offer = None
+            if self.hands.enough and not pressed():
+                raise Left
 
     def mm(self, pixel, high=0, wrist=False):
         """wrist: the pixel is in the last snap(wrist=True)."""
@@ -713,16 +725,24 @@ class Robot:
             return self.hands.kin.fk(watch.joints())[0][2] > up + CLEAR
         while not high():  # it still has to come up from where it took the thing
             yield {}
+        look = None
         while high():
             if why := watch.upset(name):
                 raise Upset(why)
+            if not look or look.done():  # SAM 3 is slower, but it knows a hand of which the watcher sees too little
+                if look and look.result():
+                    self.names.hand, self.names.im = True, None  # until a new look says that it has gone
+                    raise Upset("there is a hand in the arm's reach")
+                self.names.held = self.hands.tip() if self.hands.held else None
+                look = self.looks.submit(self.names.reached, self.webcams[0].im)
             yield {}
 
     def replan(self, why, plan, name):
         """After an Upset: goes on at once if a hand has only passed by. Otherwise it gets out of the way, but only as far as it has to, looks again and goes on."""
         self.say(f"It stopped on the way, because {why}")
         self.calm()
-        if self.names.watch.untouched(name):
+        self.memory.did = None  # what else has moved since, somebody did
+        if not self.names.hand and self.names.watch.untouched(name):
             return plan()
         self.home(seen=name)
         try:
@@ -946,18 +966,18 @@ class Robot:
     def about(self, name, note, size=None):
         known = self.names.met.setdefault(name, {})
         known.update(note=note, size=size or known.get("size"))
-        self.things.write_text(json.dumps(self.names.met), "utf-8")
+        save(self.things, self.names.met)
         self.say(f"about: it remembers the {name}: {note}")
 
     def called(self, name, at):
         self.fresh().called(name, at)
-        self.things.write_text(json.dumps(self.names.met), "utf-8")
+        save(self.things, self.names.met)
         self.say(f"called: that is the {name} from now on")
 
     def learn(self, held):
         self.names.learn(held)
         self.memory.takes(self.names, held)
-        self.things.write_text(json.dumps(self.names.met), "utf-8")
+        save(self.things, self.names.met)
 
     def outline(self, name, at=None, wrist=False):
         thing = self.names.close(self.wrist(), self.carried(), name, self.hands.tip()[:2]) if wrist else self.fresh().find(name, at)
@@ -1019,6 +1039,8 @@ class Robot:
             self.hands.run(alongside(self.hands.reach(there), self.mind(None, None, -np.inf)))
         except Upset:  # their hand is there already: then right where it is
             pass
+        if not self.hands.holding():
+            raise Refused(f"it lost the {name} on the way there")
         self.say(f"give: somebody can pull at the {name} now")
         if not self.hands.run(self.hands.tug(60)):
             self.put("at", self.room(100))

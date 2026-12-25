@@ -146,6 +146,7 @@ class Watch:
         """joints(): the arm's newest angles (deg), as somebody else has read them: only one thread can ask the servos."""
         self.hands, self.arm, self.joints, self.past, self.things, self.lock = hands, Arm(hands.kin), joints, deque(maxlen=20), {}, threading.Lock()
         self.eye, self.quiet, self.hand_in = None, 0, deque(maxlen=2 * SURE - 1)  # for how many pictures nothing has moved, and in which of the last ones a hand was in
+        self.mistaken = None  # the thing in the jaws, if it is so large that it has passed for a hand
 
     def through(self, eye):
         """From now on pictures are from there."""
@@ -171,9 +172,11 @@ class Watch:
         bright = cv2.log(bright + 1) * seen
         return cv2.merge([(a - 128) * by, (b - 128) * by, bright - near(bright) / (near(seen) + 1e-6) * seen])
 
-    def know(self, im, eye, outlines):
-        """How the desk is, by a new look, while the arm stands still. outlines: of all that lies there, on sight.py's map."""
+    def know(self, im, eye, outlines, hand=False):
+        """How the desk is, by a new look, while the arm stands still. outlines: of all that lies there, on sight.py's map. hand: whether that look has seen one."""
         with self.lock:
+            if self.hand and not hand:
+                self.mistaken = self.hands.held
             if eye is not self.eye:
                 self.through(eye)
             open, _ = self.open([np.array(self.joints())])
@@ -236,7 +239,7 @@ class Watch:
     @property
     def hand(self):
         """Is there one in the arm's reach?"""
-        return sum(self.hand_in) >= SURE
+        return sum(self.hand_in) >= SURE and not (self.mistaken and self.mistaken is self.hands.held)
 
     def awake(self):
         if self.hands.clock.perf_counter() - self.when > 1:
@@ -247,22 +250,27 @@ class Watch:
         self.awake()
         return self.quiet < (30 if self.hand else 6)
 
+    def thing(self, name):
+        """What it follows under that name. A place can be a pixel too, and there is nothing to follow there."""
+        return self.things.get(name) if isinstance(name, str) else None
+
     def upset(self, name):
         """What speaks against going on to that thing, if anything does."""
         self.awake()
         if self.hand:
             return "there is a hand in the arm's reach"
-        thing = self.things.get(name)
+        thing = self.thing(name)
         if thing and thing.left >= SURE:
             return f"the {name} " + ("has moved" if thing.signs >= SURE else "isn't where it lay")
 
     def sees(self, name):
         """Is all of that thing in sight now, wherever it lies?"""
-        return name in self.things and self.things[name].whole >= SURE
+        thing = self.thing(name)
+        return thing is not None and thing.whole >= SURE
 
     def untouched(self, name):
         """Does that thing lie as at the last look, and all else that is in sight, with no hand near it?"""
-        return not self.hand and self.sees(name) and not self.things[name].left and not cv2.morphologyEx(np.uint8(self.changed), cv2.MORPH_OPEN, ones(5)).any()  # cables are thinner
+        return not self.hand and self.sees(name) and not self.thing(name).left and not cv2.morphologyEx(np.uint8(self.changed), cv2.MORPH_OPEN, ones(5)).any()  # cables are thinner
 
     def run(self, camera):
         """For a thread of its own: every picture of that webcam, as soon as it is there."""

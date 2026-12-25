@@ -27,7 +27,7 @@ page shows who hands what to whom, and what each of them thinks:
   stop, look, and go there
 - `swap the eraser and the glue stick`, and in the middle of that `no, the compass instead of the glue stick`
 - `undo that`, and then `where was the compass before?`
-- `put the blue case on the note`, for something that it has no name for
+- `put the blue case on the note`, for something that it has no name for: Opus points it out, and from then on that is its name
 - `put the four things in a row, from short to long`. No layer below has a move for that, so Opus wakes up, and you can read what it is told and what it writes
 - five games, with what to lay where: `agent/logs/today/GUIDE.md`, on this PC only
 
@@ -259,7 +259,8 @@ The night to the 25th
 - At 03:24 you said stop, so the arm is folded in front of its base with all motors off, and both cameras are off.
 - With ten agents at work this PC came within 2 GB of the most memory that Windows gives out. Everything heavy goes through a queue now.
 - I put tonight's projects together into one version before their critics were all done, so that you can try it today. It passed all the usual jobs in simulation, and the real start command
-  ran with simulated servos and webcams.
+  ran with simulated servos and webcams. Then five readers looked for what such runs don't show. They found about 25 faults, and those that you could meet today are mended.
+- Haiku no longer guesses which thing you mean by its colour: it took the wrong one in 7 of 15 tries. Opus looks instead, which takes longer.
 - Left and right are the arm's own for all three layers, as you asked on the 24th. Opus used to go by the picture, and so it once put a thing on the wrong side.
 - Speech waits for your yes, because it would listen all the time.
 - The arm's README is new. The older ways to use it are in `agent/MORE.md`.
