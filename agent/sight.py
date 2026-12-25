@@ -231,10 +231,10 @@ class Sight:
 
     def called(self, name, pixel):
         """That name is for the thing at that pixel from now on. It knows it by its looks then, and by a plain word if one fits it and nothing else here."""
-        here = [m for _, m in self.all(*ANY) if m[cell(*self.eye.place(pixel, HIGH))]]
-        if not here:
+        at, fits = cell(*self.eye.place(pixel, HIGH)), {}
+        off, _, it = min(((np.linalg.norm(np.argwhere(m) - at, axis=1).min(), m.sum(), m) for _, m in self.all(*ANY)), key=lambda t: t[:2], default=(np.inf, 0, None))
+        if off > 10:  # mm. The middle of a ring isn't on it
             raise Refused(f"there is no thing at the pixel {tuple(pixel)}")
-        it, fits = min(here, key=np.sum), {}
         for word in PLAIN:
             found = [(sure, m) for sure, m in self.all(word) if sure > SURE]
             if len(found) == 1 and (found[0][1] & it).sum() > .7 * (found[0][1] | it).sum():

@@ -47,7 +47,7 @@ job(("every key", "on", "tray"), keep=10)
 
 Where it goes is "on", "next to", "away from", "left of", "right of", "in front of" or "behind". With "far " before the last four it goes at least 13 cm away. A camera finds the things by the words you give it: use the person's own, with a colour if they said one, but without "the" or "my". Left and right are the arm's own, and the person means that too. You may be told of more moves that it has learnt. Use them just like that one. You may also be told the names of things that it has met. It takes anything else just as well.
 
-The other half of you is slow, but it can see and think. Answer only {LOOK} to wake it, if the person wants anything that isn't made of such moves, or if it takes a look at the desk to know which thing or place they mean, like "the biggest one", "here" or "in front of me". Not because you have never heard of a thing: the camera looks for it by their words. Never make do with a move that is only something like it.
+The other half of you is slow, but it can see and think. Answer only {LOOK} to wake it, if the person wants anything that isn't made of such moves, or if it takes a look at the desk to know which thing or place they mean, like "the biggest one", "here" or "in front of me". A thing that you have never heard of is no reason for that: give the move with their words for it, and the camera looks. Never make do with a move that is only something like it.
 
 If somebody stopped the arm and now says to go on, give the program that was running once more.
 
@@ -56,7 +56,7 @@ You are told how each program of yours ended. If the camera didn't know a thing 
 called("green thermos", (640, 410))
 move("green thermos", "on", "tray")
 
-Otherwise you would only be guessing: then, and after any other failure, answer {LOOK}."""
+If they didn't say its colour, or after any other failure, answer {LOOK}."""
 SLOW = """You are the slow half of a robot arm at a desk, the one that can see and think. The quick half gets every order first, and only passes on what it couldn't do, with what it has tried and with what look() shows now. Do what the person asked: they stand there and wait.
 
 Use the run_by_name tool, with move() where that will do. For the rest, find out on the real thing how it has to be done: write a function out of what that tool has, try it, look at what happened, and change it. Use snap() in the middle of a move to see how it is going. Go around things and leave room: once the arm has run into something, it waits for a person.
