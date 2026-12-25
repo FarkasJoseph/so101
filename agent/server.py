@@ -324,7 +324,7 @@ class Robot:
         self.names = None
         if args.names:
             from names import Names
-            self.names = Names(self.hands, bus if self.sim else None)
+            self.names, self.looks = Names(self.hands, bus if self.sim else None), ThreadPoolExecutor(1)
         self.log = Path(args.log or HERE / "logs" / time.strftime("%Y-%m-%d_%H%M%S"))
         self.log.mkdir(parents=True, exist_ok=True)
         self.typist, self.program = None, ""
@@ -725,9 +725,16 @@ class Robot:
             return self.hands.kin.fk(watch.joints())[0][2] > up + CLEAR
         while not high():  # it still has to come up from where it took the thing
             yield {}
+        look = None
         while high():
             if why := watch.upset(name):
                 raise Upset(why)
+            if not look or look.done():  # SAM 3 is slower, but it knows a hand of which the watcher sees too little
+                if look and look.result():
+                    self.names.hand, self.names.im = True, None  # until a new look says that it has gone
+                    raise Upset("there is a hand in the arm's reach")
+                self.names.held = self.hands.tip() if self.hands.held else None
+                look = self.looks.submit(self.names.reached, self.webcams[0].im)
             yield {}
 
     def replan(self, why, plan, name):
@@ -735,7 +742,7 @@ class Robot:
         self.say(f"It stopped on the way, because {why}")
         self.calm()
         self.memory.did = None  # what else has moved since, somebody did
-        if self.names.watch.untouched(name):
+        if not self.names.hand and self.names.watch.untouched(name):
             return plan()
         self.home(seen=name)
         try:

@@ -4,6 +4,7 @@ of the desk seen from above, a pixel for each mm. Nothing in here knows any thin
 It needs vla/'s environment and an Nvidia card with 3 GB to spare. The first time it downloads SAM 3's small text half (2 GB,
 https://huggingface.co/vil-uob/sam3-litetext-s0) and https://huggingface.co/depth-anything/Depth-Anything-V2-Small-hf (100 MB).
 """
+import copy
 import threading
 from contextlib import contextmanager
 from itertools import batched
@@ -201,6 +202,13 @@ class Sight:
         """Is there a hand in the arm's reach?"""
         hands = [np.argwhere(m).mean(0) - BASE for name in HAND for s, m in self.all(name) if s > SURE and (m & self.inside).any()]
         return any(self.held is None or np.linalg.norm(at - self.eye.place(self.eye.pixel(self.held), HIGH)) > 60 for at in hands)
+
+    def reached(self, im):
+        """The same in a newer picture, for another thread: what the last look has found stays as it is."""
+        now = copy.copy(self)
+        now.asked = HAND
+        now.see(im)
+        return now.reaching()
 
     def glance(self, im, eye):
         """Once a second while the arm is idle: looks as soon as the desk is quiet, so that the next job can begin at once."""
