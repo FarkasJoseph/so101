@@ -203,7 +203,7 @@ function rows(t) {  // the lines of the log: [class, who to whom, from, to, the 
     for (let i = 0, n; i < p.steps.length; i += n) {
       const [from, what] = p.steps[i];
       for (n = 1; p.steps[i + n]?.[1] === what;) n++;  // the same again and again is one line
-      const same = p.steps.slice(i, i + n), said = [...new Set(same.flatMap(([, , note]) => note.replace(/^Line \d+: |\.$/gm, "").split("\n")))].filter(note => note);
+      const same = p.steps.slice(i, i + n), said = [...new Set(same.flatMap(([, , note]) => note.replace(/^Line \d+: |(?<!\.)\.$/gm, "").split("\n")))].filter(note => note);
       kept.push(...said.filter(note => note.startsWith("for next time")));
       const none = said.filter(note => note.startsWith("no ")), notes = said.filter(note => !kept.includes(note) && !(none.length > 3 && none.includes(note)));
       if (none.length > 3) notes.push(`${none.length} other names not found`);

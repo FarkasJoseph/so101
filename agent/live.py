@@ -73,7 +73,7 @@ SHORT = [  # what server.py and typist.py say, as short as the page wants it. No
      r"holding it where it is \1. The code remembers this grip: \2 have held so far"),
     (r"jaws: (.*) It has held (.*) times so far", r"\1 The code remembers this grip: \2 have held so far"),
     (r"feel: nothing was in its way", "it got there without touching anything"),
-    (r"job: all \d+ are so already.*", "checked in a new picture, all right already: nothing left to move"),
+    (r"job: all \d+ are so already.*", "checked in a new picture, all right: nothing left to move"),
     (r"job: all \d+ are so.*", "checked in a new picture, all right"),
     (r"move: in a new picture (.*) lies ", r"checked in a new picture: \1 lies "),
     (r"(.*)\. The (program ended there|next program first).*", r"\1"),
@@ -213,7 +213,7 @@ def outcome(said, facts, holds):
     lines = [line for line in said.splitlines() if not line.startswith(("There is a hand", "It stopped on the way"))] or ["The desk now:"]
     moved = {m[1]: short(f"{m[1]} {m[2]}") for m in re.finditer("^move: in a new picture the (.*?) lies (.*)", said, re.M)}
     so, unsure = [*moved.values(), *(fact for fact, so in facts if so and "its own" not in fact)], [fact for fact, so in facts if so is None]
-    done, end, all_so = "Done, and checked in a new picture", short(lines[-1], SAYS), lines[-1].startswith("job: all ")
+    done, end, all_so = "Done, and checked in a new picture", short(lines[-1], SAYS), re.search("^job: all ", said, re.M)
     if all_so and not re.search("^(take|put|jaws): ", said, re.M):
         done = "That was so already, so nothing has moved"
     if lines[-1].startswith("Somebody stopped the arm"):
