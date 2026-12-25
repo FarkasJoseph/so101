@@ -3,8 +3,38 @@
 Five things: labs for the ETH lectures, a DIY mini π1 in sim, a look at viser and pyroki, Claude on the arm (your message at
 14:45), and the arm typing an email on your keyboard (19:46). At 22:43 you offered the real arm, your keyboard and two webcams
 for that last one, and at 01:44 on the 24th you said go. At 11:21 that day you gave me the arm, to let it play ([F](#plan)), and in
-the evening new things to learn ([G](#plan)). Branch `night-shift`, pushed at 04:46 and at 18:55 on the 24th when you said so. What came
-after that is only on this PC.
+the evening new things to learn ([G](#plan)). The work was done on branch `night-shift`, and on the 25th it went to `main`.
+
+## 25 December
+
+- **Dominoes on the real arm.** It stood five up and all five fell. A second round was cut short by the camera's cable.
+- **One program for dominoes is gone.** Opus puts `stand_up`, `push_over`, `drag`, `look_around` and `look_closer` together instead.
+- **Functions that a program defines now last for the whole job.** `code()` shows the source of one, or of a move that it knows,
+  and `change()` mends it.
+- **`Pick up the domino whose sum is 6 and place it on the note` worked 3 of 3 times, in simulation only.** Not tried on the
+  real arm.
+
+Local branches that are not merged. They are only on this PC, and the `grow-` ones are experiments that are not checked yet:
+
+- `grow-build`: builds a structure out of blocks from a sentence or a photo.
+- `grow-ears`: you say an order instead of typing it, and it hears a stop.
+- `grow-eyes`: stands still as long as a hand is there, and waits out a silent camera.
+- `grow-last`: the wrist's camera leads the gripper down to a thing.
+- `grow-last-on-build`: `grow-last` on top of an earlier `grow-build`.
+- `grow-last-on-next3`: an earlier part of `grow-last`, merged on `next3`.
+- `grow-lessons`: finds things by their looks too, and goes down the last 2 mm with `sink()`.
+- `grow-meddle`: tests whether a job gets done while a person meddles.
+- `grow-memory`: knows a thing again after losing it, and takes nothing else for one that is gone.
+- `grow-motion`: keeps the shape of a shown move, lets go more gently, and notices a slip at once.
+- `grow-rehearse`: runs Opus's program in the simulator and says what would come of it.
+- `grow-replica`: simulates a public test desk, with new moves to press, wipe and fold.
+- `grow-replica-on-night-shift`: `grow-replica` merged with `night-shift`.
+- `grow-room`: moves other things out of the way to make room.
+- `grow-touch`: weighs what it holds, and presses while it turns.
+- `lessons-merge`: unfinished work on names and looks, on the way to `grow-lessons`.
+- `lessons-wip`: an earlier state of the same.
+- `next`: an earlier try at faster motion.
+- `pyroki-try`: plans a way round a box with pyroki.
 
 ## Start here this weekend
 
@@ -119,7 +149,7 @@ B2 goes first, because training needs the hours.
       three times, because a motor that has stood still for a while reports its angle late. Fixed, and the simulation has it now
 - [x] E2. One page in Jarvis style for everything, with a Stop, the green button and a box to send it a text. `2870a76` to
       `6657cd3`. Since `7e13aaa` it shows both of the arm's cameras live. That part has only run with simulated cameras
-- [x] E3. Pick something up by looking. Your eraser, second try, 04:38. [Film](agent/logs/first_pick.mp4), on this PC only
+- [x] E3. Pick something up by looking. Your eraser, second try, 04:38. Film: `agent/logs/first_pick.mp4`, on this PC only
 - [x] E4. A calibration that fits the real arm. `f546b0b`: ten touches on the desk count most now, since the arm's idea of a
       place in the air is about a centimetre off from the one on the desk. Yours is in `calibration/eye.json`, made from
       last night's touches
@@ -133,7 +163,7 @@ B2 goes first, because training needs the hours.
       play, 255 good recordings and 28 that went wrong
 - [x] F2. A small model that learns from that. [vla/small.py](vla/small.py), `f1f111b`, `5f70fa0`. After 70 recordings and 23
       minutes of training it got 8 of 10 on your real arm, and after 129 it did 22 of 24 jobs in a row by itself. With Claude giving
-      the jobs it did two of two, in 41 s. [Film](agent/logs/films/small_model_by_itself.mp4), on this PC only
+      the jobs it did two of two, in 41 s. Film: `agent/logs/films/small_model_by_itself.mp4`, on this PC only
 - [x] F3. Something fast that notices when the desk changes, so that the arm never starts on an old picture. `a3d6edb`, plain code, about 50
       lines: it noticed the moved eraser in 47 of 47 pairs of today's pictures, with 2 false alarms in 45. In
       [a paper from last week](https://arxiv.org/abs/2612.26338) a small AI that hadn't been trained for it caught 20% of the problems.
@@ -142,7 +172,7 @@ B2 goes first, because training needs the hours.
       `agent/logs/research/`, on this PC only
 - [x] F5. Left of, right of, in front of, behind and far from the note, all as the arm sees it. `dd4eb69`. The small model followed three
       at first: with 196 recordings it did 22 of 22 jobs, on the note, right of it and far right of it.
-      [Film](agent/logs/films/small_model_12_of_12.mp4), on this PC only. With 255 it does all of them but behind: 17 of 18. Between 5 and 10
+      Film: `agent/logs/films/small_model_12_of_12.mp4`, on this PC only. With 255 it does all of them but behind: 17 of 18. Between 5 and 10
       recordings of a new word were enough. That one is `vla/runs/small_play` now, the other `small_play_196`
 - [x] F6. The scissors. Claude moves them by name now, takes them by the neck and turns them the way they should lie. They are never left to the
       small model, and only taken and put down closed
