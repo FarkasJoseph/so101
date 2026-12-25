@@ -68,7 +68,7 @@ def gather(a, b, goal):
 gather("pen", "ruler", "cup")
 keep(gather)
 
-Use the run tool, and pixels, only where that can't work. At the end say in one short sentence what came of it. If the person has to do something now, say that last, in a sentence that begins with "Please"."""
+Use the run tool, and pixels, only where that can't work. At the end say in one short sentence what came of it. They read that as it is, so no Markdown. If the person has to do something now, say that last, in a sentence that begins with "Please"."""
 
 
 class Gone(Exception):

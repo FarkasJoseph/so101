@@ -686,7 +686,7 @@ class Robot:
     def lay(self, spot, where, name, at=None, turn=None):
         while True:
             to, up, by = spot
-            self.aim(f"put it {where} the {name}", self.pixel(*to), shapes=[("", self.names.line(self.names.landed(to, by)))])
+            self.aim(f"put it {where} the {name}" if isinstance(name, str) else "put it down", self.pixel(*to), shapes=[("", self.names.line(self.names.landed(to, by)))])
             try:
                 tip = self.hands.run(alongside(self.hands.place(to, up, by), self.mind(name, self.names.find(name, at), up)))
                 break
@@ -772,7 +772,10 @@ class Robot:
                 continue
             tries[i] += 1
             aside |= {i} if away else set()
-            if tries[i] > (3 if callable(name) or self.names.one(name) == name else 12):
+            single = callable(name) or self.names.one(name) == name
+            if single and not away:  # done, but not checked yet: for the live page that is None
+                self.facts = [[fact, None if n == i else so] for n, (fact, so) in enumerate(self.facts)]
+            if tries[i] > (3 if single else 12):
                 raise Refused(f"job: that doesn't stay so: {facts[i]}")
         self.say(f"job: all {len(facts)} are so, in one picture")
 
@@ -781,7 +784,8 @@ class Robot:
         needn't fold back in between: it looks from where it is, and leaves out that one and all that it may hide."""
         if just is None:
             wrong = [(i, at) for i, f in enumerate(facts) for at in ([None] * (not f[0]()) if callable(f[0]) else self.fresh().wrong(*f))]
-            self.facts = [["a check of its own" if callable(f[0]) else f"{f[0]} {f[1]} the {f[2]}", i not in dict(wrong)] for i, f in enumerate(facts)]  # the live page ticks them off
+            says = ["a check of its own" if callable(f[0]) else f"{f[0]} {f[1]} the {f[2]}" if isinstance(f[2], str) else f"{f[0]} in its place" for f in facts]
+            self.facts = [[fact, i not in dict(wrong)] for i, fact in enumerate(says)]  # the live page ticks them off
             return wrong
         names = self.fresh(fold=False)
         return [(i, at) for i, f in enumerate(facts) if i != just and not callable(f[0]) for at in names.wrong(*f) if at is not None and not names.hides(f[0], at) and not names.hides(f[2])]

@@ -162,6 +162,7 @@ def moved(d, m):
 
 
 def short(line, by=SHORT):
+    line = re.sub(r"np\.float64\((.*?)\)", r"\1", line)
     for long, brief in by:
         line = re.sub("^" + long, brief, line, flags=re.S)
     return line
@@ -176,7 +177,7 @@ def outcome(said, facts):
     lines = said.splitlines()
     if lines[-1].startswith("job: "):
         so = ", ".join(fact for fact, _ in facts)
-        return "Done, and checked in a new picture" + f": {so}" * (not re.search(r"[(\[]|its own", so)) + "."  # not for pixels
+        return "Done, and checked in a new picture" + f": {so}" * ("its own" not in so) + "."
     moved = {m[1]: line for line in lines if (m := re.match("move: in a new picture the (.*?) lies ", line))}.values()
     return " ".join(sentence(short(line, SAYS)) for line in (moved if lines[-1] in moved else lines[-1:]))
 
