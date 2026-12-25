@@ -262,7 +262,10 @@ The night to the 25th
   ran with simulated servos and webcams. Then five readers looked for what such runs don't show. They found about 25 faults, and those that you could meet today are mended.
 - Haiku no longer guesses which thing you mean by its colour: it took the wrong one in 7 of 15 tries. Opus looks instead, which takes longer.
 - Left and right are the arm's own for all three layers, as you asked on the 24th. Opus used to go by the picture, and so it once put a thing on the wrong side.
-- Speech waits for your yes, because it would listen all the time.
+- Speech is built, on the branch `grow-ears`, and waits for your yes. You hold F8, say what you want and let go. The laptop writes it down itself, so only the words
+  go to Claude. I tested it with recordings, 139 of 140 right in a quiet room, and opened no microphone. The numbers are in `agent/logs/research/speech.html`, on this PC only.
+- I took the looks of the eraser, the teal case and the small box out of `agent/things.json`. All three had those of the pale case, so the arm would have mixed them up. It
+  learns them again when it sees them. The file from before is `agent/logs/things_before_25_dec.json`.
 - The arm's README is new. The older ways to use it are in `agent/MORE.md`.
 - `swap()` and the five games are in git, though it otherwise leaves out `agent/moves/`.
 
@@ -417,3 +420,4 @@ then it's 0 of 38.
   32 MB for each table and used 3; that's fixed in `e2e5b02`.
 - 16:53: my own tests filled the memory to 61.4 of 62.1 GB. I stopped them before anything went down, and since then a small
   script stops my tests when memory runs short.
+- 09:53 on the 25th: one of my reviewers' tests kept 6 GB and left the PC with 0.2 GB free. I stopped it.
