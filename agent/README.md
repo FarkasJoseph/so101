@@ -168,7 +168,7 @@ is up to you.
 ## On the real arm
 
 **Typing, picking and placing have run on the real arm.** On its second day it moved my eraser around by itself for an hour and a half, and
-255 of 283 times that went well. It puts things down about 4 mm from where they should go, now and then 10. A small model that it taught itself with that
+255 of 283 times that went well. It puts things down about 5 mm from where they should go, now and then 11. A small model that it taught itself with that
 has run on it too, with Claude giving it the jobs ([`vla/`](../vla/README.md)). Pushing, stacking, the drawer and
 the mini π1 have only moved a simulated arm, through the same code.
 

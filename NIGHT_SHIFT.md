@@ -19,9 +19,11 @@ uv run --project vla agent/server.py --real --camera USB --wrist Innomaker --pol
 claude --mcp-config agent/mcp.json                                                                          # in a second terminal
 ```
 
-Say `put the pink eraser on the note with the small model`, or `right of the note`, or `far right of the note`. Right is the arm's
-right, so in the picture it's left. Then lay the eraser somewhere else, up to 20 cm from the card on the arm's right, and say it again.
-Today it did 12 of 12 jobs in a row. [vla/README.md](vla/README.md) says how to teach it another thing.
+Lay the eraser beside the card and say `put the pink eraser on the note with the small model`. Then press the green button on the page: twice
+for the first job, once for each one after that. From the note you can send it `left of the note`, `right of the note`, `in front of the
+note`, `far left of the note` and `far right of the note`, and back. That is as the arm sees it, so its left is the picture's right, and in
+front is further away from it. Today it did 17 of 18 such jobs by itself. Keep your phone and hands out of the high camera's picture, and
+cables off the desk: those are what it stumbled over. [vla/README.md](vla/README.md) says how to teach it another thing.
 
 **2. Claude on the arm.** The same without `uv run --project vla` and `--policy`:
 
@@ -31,7 +33,7 @@ uv run agent/server.py --real --camera USB --wrist Innomaker
 
 Ask for something, like `put the cap on the card`. The page shows what it aims at, and you press the green button for each move, or
 start it with `--no-ask` and it doesn't wait. It works best with things 1 to 4 cm wide, 13 to 25 cm in front of the arm or to its right: the
-folded arm hides what is on its left from your camera. Expect it to be off by about 4 mm, now and then by 10. If the high camera has moved, or it keeps
+folded arm hides what is on its left from your camera. Expect it to be off by about 5 mm, now and then by 11. If the high camera has moved, or it keeps
 missing the same way, say `calibrate the camera` (two minutes, on a bare desk).
 
 Since today it watches the desk: move something while Claude thinks, and the arm doesn't start on the old picture. And you can say
@@ -50,10 +52,10 @@ Add `--sim` to try one on a simulated arm first. Each has 4 to 14 lines for you 
 
 **4. Typing again:** unplug the wrist camera first, because the wrist has to turn further for it than that cable goes, and start the
 arm with only `uv run agent/server.py --real`. Then put the keyboard back, 13 cm between the arm's base and the space bar. The arm has to
-be shown four or five keys first, and the page says when.
+be shown five keys first, and the page says when.
 
 **5. The mini π1 on the real arm**, if you cut some coloured paper: cubes of about 24 mm and squares of 5 cm, in red, green, blue or
-yellow. Same as 2 with `--policy pi/runs/final-varied/model.pt`, then `calibrate the camera` once, so that Claude can mark the
+yellow. Same as 2 with `--policy pi/runs/final-varied/model.pt --eye calibration/eye_pi1.json`, then `calibrate the camera` once, so that Claude can mark the
 fingers in the wrist's picture. Then `put the red cube on the blue pad with the small model`. It only ever saw simulated rooms, and it
 likes to turn the wrist further than the camera's cable goes, so take this one as an experiment.
 
@@ -130,12 +132,12 @@ B2 goes first, because training needs the hours.
       While the arm moves nothing watches yet. A reviewer showed that it can be done, on today's films
 - [x] F4. The open π1, the man who "solved" JEPA, and "think slow, act fast": read, and nothing to install. The notes are in
       `agent/logs/research/`, on this PC only
-- [ ] F5. Left of, right of, in front of, behind and far from the note, all as the arm sees it. `dd4eb69`. The small model follows three
-      of the words so far: it did 12 of 12 jobs by itself, on the note, right of it and far right of it.
-      [Film](agent/logs/films/small_model_12_of_12.mp4), on this PC only. A newer one, `vla/runs/small_play_255`, also aims left of, far
-      left of and in front of the note, on recorded pictures. It hasn't moved the arm yet: that waits for you
+- [x] F5. Left of, right of, in front of, behind and far from the note, all as the arm sees it. `dd4eb69`. The small model followed three
+      at first: with 196 recordings it did 22 of 22 jobs, on the note, right of it and far right of it.
+      [Film](agent/logs/films/small_model_12_of_12.mp4), on this PC only. With 255 it does all of them but behind: 17 of 18. Between 5 and 10
+      recordings of a new word were enough. That one is `vla/runs/small_play` now, the other `small_play_196`
 - [ ] F6. The scissors. A script picked them up by the neck and laid them down about 1 cm from where it aimed. Claude hasn't had them yet
-- [x] F7. Put things down where they should go: typically 4 mm off now, and 9 before. `f66d21f`, `3c424b8`, `28e1f09`. The desk's height
+- [x] F7. Put things down where they should go: typically 5 mm off now, and 9 before. `f66d21f`, `3c424b8`, `28e1f09`. The desk's height
       was wrong on the arm's left, and the printed fingers bend when they squeeze, so the arm took the eraser for 15 mm wide when it is 22
 - [x] F8. A second review of the day's code. `78a805e`, `147c653`, `d6aea46`. The worst it found was that a program that waited for
       **Go on** could still start on an old picture
