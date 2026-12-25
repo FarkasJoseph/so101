@@ -143,6 +143,9 @@ left and z over the desk, for the middle between the ends of its two fingers, as
 
 outline(name, at=None, wrist=False)  How a thing lies: a dict of x, y, long, wide, high, and turn: the direction of its long side, deg from x towards y, and to its
                          thin end if it has one, like the blades of scissors. wrist: by the wrist's camera, from 10 cm over the thing: go there first
+outlines(name, wrist=False)  The same for all of that name, the nearest first. wrist: what the wrist's camera sees from here, also beyond the desk camera's
+                         picture, to 45 cm. whole: all of it is in the picture. alone: no other one touches it
+bare(places)             Whether the wrist's camera sees bare desk at each of [(x, y), ...]: True, False, or None if that is out of its picture
 reach(x, y, z, tilt=0, roll=-90)  Go there, with what it holds. tilt: 0 points the fingers straight down and 90 straight ahead, away from the base. What
                          pointed ahead on a thing it holds points up then. Level it gets 27 to 36 cm out, with z over 45. Pointing down it gets up to
                          z 110 at 12 cm from its base, 160 at 20 and 130 at 30. roll: the wrist, -110 to
@@ -265,6 +268,14 @@ def until(done, skill):
         yield goals
 
 
+def definitions(program):
+    """{name: source} of the functions and imports of a program."""
+    try:
+        return {getattr(n, "name", None) or ast.unparse(n): ast.get_source_segment(program, n) for n in ast.parse(program).body if isinstance(n, (ast.FunctionDef, ast.Import, ast.ImportFrom))}
+    except SyntaxError:  # it is about to be told
+        return {}
+
+
 def save(file, what):
     """All of it or nothing, also when the PC freezes right after this."""
     with open(new := file.with_suffix(".new"), "w", encoding="utf-8") as f:
@@ -330,7 +341,7 @@ class Robot:
             self.names, self.looks = Names(self.hands, bus if self.sim else None), ThreadPoolExecutor(1)
         self.log = Path(args.log or HERE / "logs" / time.strftime("%Y-%m-%d_%H%M%S"))
         self.log.mkdir(parents=True, exist_ok=True)
-        self.typist, self.program = None, ""
+        self.typist, self.program, self.defined = None, "", {}  # defined: what the programs for this order have, as source
         self.steps, self.facts = [[time.time(), "", []]], []  # for the live page: [since when, what it does, what it said about that], and [what it sees to, is it so]. None: nobody has looked
         self.then, self.wanted = "", False  # what it does next, and whether somebody waits for it to end its watching
         if not self.sim and args.wrist is None:  # for the keys the wrist has to turn further than the camera's cable goes
@@ -524,8 +535,8 @@ class Robot:
         if self.wrist:
             world |= dict(demo=self.demo, miss=self.miss)
         if self.names:
-            world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, practice=self.practice, keep=self.keep, about=self.about, called=self.called, back=self.back, moved=self.moved,
-                          changed=self.news, give=self.give, outline=self.outline, reach=self.reach, feel=self.feel, stroke=self.stroke, twist=self.twist, sink=self.sink,
+            world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, practice=self.practice, code=self.code, change=self.change, keep=self.keep, about=self.about, called=self.called, back=self.back, moved=self.moved,
+                          changed=self.news, give=self.give, outline=self.outline, outlines=self.outlines, bare=self.bare, reach=self.reach, feel=self.feel, stroke=self.stroke, twist=self.twist, sink=self.sink,
                           jaws=self.jaws, snap=self.snap)
             for f in self.moves.glob("*.py"):
                 exec(compile(f.read_text("utf-8"), f.name, "exec"), world)
@@ -534,14 +545,19 @@ class Robot:
             world["write"] = self.write
         notes = self.things.with_name("notes.json")
         world["notes"] = json.loads(notes.read_text("utf-8")) if notes.exists() else {}
-        self.given = dict(world)
+        self.given, self.world = dict(world), world
         try:
+            for name, code in self.defined.items():  # by the earlier programs for this order
+                exec(compile(code, name, "exec"), world)
+            self.defined |= definitions(program)
             if names:
                 self.fresh()
             exec(compile(program, "<program>", "exec"), world)
         except (Exception, SystemExit) as e:
-            line = [f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename == "<program>"] or [getattr(e, "lineno", "?")]
-            self.say(f"Line {line[-1]}: {e if isinstance(e, Refused) else repr(e)}. The program ended there.")
+            trace = traceback.extract_tb(e.__traceback__)
+            line = [f.lineno for f in trace if f.filename == "<program>"] or [getattr(e, "lineno", "?")]
+            inside = [f", line {f.lineno} of {f.name}()" for f in trace if f.filename in self.defined]
+            self.say(f"Line {line[-1]}{''.join(inside[-1:])}: {e if isinstance(e, Refused) else repr(e)}. The program ended there.")
         if world["notes"] or notes.exists():
             save(notes, world["notes"])
         self.fold()
@@ -982,15 +998,32 @@ class Robot:
             return got
         return run
 
+    def code(self, skill):
+        """The source of a function that a program for this order has defined, or of a move that it knows."""
+        kept = self.moves / f"{skill.__name__}.py"
+        if skill.__name__ not in self.defined and not kept.exists():
+            raise Refused(f"there is no source of {skill.__name__}(): it is built in")
+        return self.defined.get(skill.__name__) or kept.read_text("utf-8")
+
+    def change(self, skill, old, new):
+        """The same with another piece in place of one. A move that it knows stays as it was in its file, until keep()."""
+        if (times := self.code(skill).count(old)) != 1:
+            raise Refused(f"change: that piece is in {skill.__name__}() {times} times, not once")
+        self.defined[skill.__name__] = code = self.code(skill).replace(old, new)
+        exec(compile(code, skill.__name__, "exec"), self.world)
+
     def keep(self, skill):
-        source = {n.name: ast.get_source_segment(self.program, n) for n in ast.parse(self.program).body if isinstance(n, ast.FunctionDef)}
+        source = {name: code for name, code in self.defined.items() if "def " in code}
         if skill.__name__ not in source or not skill.__doc__:
-            raise Refused("keep() is for a function of this very program, with a line that says what it does")
+            raise Refused("keep() is for a function that you have written or changed for this order, with a line that says what it does")
         exec(source[skill.__name__], alone := dict(self.given))  # as all later programs will
         if lost := {n for n in skill.__code__.co_names if n in skill.__globals__ and n not in alone}:
             raise Refused(f"keep: a later program won't have {', '.join(sorted(lost))}: put that into the function")
         self.moves.mkdir(exist_ok=True)
-        (self.moves / f"{skill.__name__}.py").write_text(source[skill.__name__] + "\n", "utf-8")
+        file = self.moves / f"{skill.__name__}.py"
+        if file.exists():
+            file.replace(file.with_suffix(".before"))  # in case the new one is worse
+        file.write_text(source[skill.__name__].strip() + "\n", "utf-8")
         self.say(f"keep: it knows {skill.__name__} from now on: {skill.__doc__}")
 
     def about(self, name, note, size=None):
@@ -1012,6 +1045,16 @@ class Robot:
     def outline(self, name, at=None, wrist=False):
         thing = self.names.close(self.wrist(), self.carried(), name, self.hands.tip()[:2]) if wrist else self.fresh().find(name, at)
         return thing.outline()
+
+    def outlines(self, name, wrist=False):
+        if not wrist:
+            return sorted([t.outline() for t in self.fresh().things(name)], key=lambda o: np.hypot(o["x"], o["y"]))
+        self.wait(.25)  # until it has stopped swinging
+        return self.names.round(self.wrist(), self.carried(), name)
+
+    def bare(self, places):
+        self.wait(.25)
+        return self.names.bare_at(self.wrist(), self.carried(), places)
 
     def reach(self, x, y, z, tilt=0, roll=-90):
         self.aim(f"go to {z / 10:.0f} cm over the desk" + ", with the gripper level" * (tilt > 60), self.pixel(x, y, z))
@@ -1240,6 +1283,7 @@ def serve(robot, pool):
         async def order(words: str):
             """For the quick half, before it does anything: what the person has said. All programs from then on are for that, so back() can undo them together."""
             robot.memory.asked(words)
+            robot.defined = {}
 
         @mcp.tool()
         async def moved(name: str | None = None):

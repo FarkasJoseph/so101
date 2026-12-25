@@ -161,6 +161,37 @@ class Sight:
             raise Refused(f"the wrist's camera can't see any {name} from here")
         return min(found, key=lambda t: np.linalg.norm(t.at - near))
 
+    def round(self, im, eye, name):
+        """How all of that name lies in a picture from the wrist's camera, the nearest to the arm first: as Thing.outline() says it, but also where the desk's camera
+        and the map end. whole: whether it is all in the picture. alone: whether none of the others touches it."""
+        high, out = min(self.size(name) or [HIGH]), []
+        with self.other(im, eye):
+            masks = [m for s, m in self.fits_in([name])[0] if s > SURE and m.sum() > 200]
+        for m in masks:
+            edge = max(cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea)[:, 0]
+            top, foot = [cv2.convexHull(np.float32([eye.place(p, z) for p in edge[::len(edge) // 60 + 1]])) for z in (high, 0)]
+            if np.hypot(*top[:, 0].T).max() > REACH:  # so far off, or so near the camera, a pixel says little
+                continue
+            size, both = cv2.intersectConvexConvex(top, foot)  # its sides stick out towards the camera in one, and away from it in the other
+            box = (x, y), (long, wide), turn = cv2.minAreaRect(both if size > 60 else top)
+            if long < wide:
+                long, wide, turn = wide, long, turn + 90
+            whole = bool(edge.min() > 3 and (edge.max(0) < np.array(eye.size) - 4).all())
+            lies = {k: round(float(v)) for k, v in dict(x=x, y=y, long=long, wide=wide, high=high, turn=(turn + 90) % 180 - 90, same=180).items()}
+            out.append((lies | dict(whole=whole), (box[0], (box[1][0] + 5, box[1][1] + 5), box[2])))
+        for lies, box in out:
+            lies["alone"] = not any(cv2.rotatedRectangleIntersection(box, other)[0] for _, other in out if other is not box)
+        return sorted([lies for lies, _ in out], key=lambda o: np.hypot(o["x"], o["y"]))
+
+    def bare_at(self, im, eye, places):
+        """Whether a picture from the wrist's camera shows bare desk at each of those places (mm). None: it doesn't show that place."""
+        with self.other(im, eye):
+            desk = np.any([np.zeros(im.shape[:2], bool), *[m > 0 for got in self.fits_in(DESK) for s, m in got if s > SURE]], axis=0)
+        x, y = np.asarray(places, float).T
+        u, v = np.rint(eye.pixel(np.c_[x, y, level(eye.desk, x, y)])).astype(int).T
+        shown = (u >= 0) & (v >= 0) & (u < eye.size[0]) & (v < eye.size[1])
+        return [bool(desk[j, i]) if s else None for i, j, s in zip(u, v, shown)]
+
     def closer(self, im, eye, name, was):
         """How far that thing is from where it was thought to be (mm), by a picture from the wrist's camera, which may miss a part of it."""
         with self.other(im, eye, name, *ITSELF):
@@ -188,14 +219,19 @@ class Sight:
             self.ask(names)
         self.asked = ()
 
-    def ask(self, names):
-        """Has SAM 3 outline what each of those names fits, for all()."""
+    def fits_in(self, names):
+        """[(how sure, outline)] of what each of those names fits, by SAM 3, in the picture itself."""
         x = self.words(text=[self.met.get(name, {}).get("word") or name for name in names], padding=True, return_tensors="pt").to("cuda")
         with torch.inference_mode():
             out = self.sam(vision_embeds=type(self.seen)(**{k: times(len(names), v) for k, v in self.seen.items()}), input_ids=x.input_ids, attention_mask=x.attention_mask)
-        for name, got in zip(names, self.words.post_process_instance_segmentation(out, threshold=HARDLY, mask_threshold=.5, target_sizes=[self.eye.size[::-1]] * len(names))):
-            maps = [cv2.remap(m.cpu().numpy().astype(np.uint8), self.map, None, cv2.INTER_NEAREST) > 0 for m in got["masks"]]
-            self.known[name] = sorted([(float(s), m) for s, m in zip(got["scores"], maps) if (m & self.inside).sum() > 60], key=lambda t: -t[0])
+        return [[(float(s), m.cpu().numpy().astype(np.uint8)) for s, m in zip(got["scores"], got["masks"])]
+                for got in self.words.post_process_instance_segmentation(out, threshold=HARDLY, mask_threshold=.5, target_sizes=[self.eye.size[::-1]] * len(names))]
+
+    def ask(self, names):
+        """Has SAM 3 outline what each of those names fits, for all()."""
+        for name, got in zip(names, self.fits_in(names)):
+            maps = [(s, cv2.remap(m, self.map, None, cv2.INTER_NEAREST) > 0) for s, m in got]
+            self.known[name] = sorted([(s, m) for s, m in maps if (m & self.inside).sum() > 60], key=lambda t: -t[0])
 
     def reaching(self):
         """Is there a hand in the arm's reach?"""
@@ -290,7 +326,7 @@ class Sight:
         masks = [m for s, m in self.all(name) if s > max(SURE, best - .25)] or self.recognised(name)  # not what it is much less sure of
         masks = [m for m in masks if self.fits(name, m)]
         masks += self.recognised(name) * hasattr(name, "spot")  # memory.py knows how that very one looks
-        if len(masks) > 1:  # not what is more like another thing that it has met
+        if len(masks) > 1 and self.met.get(name, {}).get("looks"):  # not what is more like another thing that it has met
             others = [other for other in self.met if {*other.split()} & {*name.split()} not in ({*other.split()}, {*name.split()})]  # a "blue pen" is a pen too
             masks = [m for m in masks if max([self.like(other, m) for other in others], default=0) < max(.3, self.like(name, m))]
         if len(masks) == 1 and best > .7 and (self.like(name, masks[0]) > .1 or not self.met.get(name, {}).get("looks")):
