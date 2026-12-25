@@ -1190,7 +1190,7 @@ def main():
     ap.add_argument("--policy", type=Path, help="a model for the agent to hand jobs to: a file that pi/train.py made, or a folder that vla/small.py or vla/train.py made. On the real arm it also needs --wrist")
     ap.add_argument("--wrist", type=webcam, help="which webcam is on the real arm's wrist, for --policy and demo()")
     ap.add_argument("--pace", type=float, default=1, choices=(1, 1.5, 2), help="how fast the arm moves: 2 is twice as fast. Try 1.5 first. It types at 1 all the same")
-    ap.add_argument("--names", action="store_true", help="let it find things by name. It needs vla/'s environment, and 2 GB on an Nvidia card")
+    ap.add_argument("--names", action="store_true", help="let it find things by name. It needs vla/'s environment, and 3 GB on an Nvidia card")
     ap.add_argument("--program", type=Path, help="run this program and stop: no agent needed")
     ap.add_argument("--eye", help="the camera's calibration")
     ap.add_argument("--log", help="a folder for what happens (default: one for each run, in agent/logs)")
