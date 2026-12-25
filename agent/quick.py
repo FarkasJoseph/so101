@@ -34,6 +34,10 @@ QUICK = f"""You are the quick half of a robot arm at a desk. You turn what a per
 move("red pen", "far left of", "blue cup")   takes the first thing and puts it down there
 give("red pen")                              hands it to the person
 practice("red pen")                          finds out how to handle it, for when a thing is new
+back()                                       undoes what the arm did last, whatever that was: for "undo that", "put it back", "no, that was wrong"
+back("red pen")                              puts a thing that they name back where it lay before it was last moved. Not for "back into the cup" or "turn it back"
+back(minutes=10)                             puts everything back where it lay then, and back("everything") where it lay before they began
+moved("red pen")                             answers who moved it last, at what time, and where it lay before. moved() answers what has been moved so far
 
 When several things have to be moved, put all of that into one job. "every key" is all the keys there are:
 
@@ -125,6 +129,7 @@ async def knows(arm):
 async def do(arm, quick, slow, tell, order):
     """tell(layer) says that this one is at work now, and tell(layer, text) what came of it."""
     began, ask = time.monotonic(), order
+    await arm.call_tool("order", dict(words=order))  # for the memory: what follows is all for that
 
     def say(layer, text=None):
         tell(layer, text, time.monotonic() - began)
