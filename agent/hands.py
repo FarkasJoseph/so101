@@ -28,7 +28,7 @@ from arm import ARM, MARGIN_DEG, half_range, read_arm, torque_on
 from eyes import level
 from glide import glide
 from skills import HZ, Refused
-from skills.compliant import SERVO_NM, TUG_DEG, compliant
+from skills.compliant import SERVO_NM, compliant
 from skills.gripper import Gripper, setup
 
 SPEED = 40  # deg/s on average, for the joint that moves most
@@ -157,7 +157,7 @@ class Hands:
             k += 1
             tick = max(tick + 1 / HZ, self.clock.perf_counter())  # a late tick isn't made up for: that would jerk the arm
             self.clock.sleep(max(0., tick - self.clock.perf_counter()))
-        self.bus.sync_write("Goal_Position", self.goals(read_arm(self.bus)))  # or it would go on to where it was sent last
+        self.bus.sync_write("Goal_Position", self.goals(read_arm(self.bus)))  # or it would still go on to its last goal
         if self.grip.closed and not self.held:
             self.grip.toggle()  # the jaws open, or they would go on shutting, on a finger too
         skill.close()  # it can have a last thing to do, like letting go of a key
@@ -270,9 +270,10 @@ class Hands:
 
     # --- what the skills are made of ---
 
-    def go(self, q, seconds=None, blocked=None, speed=SPEED, keep=False, over=()):
+    def go(self, q, seconds=None, blocked=None, speed=SPEED, keep=False, over=(), trim=0, bump=BUMP):
         """Smoothly to q, or through several of them, and past `over` before that. blocked: on the way down from there, stop once the tip hangs this many mm
-        above where it should be by now. Returns whether it did. keep: what settle() found also holds where this goes."""
+        above where it should be by now. Returns whether it did. keep: what settle() found also holds where this goes. trim: it asks for up to so many deg more by
+        what friction leaves missing on the way. That is also how hard it pushes on what it touches."""
         was, extra, sent = self.at(), self.extra, deque(maxlen=round(LATE * HZ))
         slack = np.abs(was - read_arm(self.bus))  # friction, or what the jaws' squeeze has pushed it aside
         over, self.up = [*self.up, *over], []
@@ -291,11 +292,13 @@ class Hands:
             sent.append(share @ rows)
             yield self.goals(sent[-1])
             now, landing = read_arm(self.bus), blocked and k >= down
+            if trim:
+                self.extra = np.clip(self.extra + (sent[-min(len(sent), round(LAG * HZ))] - now) * GAIN / HZ, -trim, trim)
             if landing and self.kin.fk(now)[0][2] - max(self.kin.fk(w + self.extra)[0][2] for w in sent) > blocked:
                 yield self.goals(now)  # stop pushing
                 return True
             off, way = np.array(sent) - now, np.sign(sent[-1] - sent[0])  # ahead is fine: a joint that has stood still starts with a jump
-            if not landing and (np.where(way, off * way, np.abs(off)).min(0) - slack).max() > BUMP:
+            if not landing and (np.where(way, off * way, np.abs(off)).min(0) - slack).max() > bump:
                 yield self.goals(now)
                 raise Bumped("the arm ran into something on its way, and holds there")
         return False
@@ -322,6 +325,7 @@ class Hands:
     def settle(self, q, blocked=None):
         """Gets the arm nearer q than friction leaves it: asks for more by what the encoders say is missing. blocked: if the tip is still that
         many mm too high after the second time, something is under it. Then it stops pushing, and returns True."""
+        yield from self.wait(LAG)  # it is only now where go() has sent it
         for i in range(5):
             now = read_arm(self.bus)
             off = self.kin.fk(now)[0] - self.kin.fk(q)[0]
@@ -563,25 +567,20 @@ class Hands:
             rows.append(now)
         try:
             yield from self.go(rows, speed=SPEED / 4)
+            yield from self.settle(q)  # friction alone leaves it some mm short
         except Bumped:
-            return np.linalg.norm(self.tip() - b)
-        return 0
+            pass
+        if (left := np.linalg.norm(self.tip() - b)) < 2 * CLOSE:
+            return 0
+        self.extra = np.zeros(5)
+        yield self.goals(read_arm(self.bus))  # stop pushing
+        return left
 
-    def stroke(self, rows, seconds):
-        """Through all of rows in one go, and all the while it asks for more by what friction leaves missing."""
+    def stroke(self, rows, seconds, hard=False):
+        """Through all of rows in one go, and just as they are. hard: against something that turns or gives way, but not easily."""
         yield from self.go(self.way(self.here(), rows[0]))
         yield from self.settle(rows[0])
-        far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(rows, axis=0), axis=1))]
-        sent = deque(maxlen=round(LAG * HZ))
-        for s in np.linspace(0, far[-1], max(2, round(seconds * HZ))):
-            sent.append(np.array([np.interp(s, far, joint) for joint in rows.T]))
-            now = read_arm(self.bus)
-            if np.abs(sent[0] - now).max() > STUCK_AT:
-                self.extra = np.zeros(5)
-                yield self.goals(now)  # stop pushing
-                raise Bumped("the arm ran into something on its way, and holds there")
-            self.extra = np.clip(self.extra + (sent[0] - now) * GAIN / HZ, -3, 3)
-            yield self.goals(sent[-1])
+        yield from self.go(rows, seconds * self.pace, keep=True, trim=3 if hard else 1, bump=STUCK_AT if hard else BUMP)
 
     def twist(self, deg):
         """Turns what it holds on the spot, or goes back round what it has just let go of. The wrist's axis goes past the middle between the fingers, so the
@@ -600,7 +599,7 @@ class Hands:
                 raise Refused(f"it can only turn from {self.kin.lo[4] - was:.0f} to {self.kin.hi[4] - was:.0f} deg from here, and less where it is out of reach or would hit itself")
             rows.append(q)
         try:
-            yield from self.stroke(np.array(rows), abs(deg) / TWIST)
+            yield from self.stroke(np.array(rows), abs(deg) / TWIST, hard=True)
         except Bumped:
             pass
         return read_arm(self.bus)[4] - was
@@ -608,11 +607,8 @@ class Hands:
     def tug(self, seconds):
         """Holds still until somebody pulls or pushes at it, but at most that long. Returns whether they did."""
         yield from self.wait(.5)  # until it has stopped swinging
-        rest = read_arm(self.bus)
-        for _ in range(round(seconds * HZ)):
-            q = read_arm(self.bus)
-            rest += (q - rest) / (2 * HZ)  # settling isn't a pull
-            if np.abs(q - rest).max() > TUG_DEG:
+        for _, goals in zip(range(round(seconds * HZ)), compliant(self.bus, self.kin)):
+            if goals:
                 return True
             yield {}
         return False
