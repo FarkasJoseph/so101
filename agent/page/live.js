@@ -162,7 +162,7 @@ function lasting(from, to, el = make("time")) {  // tick() goes on with those th
   return el;
 }
 const step = (what, note) => [what, make("small", { textContent: note })];
-const facts = all => all.map(([fact, so]) => make("span", { className: so ? "so" : "" }, `${so === false ? "○" : "✓"} ${fact}`, so === null ? make("small", { textContent: "not checked yet" }) : ""));
+const facts = all => all.map(([fact, so]) => make("span", { className: so ? "so" : "" }, `${so ? "✓" : so === null ? "◐" : "○"} ${fact}`, so === null ? make("small", { textContent: "moved, not checked yet" }) : ""));
 function rows(t) {  // the lines of a call stack: [class, layer, from, to, the function that draws it, what that gets]
   const all = [];
   for (const p of t.parts) {

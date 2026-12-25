@@ -773,7 +773,7 @@ class Robot:
             tries[i] += 1
             aside |= {i} if away else set()
             single = callable(name) or self.names.one(name) == name
-            if single and not away:  # done, but not checked yet: for the live page that is None
+            if single and not away:  # it was moved for that, but nobody has looked yet: for the live page that is None
                 self.facts = [[fact, None if n == i else so] for n, (fact, so) in enumerate(self.facts)]
             if tries[i] > (3 if single else 12):
                 raise Refused(f"job: that doesn't stay so: {facts[i]}")
