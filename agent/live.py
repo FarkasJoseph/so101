@@ -211,7 +211,7 @@ def outcome(said, facts, holds):
         return f"Stopped, with {(took or ['something'])[-1] if holds else 'nothing'} in its jaws."
     if lines[-1].startswith("job: all "):
         so = ", ".join(fact for fact, _ in facts)
-        return "Done, and checked in a new picture" + f": {so}" * ("its own" not in so) + "."
+        return "Done, and checked in a new picture" + f": {so}" * bool(so and "its own" not in so) + "."
     moved = {m[1]: line for line in lines if (m := re.match("move: in a new picture the (.*?) lies ", line))}.values()
     return " ".join(sentence(short(line, SAYS)) for line in (moved if lines[-1] in moved else lines[-1:]))
 
@@ -429,7 +429,7 @@ class Story:
         except (Exception, SystemExit) as e:  # the server has gone, or claude has
             while isinstance(e, ExceptionGroup):
                 e = e.exceptions[0]
-            why = f"That didn't work, because the arm's server or Claude has gone: {str(e) or type(e).__name__}"
+            why = f"That didn't work, because the arm's server or Claude has gone: {str(e) or type(e).__name__}. Saying it again wakes them up."
             if self.turn:
                 self.end(why)
             self.orders.put(self.next)
