@@ -21,7 +21,7 @@ def draw(lines, paper="piece of paper"):
             continue
     jaws(32)
     reach(*corner, UP, LEAN)
-    print("Stand the pen on the paper between its fingers, tip down, and hold it by its top until they shut")
+    print("Please stand the pen on the paper between its fingers, tip down, and hold it by its top until they shut")
     for _ in range(20):
         wait(3)
         if jaws(0):
@@ -43,6 +43,7 @@ def draw(lines, paper="piece of paper"):
         except Exception as no:
             print(no)
     reach(*corner, UP + 3, LEAN)
-    print("Take the pen by its top: it lets go in five seconds")
+    print("Please take the pen by its top: it lets go in five seconds")
     wait(5)
     jaws(32)
+    print("that is the drawing")

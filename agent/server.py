@@ -335,7 +335,7 @@ class Robot:
             self.memory = Memory(self.things.with_name("desk.jsonl"))
         if self.names and self.eye:
             self.names.met = json.loads(self.things.read_text("utf-8")) if self.things.exists() else {}
-            if self.webcams:
+            if self.webcams and args.watch:
                 from watch import Watch
                 heard = overhear(bus)  # only this thread can ask the servos
                 bus.sync_read("Present_Position", num_retry=3)
@@ -377,7 +377,11 @@ class Robot:
 
     def answer(self, tool, asked=""):
         """What a tool sends back: what has been said, and a picture. Also goes in the log, in simulation with where things really are."""
-        self.calls, self.last = self.calls + 1, self.camera()
+        self.calls += 1
+        try:
+            self.last = self.camera()
+        except OSError as gone:  # with the picture before that, or nobody would hear of it
+            self.say(gone)
         picture, text, snaps, self.snaps = jpeg(self.last, 70 if self.snaps else 90), "\n".join(self.said)[-8000:], self.snaps[-4:], []  # over 1 MB it wouldn't get through
         for i, im in enumerate([picture, *snaps]):
             (self.log / f"{self.calls:03d}{f'_{i}' * (i > 0)}.jpg").write_bytes(im.data)
@@ -1267,6 +1271,7 @@ def main():
     ap.add_argument("--pace", type=float, default=1, choices=(1, 1.5, 2), help="how fast the arm moves: 2 is twice as fast. Try 1.5 first. It types at 1 all the same")
     ap.add_argument("--left", type=float, metavar="DEG", help="how far its base may turn to its left. 42 keeps it away from somebody who sits there")
     ap.add_argument("--names", action="store_true", help="let it find things by name. It needs vla/'s environment, and 3 GB on an Nvidia card")
+    ap.add_argument("--watch", action=argparse.BooleanOptionalAction, default=True, help="look at every picture of the desk while it takes and puts things, and stop for a hand. --no-watch if it stops for hands that aren't there")
     ap.add_argument("--program", type=Path, help="run this program and stop: no agent needed")
     ap.add_argument("--eye", help="the camera's calibration")
     ap.add_argument("--log", help="a folder for what happens (default: one for each run, in agent/logs)")

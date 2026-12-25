@@ -48,7 +48,7 @@ def noughts(mine, yours, board="piece of paper", start=False):
     while waited < 150:
         b, on, spare = read()
         if won(b) or all(b):
-            print({mine: "I won", yours: "you won", None: "a draw"}[won(b)])
+            end = {mine: "I won", yours: "you won", None: "a draw"}[won(b)]
             break
         if b.count(yours) - b.count(mine) < (not start):
             changed(2)  # that doesn't see everything: a silver coin on white paper has the paper's colour. So it looks again anyway
@@ -58,6 +58,8 @@ def noughts(mine, yours, board="piece of paper", start=False):
         else:
             return print(f"I have no {mine} left")
     else:
-        print("I give up: nobody moves, or I can't")
+        end = "I give up: nobody moves, or I can't"
+    print(end)
     while any(lay(p, room(40, *mm(homes[0]))) for p in read()[1].values()):  # clears its own away, each time one that it can get at
         pass
+    print(end)

@@ -19,7 +19,8 @@ Ctrl+C in the lab's own terminal, so keep that window in front. With a finger in
 uv run --project vla agent/server.py --real --names --camera USB --wrist Innomaker --pace 1.5 --left 42     # then open http://localhost:8020
 ```
 
-`--left 42` keeps it off your side of the desk, as in the night. If a camera has moved since the night, say `calibrate the camera` first (two minutes, on a bare desk). Then try these, one after the other. The right side of the
+`--left 42` keeps it off your side of the desk, as in the night. If the high camera has moved since the night, say `calibrate the camera` first (two minutes, on a bare desk). That doesn't help the one
+on the wrist: if that sits differently now, rename `calibration/wrist.json`, and the arm goes by the high one alone. Leave `--wrist` in, because it keeps the cable from being pulled out. Then try these, one after the other. The right side of the
 page shows who hands what to whom, and what each of them thinks:
 
 - `put the eraser on the note`. Haiku and plain code do that alone. While the arm is on its way, pull the note somewhere else: it should
@@ -30,7 +31,7 @@ page shows who hands what to whom, and what each of them thinks:
 - `put the four things in a row, from short to long`. No layer below has a move for that, so Opus wakes up, and you can read what it is told and what it writes
 - five games, with what to lay where: `agent/logs/today/GUIDE.md`, on this PC only
 
-At first it waits for the green button before each move. `--no-ask` leaves that out. What is new since you went to bed (faster motion, watching the desk while it moves, undo, the
+At first it waits for the green button before each move, but not before it folds away or shuts its jaws. `--no-ask` leaves that out. Keep your hands away from the games: there it doesn't look out for them. What is new since you went to bed (faster motion, watching the desk while it moves, undo, the
 games, the page) has only run in simulation, so stay near F1 for the first few. [agent/README.md](agent/README.md) has the rest.
 
 **2. The model that the arm taught itself.** The pink eraser, a card taped where it was, and both cameras exactly where they were on the 24th.
@@ -166,11 +167,13 @@ B2 goes first, because training needs the hours.
       [agent/ARCHITECTURE.md](agent/ARCHITECTURE.md) has the verdict and the answers to your questions
 - [x] G7. The arm repeated its moves because it thought that things had moved: two looks at the desk mixed up their maps. `e96dd52`, 12 of 12 times before and 0 of 12 since
 - [x] G8. A new page: what you say, what the arm sees and does, and who did what. `bb7b6df`
-- [ ] G9. The same page, until somebody who has never seen it can tell what each layer was given, thinks and hands on. Three newcomers got 58 of 89 questions right. Running
+- [x] G9. The same page, until somebody who has never seen it can tell what each layer was given, thinks and hands on. Three newcomers watched it live. They got 73 of 89
+      questions right and none wrong, after 58 of 89 with the page before. A two-minute film of it: `agent/logs/films/learning/who_does_what.mp4`, on this PC only
 - [x] G10. Words in the middle of a job change that job. `6d0940c`: in simulation the arm broke off within 2.2 s, and 10 of 10 times the desk came out right
 - [x] G11. Faster motion. `307a5df`: it goes past its poses without stopping. In simulation one move takes 13 s where it took 17 s, at the same top speed. It also pushes less when something is in its way
-- [ ] G12. Eight more projects side by side, each built, attacked and repaired: eyes at camera rate, a memory of who moved what, steering by the wrist camera, trying things out
-      in simulation first, touch, speech, lessons from the log, demos for today. Running
+- [x] G12. Nine more projects side by side, each in its own copy. These five are in: faster motion, watching the desk with every picture while it moves (`watch.py`), a diary of
+      the desk with "undo that" (`memory.py`), pointing at things that have no name, and five games. These four are built, but not in yet: steering each grip by the wrist's camera
+      (`grow-last`), weighing by touch (`grow-touch`), trying Opus's programs out in simulation first (`grow-rehearse`), and hearing you (`grow-ears`)
 - [ ] G13. Three more out of what six readers found out about where to go next (`agent/logs/research/next.md`, on this PC only): build what a photo shows, make room between things
       that touch, and the public test for the SO-101. Running
 
@@ -255,6 +258,12 @@ The night to the 25th
 - When a hand comes into the arm's reach it stops, folds back and looks again from there. That costs 4 s, but before that it could take your hand for its own gripper.
 - At 03:24 you said stop, so the arm is folded in front of its base with all motors off, and both cameras are off.
 - With ten agents at work this PC came within 2 GB of the most memory that Windows gives out. Everything heavy goes through a queue now.
+- I put tonight's projects together into one version before their critics were all done, so that you can try it today. It passed all the usual jobs in simulation, and the real start command
+  ran with simulated servos and webcams.
+- Left and right are the arm's own for all three layers, as you asked on the 24th. Opus used to go by the picture, and so it once put a thing on the wrong side.
+- Speech waits for your yes, because it would listen all the time.
+- The arm's README is new. The older ways to use it are in `agent/MORE.md`.
+- `swap()` and the five games are in git, though it otherwise leaves out `agent/moves/`.
 
 Your own files
 - Three lines changed in `skills/gripper.py`: how far it asks the jaws to shut is now a number that the agent can set. `keys.py` works as before,

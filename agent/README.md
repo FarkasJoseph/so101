@@ -22,7 +22,7 @@ You need an Nvidia card with 3 GB to spare, [uv](https://docs.astral.sh/uv/), an
 starts a simulated arm at a desk with things on it. The first time it downloads 2 GB:
 
 ```
-uv run --project vla agent/server.py --names
+uv run --project vla agent/server.py --names --task sort
 ```
 
 Open http://localhost:8020 and type `put the red cube on the blue pad`. `--task stack --seed 4` starts at another desk, and `tasks.py`
@@ -43,7 +43,7 @@ has them all.
 | anything else | wakes Opus |
 
 You can go on talking while it moves. `no, on the green one` changes what it is doing within about two seconds, and `when you're done, hand me the
-pen` waits its turn.
+pen` waits its turn. While Opus is at work, all that you say waits until it is done, and only Stop ends it.
 
 **To stop it:** the red button on the page, or F1, F2, F3, F4 or F6 in any window. `stop` in the box does it too. It holds where it is, with
 what it carries, and goes on when you press **Go on**. If the jaws have hold of a finger, pull the arm's 12 V plug, with a hand under the arm.
@@ -51,8 +51,8 @@ what it carries, and goes on when you press **Go on**. If the jaws have hold of 
 ## On the real arm
 
 It needs a webcam that looks at the desk from the front: about 45 cm out from the arm's base, 50 cm up, facing the arm. A $20 one on a
-stand will do. A second one on the wrist is worth it: then the arm looks once more from right above whatever it takes. Turn off what crops
-a webcam's picture to follow your face (in Windows: Settings, Bluetooth & devices, Cameras). A crop that moves spoils the calibration,
+stand will do. A second one on the wrist helps with things 2 to 5 cm tall: over those the arm looks once more. That needs
+`calibration/wrist.json`, which says how the camera sits, and nothing here can make that yet. Turn off what crops a webcam's picture to follow your face (in Windows: Settings, Bluetooth & devices, Cameras). A crop that moves spoils the calibration,
 and nothing would tell you.
 
 1. Clear away what is tall or fragile. Stop `keys.py`, let go with `uv run keys.py --release`, and put the arm in its rest pose. The same
@@ -63,11 +63,14 @@ and nothing would tell you.
    places, touching the desk in ten of them, and Opus says where it sees it. That takes two minutes.
 4. Put something on the desk and ask for it.
 
-Before every move the page shows what the arm is going for, and waits for you to press the green button. Once you trust it, start it with
-`--no-ask`.
+Before every move the page shows what the arm is going for, and waits for you to press the green button. Folding itself away, and opening or
+shutting its jaws, it does without asking. Once you trust it, start it with `--no-ask`.
 
-While it moves it watches the desk with every picture of the camera. When a hand reaches in, or a thing isn't where it lay, it stops, looks
-again and goes on from there.
+While it takes a thing by its name and puts it down, it watches the desk with every picture of the camera. When a hand reaches in, or that
+thing or its goal isn't where it lay, it stops, looks again and goes on from there. **Keep your hands away all the same.** It doesn't look for
+them in the last 2 cm over the desk, nor while it draws, plays dominoes, stands something up, unscrews or calibrates, nor in anything else
+that Opus has put together from single moves. And a fingertip is too small for it. If it keeps stopping for a hand that isn't there, with
+the sun on the desk for instance, `--no-watch` makes it look only before it sets off.
 
 ## What it can't do
 
@@ -82,7 +85,7 @@ After it has run into something it waits for a person. It sees whatever the came
 ## How well it does
 
 In simulation, with things in new places each time: 10 of 10 single moves, 6 of 6 swaps and rounds of three, and 6 of 6 when somebody moved the
-thing or its goal while the arm was on its way. It undid 11 of 11 orders right, with a person who moved things in between.
+thing or its goal while the arm was on its way. It undid 11 of 12 orders, with a person who moved things in between. For the other one the old place was taken, and it said so.
 
 On my real desk 81% of its grips held on the night to 25 December, before most of this was built. That night it learnt to handle a glue
 stick, a compass and the case of my earbuds, which it had never seen. [TASKS.md](TASKS.md) says what else it might do, and how likely
