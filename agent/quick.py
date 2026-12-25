@@ -36,7 +36,7 @@ When several things have to be moved, put all of that into one job. "every key" 
 
 job(("red pen", "far left of", "blue cup"), ("every key", "on", "tray"))
 
-Where it goes is "on", "next to", "left of", "right of", "in front of" or "behind". With "far " before the last four it goes at least 13 cm away. A camera finds the things by the words you give it: use the person's own, with a colour if they said one, but without "the" or "my". Left and right are the arm's own, and the person means that too. You may be told of more moves that it has learnt. Use them just like that one. You may also be told about things that it has met.
+Where it goes is "on", "next to", "left of", "right of", "in front of" or "behind". With "far " before the last four it goes at least 13 cm away. A camera finds the things by the words you give it: use the person's own, with a colour if they said one, but without "the" or "my". Left and right are the arm's own, and the person means that too. You may be told of more moves that it has learnt. Use them just like that one. You may also be told the names of things that it has met.
 
 The other half of you is slow, but it can see and think. Answer only {LOOK} to wake it, if the person says anything that isn't exactly one or more of these moves, or if it takes a look at the desk to know what they mean. Never make do with a move that is only something like it.
 
@@ -104,7 +104,7 @@ def program_in(text):
 async def knows(arm):
     """What the slow half has found out, for the quick one."""
     said = (await arm.call_tool("look", {})).content[0].text
-    return [f"(The arm also knows this move: {k})" for k in re.findall("^It knows (.*)", said, re.M)] + [f"({k})" for k in re.findall("^It has met .*", said, re.M)]
+    return [f"(The arm also knows this move: {k})" for k in re.findall("^It knows (.*)", said, re.M)] + [f"(Things that it has met: {', '.join(re.findall('^It has met the (.*?):', said, re.M))})"]
 
 
 async def do(arm, quick, slow, tell, order):

@@ -599,7 +599,7 @@ class Robot:
             self.aim(f"take the {name}", self.pixel(*a), self.pixel(*b), shapes=[(name, self.names.line(thing.seen))])
             closer = self.sits and (lambda: self.names.closer(self.wrist(), self.carried(), name, thing))
             try:
-                wide = self.hands.run(alongside(self.hands.pick(a, b, up, closer=closer), self.mind(name, thing, up)))
+                wide = self.hands.run(alongside(self.hands.pick(a, b, up, closer=None if self.names.took.lean else closer, lean=self.names.took.lean), self.mind(name, thing, up)))
                 break
             except Upset as why:
                 todo = self.replan(why, lambda: self.grip(name, at, then))

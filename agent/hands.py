@@ -48,7 +48,7 @@ BLOCKED = 15  # mm the tip hangs behind on its way down when it has landed on so
 BUMP = 3  # deg more than at its start that a joint is behind when the arm has run into something, about 7 N at 25 cm
 
 
-Held = namedtuple("Held", "wide turn lifted")  # what is in the jaws: mm wide, and their direction (deg)
+Held = namedtuple("Held", "wide turn lifted lean", defaults=[0])  # what is in the jaws: mm wide, their direction (deg), and how far they lean
 
 
 class Stopped(BaseException):
@@ -121,6 +121,7 @@ class Hands:
         self.desk, self.shut = np.zeros(3), 0.  # the desk's height, for level(), and what the jaws read shut on nothing (mm)
         self.bend = 0.  # mm that the fingers give as they squeeze something. In simulation they don't
         self.held = None  # or a Held
+        self.home = PARK  # where park() goes
         self.clear = lambda x, y, z: True  # may the tip be there, z over the desk? names.py knows what is tall
 
     def run(self, skill):
@@ -193,8 +194,13 @@ class Hands:
             raise no
         return min(ways, key=lambda w: abs(w[0][0, 4] - free))
 
-    def down(self, middle, turn, away, z, exact=False):
-        """either() for a way down: over the desk, just above z and at z, with the fixed jaw `away` mm from the middle of a thing."""
+    def down(self, middle, turn, away, z, exact=False, lean=0):
+        """either() for a way down: over the desk, just above z and at z, with the fixed jaw `away` mm from the middle of a thing. lean: how far the gripper is
+        tilted (deg), for what stands. Then the jaws close level with the desk, across the way there, and turn doesn't count."""
+        if lean:
+            rows = np.array([self.pose(middle, h, lean, -90, 2 * (away - FINGER)) for h in (OVER + z, z + LOW, z)])
+            return rows, self.jaws(rows[2])
+
         def tips(t):
             x, y = np.asarray(middle, float) - away * along(t)
             return (x, y, OVER + z), (x, y, z + LOW), (x, y, z - PRESS)  # what it holds that far up hangs lower
@@ -204,13 +210,17 @@ class Hands:
         """Joint angles with the middle between the fingertips, `wide` mm apart, at `at` and `high` over the desk. tilt: how far from straight down to straight
         ahead (deg). roll: the wrist's. At -90 the jaws close level with the desk, whatever the tilt."""
         x, y = at
-        q = np.r_[-np.degrees(np.arctan2(y, x)), (0, 0, 90) if tilt < 45 else (0, 60, -60), roll]
         if not self.kin.lo[4] <= roll <= self.kin.hi[4]:
             raise Refused(f"the wrist only turns from {self.kin.lo[4]:.0f} to {self.kin.hi[4]:.0f}, and not to {roll:.0f}")
-        for _ in range(4):
-            self.kin.fk(q)
-            q, off = self.kin.ik((x, y, high + self.high(x, y)) - (wide / 2 + FINGER) * self.turn()[:, 0], 90 - tilt, q)
-        if off > 2 or abs(self.kin.pitch(q) - 90 + tilt) > (8 if tilt else 30):  # it needn't be quite straight down
+        ways = []
+        for bend in ((0, 60, -60), (0, 0, 90)) if tilt else ((0, 0, 90),):
+            q = np.r_[-np.degrees(np.arctan2(y, x)), bend, roll]
+            for _ in range(4):
+                self.kin.fk(q)
+                q, off = self.kin.ik((x, y, high + self.high(x, y)) - (wide / 2 + FINGER) * self.turn()[:, 0], 90 - tilt, q)
+            ways.append((off > 2, abs(self.kin.pitch(q) - 90 + tilt), q))
+        far, off, q = min(ways, key=lambda w: w[:2])
+        if far or off > (8 if tilt else 30):  # it needn't be quite straight down
             raise Refused(f"it can't get to ({x:.0f}, {y:.0f}, {high:.0f}) with the gripper tilted by {tilt:.0f} deg")
         if why := self.hits(q):
             raise Refused(f"{why} at ({x:.0f}, {y:.0f}, {high:.0f}), tilted by {tilt:.0f} deg")
@@ -372,9 +382,9 @@ class Hands:
 
     # --- the skills ---
 
-    def pick(self, a, b, high=0, lift=True, closer=None):
+    def pick(self, a, b, high=0, lift=True, closer=None, lean=0):
         """high: how far over the desk to take it, for the top one of a stack. lift=False: only take hold of it, for a handle. closer(): asked over the
-        thing, how far it is from where it was thought to be. Returns how wide the thing in the jaws is (mm)."""
+        thing, how far it is from where it was thought to be. lean: see down(). Returns how wide the thing in the jaws is (mm)."""
         a, b = np.asarray(a, float), np.asarray(b, float)
         wide = np.linalg.norm(b - a)
         if self.holding():
@@ -382,8 +392,8 @@ class Hands:
         if wide > WIDEST:
             raise Refused(f"those points are {wide:.0f} mm apart, and the jaws only fit around {WIDEST}")
         middle, away, up = (a + b) / 2, wide / 2 + NEAR + FINGER, high and high + PRESS + 4  # clear of what is under it: the finger that closes swings 2 mm lower
-        rows, turn = self.down(middle, np.degrees(np.arctan2(*(b - a)[::-1])), away, up)
-        again = closer and (lambda: self.down(middle + closer(), turn, away, up, exact=True)[0])
+        rows, turn = self.down(middle, np.degrees(np.arctan2(*(b - a)[::-1])), away, up, lean=lean)
+        again = closer and (lambda: self.down(middle + closer(), turn, away, up, True, lean)[0])
         height, blocked = yield from alongside(self.lower(rows, again), self.jaw(wide + NEAR + FAR))  # they are open long before it is down
         if not blocked:
             yield from self.clamp()
@@ -393,7 +403,7 @@ class Hands:
             raise Refused(f"pick: a finger came down on something {height:.0f} mm over the desk, so it didn't close them")
         if (wide := self.width()) < LEAST:
             raise Refused(f"pick: the jaws shut on nothing, {max(0, height):.0f} mm over the desk")
-        self.held = Held(wide, turn, lift)  # only now: on a stop before this the jaws open
+        self.held = Held(wide, turn, lift, lean)  # only now: on a stop before this the jaws open
         return wide
 
     def miss(self, a, b, to=None):
@@ -415,8 +425,9 @@ class Hands:
         down as it was or half way round, whichever suits the wrist. Returns how far over the desk the tip was when it let go (mm)."""
         if not self.holding():
             raise Refused("it isn't holding anything")
-        wide, was = self.held[:2]
-        rows, turn = self.down(at, was + (turn or 0), wide / 2 + FINGER, high and high + 2, turn is not None)  # so that opening them doesn't shove what is under it
+        wide, was, _, lean = self.held
+        high = high - PRESS if lean else high and high + 2  # what stands has to stand firmly before they open, and on a stack they mustn't shove what is under it
+        rows, turn = self.down(at, was + (turn or 0), wide / 2 + FINGER, high, turn is not None, lean)
         height, _ = yield from self.lower(rows)
         lost = not self.holding()
         yield from self.jaw(wide + 8)
@@ -424,7 +435,7 @@ class Hands:
         x, y, _ = self.tip()
         back = np.array([x, y]) - 4 * along(turn)  # the fixed finger away from it, or it would come along
         try:
-            yield from self.go(self.line([(*back, max(height, 1))], turn)[0], .3)
+            yield from self.go(self.pose(at, height, lean, -90, wide + 8) if lean else self.line([(*back, max(height, 1))], turn)[0], .3)
         except Refused:
             pass
         yield from self.go(rows[0], OVER / DOWN)
@@ -540,12 +551,12 @@ class Hands:
     def park(self, back=False):
         """back: first towards its base, and only then round. When it has run into something, only that way is sure to be free."""
         q, (x, y, z) = self.at(), self.tip()
-        if np.abs(q - PARK).max() < 1:
+        if np.abs(q - self.home).max() < 1:
             return
         if z < OVER - 20:  # somebody stopped it down there: straight up first
             up, off = self.kin.ik((x, y, OVER), self.kin.pitch(q), q)
             if off < 2:
                 yield from self.go(up)
         if back:
-            yield from self.go(np.r_[self.at()[0], PARK[1:]])
-        yield from self.over(PARK, must=True)
+            yield from self.go(np.r_[self.at()[0], self.home[1:]])
+        yield from self.over(self.home, must=True)
