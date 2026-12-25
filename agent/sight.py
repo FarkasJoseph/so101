@@ -1,11 +1,12 @@
 """What is on the desk, from one picture. SAM 3 outlines whatever a word means, and Depth Anything sees how tall things are. All of it lands on a map
 of the desk seen from above, a pixel for each mm. Nothing in here knows any thing by heart.
 
-It needs vla/'s environment and an Nvidia card with 2 GB to spare. The first time it downloads SAM 3's small text half (2 GB,
+It needs vla/'s environment and an Nvidia card with 3 GB to spare. The first time it downloads SAM 3's small text half (2 GB,
 https://huggingface.co/vil-uob/sam3-litetext-s0) and https://huggingface.co/depth-anything/Depth-Anything-V2-Small-hf (100 MB).
 """
 import threading
 from contextlib import contextmanager
+from itertools import batched
 
 import cv2
 import numpy as np
@@ -83,7 +84,14 @@ class Thing:
         return np.abs(np.sort(cv2.minAreaRect(np.argwhere(self.foot).astype(np.float32))[1]) - rest).sum()
 
 
+def times(n, x):
+    """The same n times over, for n words that are asked for at once."""
+    return x.expand(n, *x.shape[1:]) if hasattr(x, "expand") else tuple(times(n, y) for y in x)
+
+
 class Sight:
+    asked = ()  # the names that somebody has asked for since the last picture came in
+
     def __init__(self, sim=None):
         """sim: a simulated desk, table.py's. Its plain pictures mean nothing to the depth network, but it knows how near things are."""
         self.sim = sim
@@ -124,21 +132,22 @@ class Sight:
         self.map = np.float32(np.where(self.ahead[..., None] > 20, eye.pixel(places).reshape(*SHAPE, 2), -1))  # what is behind it is in no picture
 
     @contextmanager
-    def other(self, im, eye):
-        """For a while all() and find() go by another picture than the last look()'s, from there. The rest stays as it was."""
+    def other(self, im, eye, *names):
+        """For a while all() and find() go by another picture than the last look()'s, from there. The rest stays as it was. names: what will be asked for in it."""
         with self.looking:
-            before = self.eye, self.ahead, self.map, self.seen, self.known
+            before = self.eye, self.ahead, self.map, self.seen, self.known, self.asked
             try:
                 if eye is not self.eye:
                     self.through(eye)
+                self.asked = names
                 self.see(im)
                 yield
             finally:
-                self.eye, self.ahead, self.map, self.seen, self.known = before
+                self.eye, self.ahead, self.map, self.seen, self.known, self.asked = before
 
     def close(self, im, eye, name, near):
         """The thing of that name nearest to there, by a picture from the wrist's camera."""
-        with self.other(im, eye):
+        with self.other(im, eye, name):
             found = [Thing(m, min(self.size(name) or [HIGH]), eye.at, True) for s, m in self.all(name) if s > SURE]
         if not found:
             raise Refused(f"the wrist's camera can't see any {name} from here")
@@ -146,7 +155,7 @@ class Sight:
 
     def closer(self, im, eye, name, was):
         """How far that thing is from where it was thought to be (mm), by a picture from the wrist's camera, which may miss a part of it."""
-        with self.other(im, eye):
+        with self.other(im, eye, name, *ITSELF):
             found = [Thing(m, was.high, eye.at, True).foot for s, m in self.all(name) if s > SURE]
             width, height = eye.size
             open = (self.map > 0).all(2) & (self.map < (width, height)).all(2) & ~grow(self.cover(ITSELF, HARDLY), 3)
@@ -163,10 +172,22 @@ class Sight:
         return np.array(np.unravel_index(best.argmax(), best.shape)) - WRONG if best.max() > .6 else np.zeros(2)
 
     def see(self, im):
-        """The picture that all() goes by from now on."""
+        """The picture that all() goes by from now on. What was asked for in the last one it finds right away, some words at once: that takes a third of the time."""
         self.known = {}
         with torch.inference_mode():
-            self.seen = self.sam.get_vision_features(self.words(images=im[..., ::-1].copy(), return_tensors="pt").pixel_values.to("cuda", torch.float16))
+            self.seen = self.sam.get_vision_features(self.words(images=im[..., ::-1].copy(), return_tensors="pt", device="cuda").pixel_values.to("cuda", torch.float16))
+        for names in batched(self.asked, 4):  # more at once is hardly quicker, and fills the card
+            self.ask(names)
+        self.asked = ()
+
+    def ask(self, names):
+        """Has SAM 3 outline what each of those names fits, for all()."""
+        x = self.words(text=[self.met.get(name, {}).get("word") or name for name in names], padding=True, return_tensors="pt").to("cuda")
+        with torch.inference_mode():
+            out = self.sam(vision_embeds=type(self.seen)(**{k: times(len(names), v) for k, v in self.seen.items()}), input_ids=x.input_ids, attention_mask=x.attention_mask)
+        for name, got in zip(names, self.words.post_process_instance_segmentation(out, threshold=HARDLY, mask_threshold=.5, target_sizes=[self.eye.size[::-1]] * len(names))):
+            maps = [cv2.remap(m.cpu().numpy().astype(np.uint8), self.map, None, cv2.INTER_NEAREST) > 0 for m in got["masks"]]
+            self.known[name] = sorted([(float(s), m) for s, m in zip(got["scores"], maps) if (m & self.inside).sum() > 60], key=lambda t: -t[0])
 
     def reaching(self):
         """Is there a hand in the arm's reach?"""
@@ -176,7 +197,7 @@ class Sight:
     def upset(self, im, name, was):
         """What speaks against going on to that thing, if anything does. was: what find() said. im: a newer picture, with the arm over the desk: it can hide a
         part of the thing, but not make it show up elsewhere."""
-        with self.other(im, self.eye):
+        with self.other(im, self.eye, *HAND, *[name] * isinstance(name, str)):
             if self.reaching():
                 return "there is a hand in the arm's reach"
             now = [m for s, m in self.all(name) if s > SURE] if isinstance(name, str) else []
@@ -191,13 +212,9 @@ class Sight:
 
     def all(self, name):
         """[(how sure, outline)] of what that name fits, the surest first."""
+        self.asked = {*self.asked, name}
         if name not in self.known:
-            x = self.words(text=[self.met.get(name, {}).get("word") or name], return_tensors="pt").to("cuda")
-            with torch.inference_mode():
-                out = self.sam(vision_embeds=self.seen, input_ids=x.input_ids, attention_mask=x.attention_mask)
-            got = self.words.post_process_instance_segmentation(out, threshold=HARDLY, mask_threshold=.5, target_sizes=[self.eye.size[::-1]])[0]
-            maps = [cv2.remap(m.cpu().numpy().astype(np.uint8), self.map, None, cv2.INTER_NEAREST) > 0 for m in got["masks"]]
-            self.known[name] = sorted([(float(s), m) for s, m in zip(got["scores"], maps) if (m & self.inside).sum() > 60], key=lambda t: -t[0])
+            self.ask([name])
         return self.known[name]
 
     def cover(self, names, sure):
