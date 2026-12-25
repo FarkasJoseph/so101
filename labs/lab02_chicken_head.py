@@ -70,7 +70,7 @@ def main(lab):
     lab.grip(0, 3)  # slowly: it may be wide open
     lab.go(A)
     one, fell_one = trip("straight", (37, 125, 224), kit.smooth(A, B, 7), "Trip one, the straight line.")
-    stops = (70, 0), (70, 90), (0, -90), (0, 0)  # deg down and deg round. For another dance: 0 to 70 down, 90 round either way
+    stops = (70, 0), (70, 40), (0, -90), (0, 0)  # deg down and deg round. For another dance: 0 to 70 down, -90 to 40 round, or a wrist camera pulls its cable out
     path = walk(lab, B, [lab.pose(*TIP, down, A + [0, 0, 0, 0, spin]) for down, spin in stops])
     two, fell_two = trip("yours", (244, 114, 48), path,
                          "Trip two, yours, and worth filming: it folds back to A, then spins the gripper, then does both at once.")
