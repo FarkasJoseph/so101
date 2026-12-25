@@ -231,10 +231,11 @@ at drawn in, every step of the program that runs, and the red Stop button. When 
 with a button if there is something to press. A green one makes the arm move right away.
 
 With `uv run --project vla agent/server.py --names` it also has a box where you tell the arm what to do, and the answer comes above
-that. What you ask for while it is still at work waits its turn. On the right you can watch how it goes about an order: Haiku (1) turns
-your words into a program, the code (0) carries that out, and Opus (2) only wakes up when that isn't enough. Every step has its time,
-and what went wrong is red. Click on an earlier order to see its steps again. The joints and what is sent to the servos are under
-**details**.
+that. What you say while it is still at work changes that, or waits its turn. On the right you can read who gives what to whom: Haiku
+(system 1) turns your words into a program, the code (system 0) carries that out, and Opus (system 2) only wakes up when that isn't
+enough. A click on a line opens all of it: what Haiku or Opus was really given, with the pictures, what Opus thought, or the program.
+Every step has its time, and what went wrong is red. Click on an earlier order to see its steps again. The joints and what is sent to
+the servos are under **details**.
 
 When the page has no link to the server it takes Stop away and says so. Then use F1, or pull the arm's 12 V plug.
 
