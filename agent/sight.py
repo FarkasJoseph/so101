@@ -170,8 +170,6 @@ class Sight:
         for m in masks:
             edge = max(cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea)[:, 0]
             top, foot = [cv2.convexHull(np.float32([eye.place(p, z) for p in edge[::len(edge) // 60 + 1]])) for z in (high, 0)]
-            if np.hypot(*top[:, 0].T).max() > REACH:  # so far off, or so near the camera, a pixel says little
-                continue
             size, both = cv2.intersectConvexConvex(top, foot)  # its sides stick out towards the camera in one, and away from it in the other
             box = (x, y), (long, wide), turn = cv2.minAreaRect(both if size > 60 else top)
             if long < wide:

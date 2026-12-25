@@ -25,7 +25,7 @@ def level(desk, x, y):
 class Eye:
     def __init__(self, camera, desk, size, bent=0.):
         """camera: a rotation vector, a position (mm) and the log of the focal length (pixels). desk: for level(). size: the picture's, (w, h).
-        bent: how much the lens bends straight lines."""
+        bent: how much the lens bends straight lines: what it shows s from the middle lies in the direction s / (1 + bent s^2)."""
         self.camera, self.desk, self.size, self.bent = np.asarray(camera, float), np.asarray(desk, float), tuple(size), bent
         self.R, self.at, self.f = Rotation.from_rotvec(self.camera[:3]).as_matrix(), self.camera[3:6], np.exp(self.camera[6])
 
@@ -33,7 +33,7 @@ class Eye:
         """Where a place (x, y, z mm) is in the picture. Takes one or many."""
         c = (np.asarray(p, float) - self.at) @ self.R  # right, down, ahead
         u = c[..., :2] / c[..., 2:]
-        return u * (1 + self.bent * (u ** 2).sum(-1, keepdims=True)) * self.f + np.array(self.size) / 2
+        return 2 * u / (1 + np.sqrt(1 - 4 * self.bent * (u ** 2).sum(-1, keepdims=True))) * self.f + np.array(self.size) / 2
 
     def reach(self):
         """The part of the picture that shows the desk in the arm's reach, as 0 and 1."""
@@ -43,10 +43,8 @@ class Eye:
 
     def place(self, pixel, high=0.):
         """The place (x, y) that a pixel shows, `high` mm over the desk."""
-        u = seen = (np.asarray(pixel, float) - np.array(self.size) / 2) / self.f
-        for _ in range(9 * bool(self.bent)):
-            u = seen / (1 + self.bent * u @ u)
-        ray = self.R @ np.r_[u, 1]
+        s = (np.asarray(pixel, float) - np.array(self.size) / 2) / self.f
+        ray = self.R @ np.r_[s / (1 + self.bent * s @ s), 1]
         z = 0
         for _ in range(4):
             x, y, _ = self.at + ray * (z - self.at[2]) / ray[2]
