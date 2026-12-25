@@ -179,10 +179,32 @@ class Sight:
     def size(self, name):
         return self.met.get(name, {}).get("size")
 
+    def looks(self, mask):
+        """What is there, by its looks: how much of it has which colour, and how large it is (mm2)."""
+        lab = cv2.cvtColor(cv2.remap(self.im, self.map, None, cv2.INTER_LINEAR), cv2.COLOR_BGR2LAB)[mask]
+        share = np.histogramdd(lab, bins=(3, 8, 8), range=((0, 256), (64, 192), (64, 192)))[0].ravel() / mask.sum()
+        return dict(colours={int(i): round(share[i], 3) for i in np.flatnonzero(share > .01)}, area=int(mask.sum()))
+
+    def recognised(self, name):
+        """The outline of a thing that it has met, recognised by its looks alone: words don't always work."""
+        was = self.met.get(name, {}).get("looks")
+        if not was:
+            return []
+        like = []
+        for s, m in self.all(*ANY):
+            now = self.looks(m)
+            same = sum(min(share, now["colours"].get(int(i), 0)) for i, share in was["colours"].items())
+            like.append((same * min(1, 1.5 * min(now["area"] / was["area"], was["area"] / now["area"])), m))
+        like = sorted(like, key=lambda t: -t[0])[:2]
+        return [m for same, m in like[:1] if same > .3 and (len(like) < 2 or same > 1.6 * like[1][0])]
+
     def things(self, name):
         """All things of that name in reach."""
         found, sides = [], self.size(name)
-        for high, m in [(np.percentile(self.high[m], 80), m) for s, m in self.all(name) if s > SURE]:
+        masks = [m for s, m in self.all(name) if s > SURE] or self.recognised(name)
+        if len(masks) == 1 and self.all(name) and self.all(name)[0][0] > .7:
+            self.met.setdefault(name, dict(note="", size=None))["looks"] = self.looks(masks[0])
+        for high, m in [(np.percentile(self.high[m], 80), m) for m in masks]:
             found.append(Thing(m, min(sides, key=lambda side: abs(side - high)) if sides else LOW * high, self.eye.at, bool(sides)))
         return [t for t in found if self.inside[cell(*t.at)]]
 
