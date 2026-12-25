@@ -23,12 +23,13 @@ import sys
 import tempfile
 import threading
 import time
+from pathlib import Path
 
 import httpx2
 from mcp.client import Client
 from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 
-LOOK = "LOOK"
+LOOK, LOG = "LOOK", Path(__file__).parent / "logs" / "orders.jsonl"
 QUICK = f"""You are the quick half of a robot arm at a desk. You turn what a person says into a short Python program for it, and answer with nothing but that program. You can't see the desk. There are these moves:
 
 move("red pen", "far left of", "blue cup")   takes the first thing and puts it down there
@@ -134,6 +135,9 @@ async def do(arm, quick, slow, tell, order):
 
     def say(layer, text=None):
         tell(layer, text, time.monotonic() - began)
+        if text:  # for whoever wants to know later what was asked, and what came of it
+            with open(LOG, "a", encoding="utf-8") as f:
+                f.write(json.dumps(dict(at=time.strftime("%Y-%m-%d %H:%M:%S"), order=order, layer=layer, said=text)) + "\n")
     for _ in range(3):
         say(1)
         answer = await asyncio.to_thread(quick.ask, ask)
@@ -165,6 +169,7 @@ async def do(arm, quick, slow, tell, order):
 async def layers(port, tell):
     """Gets all three ready. Gives two functions: one takes an order and sees to it, the other stops the arm. tell(layer, text, seconds): see do()."""
     url = f"http://127.0.0.1:{port}/mcp"
+    LOG.parent.mkdir(exist_ok=True)
     patient = create_mcp_http_client(timeout=httpx2.Timeout(30, read=None))  # a call that times out would stop the arm
     async with Client(streamable_http_client(url, http_client=patient)) as arm:
         quick = Half("haiku", QUICK)

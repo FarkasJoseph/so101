@@ -305,7 +305,8 @@ class Robot:
             self.typist = Typist(self.hands, Keyboard(), HERE.parent / "calibration" / "keyboard.json", self.interrupt)
         elif self.sim and "keyboard" in bus.at:
             self.typist = Typist(self.hands, bus, self.log / "keyboard.json", self.interrupt)
-        self.calls, self.last, self.snaps = 0, self.camera(), []
+        log = self.log / "log.jsonl"
+        self.calls, self.last, self.snaps = log.read_text().count("\n") if log.exists() else 0, self.camera(), []  # a new start mustn't write over the old pictures
         self.things = (self.log if self.sim else HERE) / "things.json"
         if self.names and self.eye:
             self.names.met = json.loads(self.things.read_text("utf-8")) if self.things.exists() else {}
@@ -339,7 +340,7 @@ class Robot:
         picture, text, snaps, self.snaps = jpeg(self.last, 70 if self.snaps else 90), "\n".join(self.said)[-8000:], self.snaps[-4:], []  # over 1 MB it wouldn't get through
         for i, im in enumerate([picture, *snaps]):
             (self.log / f"{self.calls:03d}{f'_{i}' * (i > 0)}.jpg").write_bytes(im.data)
-        line = dict(at=time.strftime("%H:%M:%S"), tool=tool, asked=asked, said=text, picture=f"{self.calls:03d}.jpg")
+        line = dict(at=time.strftime("%Y-%m-%d %H:%M:%S"), tool=tool, asked=asked, said=text, picture=f"{self.calls:03d}.jpg")
         if self.sim:
             line |= dict(clock=self.bus.clock.t, done=self.check(self.bus), typed=self.bus.text, things={n: list(self.bus.place(n)) for n in self.bus.at})
         with open(self.log / "log.jsonl", "a") as f:
