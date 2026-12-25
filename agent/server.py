@@ -121,7 +121,7 @@ reach(x, y, z, tilt=0, roll=-90)  Go there, with what it holds. tilt: 0 points t
                          40. At -90 the jaws close level with the desk, whatever the tilt. Pointing down, they close along roll + atan2(y, x)
 sink(z)                  Straight down to z, or until something stops it. Returns how high it is then
 jaws(mm)                 Open or shut them that far. 0 takes hold of what is between them. Returns how wide that is, and 0 is nothing
-snap(wrist=False)        One more picture for you, of right now: from the desk's camera, or from the one on the wrist"""
+snap(wrist=False)        One more picture for you, of right now: from the desk's camera, or from the one on the wrist. At most four in a program"""
 
 TYPING = """
 
@@ -304,7 +304,7 @@ class Robot:
     def answer(self, tool, asked=""):
         """What a tool sends back: what has been said, and a picture. Also goes in the log, in simulation with where things really are."""
         self.calls, self.last = self.calls + 1, self.camera()
-        picture, text, snaps, self.snaps = jpeg(self.last), "\n".join(self.said)[-4000:], self.snaps[-6:], []
+        picture, text, snaps, self.snaps = jpeg(self.last, 70 if self.snaps else 90), "\n".join(self.said)[-4000:], self.snaps[-4:], []  # over 1 MB it wouldn't get through
         (self.log / f"{self.calls:03d}.jpg").write_bytes(picture.data)
         line = dict(at=time.strftime("%H:%M:%S"), tool=tool, asked=asked, said=text, picture=f"{self.calls:03d}.jpg")
         if self.sim:
@@ -675,7 +675,7 @@ class Robot:
         return round(wide)
 
     def snap(self, wrist=False):
-        self.snaps.append(jpeg(self.wrist() if wrist else self.camera()))
+        self.snaps.append(jpeg(self.wrist() if wrist else self.camera(), 70))
 
     def push(self, a, b):
         self.aim("push", a, b)
