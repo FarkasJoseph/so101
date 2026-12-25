@@ -383,7 +383,7 @@ class Story:
         if not s or time.monotonic() - self.at > LATE:
             return "off", "offline", "", ""
         said, last, go = " ".join(s["said"]), s["said"][-1] if s["said"] else "", "go on" * s["names"]
-        what, lines = s["steps"][1][-1][1:] if s["steps"][1] else ("", [])
+        _, what, lines = s["steps"][-1]
 
         def you(what):
             return "you", "waiting", what, ""
@@ -425,9 +425,10 @@ class Story:
             self.running = entry, p, s["run"]
         if self.running and (s["busy"] or was["busy"]):
             entry, p, _ = self.running
-            (n, steps), new = s["steps"], dict(facts=s["facts"])
-            new["steps"] = p["steps"][:n] + [[since, what, "\n".join(filter(None, map(short, said))), any(map(WRONG.search, said))]
-                                             for since, what, said in steps if said or time.time() - since > .3]
+            steps = [step for step in p["steps"] if step[0] < s["steps"][0][0]]  # those are over
+            steps += [[since, what, "\n".join(filter(None, map(short, said))), any(map(WRONG.search, said))]
+                      for since, what, said in s["steps"] if said or time.time() - since > .3]
+            new = dict(facts=s["facts"], steps=steps[-200:])  # it may play for hours
             if entry["kind"] == "program":
                 new |= dict(code=s["program"], over=None if s["busy"] else time.time())
                 entry["ended"] = new["over"]

@@ -111,7 +111,7 @@ const types = () => !!last?.state?.typing && (!last.state.names || $("#type").ch
 let sendable = true;
 function boxed({ state: s, status: [which], busy, awake }) {
   const off = which === "off" || !s, mute = !off && !s.names && !s.typing, shut = !off && !!s.typing && (s.busy || busy);  // what the arm types must not get in here
-  const at_it = shut && s.steps[1].some(([, what]) => what === "type"), hot = Object.entries(s?.heard.Present_Temperature ?? {}).filter(([, C]) => C >= 50);
+  const at_it = shut && s.steps.some(([, what]) => what === "type"), hot = Object.entries(s?.heard.Present_Temperature ?? {}).filter(([, C]) => C >= 50);
   if ($("#line").hidden === at_it) {
     if (!at_it && s?.typing?.there === box.value) box.value = "";  // that one is done
     $("#line").hidden = !at_it, $("#box").hidden = at_it;
@@ -285,7 +285,7 @@ function details({ status: [which], state: s, key }) {
   const at = which === "typing" && twin.tipAt(goals), [aside, up] = at && was ? [Math.hypot(at[0] - was[0], at[1] - was[1]), at[2] - was[2]] : [1, 0];
   was = at;
   const under = at && Object.entries(s.typing.keys).find(([, [x, y, wide]]) => Math.abs(at[0] - x) < wide / 2 && Math.abs(at[1] - y) < .5)?.[0], call = k => WORD[k] ?? k.toUpperCase();
-  const what = at && key ? aside > .2 ? `to ${call(key)}` : up > 1 ? "up" : up < -1 && under ? `down on ${call(under)}` : about : s.steps[1].at(-1)?.[1] ?? "";
+  const what = at && key ? aside > .2 ? `to ${call(key)}` : up > 1 ? "up" : up < -1 && under ? `down on ${call(under)}` : about : s.steps.at(-1)[1];
   if (what !== about) moves.append(make("p", { className: "now", textContent: about = what }));
   const d = new Date(), time = `${d.toTimeString().slice(0, 8)}.${Math.floor(d.getMilliseconds() / 100)}`;
   moves.append(make("p", {}, time, ...FIVE.flatMap(([, label], i) => [` ${label}`, make("b", { textContent: goals[i].toFixed(1).padStart(6) })])));

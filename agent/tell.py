@@ -59,10 +59,9 @@ def layout(robot):
 def state(robot, heard, thread):
     h, t, page = robot.hands, robot.typist, robot.page
     busy, line = at_line(thread)
-    n = max(0, len(robot.steps) - 12)  # the ones before that are on the page already
     s = dict(real=not robot.sim, up=robot.bus.is_connected, busy=busy, line=line, stopped=h.stopped, bumped=robot.stuck > 0,
              button=(page.offer or [None])[0], said=[line[:500] for line in robot.said[-40:]], heard=heard,
-             run=robot.steps[0][0], steps=[n, [[since, what, [line[:300] for line in said[-8:]]] for since, what, said in robot.steps[n:]]], facts=robot.facts)
+             run=robot.steps[0][0], steps=[[since, what, [line[:300] for line in said[-8:]]] for since, what, said in robot.steps[-12:]], facts=robot.facts)  # the page has the ones before that
     if t:
         s["typing"] = dict(text=getattr(t, "text", ""), there=getattr(t, "there", ""), shift=getattr(t, "shift", 0), map=t.map, slip=t.slip,
                            sticky=bool(t.keyboard.sticky()))
