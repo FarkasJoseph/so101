@@ -8,6 +8,7 @@ labs/notes/
 agent/logs/
 agent/moves/
 agent/things.json
+agent/notes.json
 vla/recordings/
 vla/datasets/
 vla/runs/

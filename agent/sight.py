@@ -201,8 +201,9 @@ class Sight:
     def things(self, name):
         """All things of that name in reach."""
         found, sides = [], self.size(name)
-        masks = [m for s, m in self.all(name) if s > SURE] or self.recognised(name)
-        if len(masks) == 1 and self.all(name) and self.all(name)[0][0] > .7:
+        best = max([s for s, m in self.all(name)], default=0)
+        masks = [m for s, m in self.all(name) if s > max(SURE, best - .25)] or self.recognised(name)  # not what it is much less sure of
+        if len(masks) == 1 and best > .7:
             self.met.setdefault(name, dict(note="", size=None))["looks"] = self.looks(masks[0])
         for high, m in [(np.percentile(self.high[m], 80), m) for m in masks]:
             found.append(Thing(m, min(sides, key=lambda side: abs(side - high)) if sides else LOW * high, self.eye.at, bool(sides)))

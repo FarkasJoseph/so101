@@ -112,6 +112,7 @@ take(name, at=None)      Only take hold of it. at: the pixel it is near, for whe
 put(where, name2, at=None, turn=None)  Put down what it took. turn: exactly how far to turn it, deg anticlockwise
 keep(f)                  Keep a function of this program, for all later ones: the look tool lists them. For what may be asked for again: write it with
                          names as its parameters and one line that says what it does, call it, and keep it once it has worked
+notes                    A dict that later programs find again as you left it: where things were at the start, say, or how far a long job has got
 about(name, note, size=None, word=None)  Remember a thing: in a sentence what one has to mind with it, its three sides in mm if you know them, and another
                          word for it if find() doesn't know it by its name. "keychain" may work where "compass" does not
 
@@ -412,6 +413,8 @@ class Robot:
                 exec(compile(f.read_text("utf-8"), f.name, "exec"), world)
         if self.typist:
             world["write"] = self.write
+        notes = self.things.with_name("notes.json")
+        world["notes"] = json.loads(notes.read_text("utf-8")) if notes.exists() else {}
         self.given = dict(world)
         try:
             if names:
@@ -420,6 +423,8 @@ class Robot:
         except (Exception, SystemExit) as e:
             line = [f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename == "<program>"] or [getattr(e, "lineno", "?")]
             self.say(f"Line {line[-1]}: {e if isinstance(e, Refused) else repr(e)}. The program ended there.")
+        if world["notes"] or notes.exists():
+            notes.write_text(json.dumps(world["notes"], default=lambda v: np.round(v, 1).tolist()), "utf-8")
         self.fold()
         if self.hands.holding():
             self.say(f"The arm still holds what is about {self.hands.held.wide:.0f} mm wide.")
