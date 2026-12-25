@@ -35,7 +35,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE.parent / "labs"), str(HERE.parent / "
 import arm  # noqa: E402
 import eyes  # noqa: E402
 import skills.gripper  # noqa: E402
-from hands import SPEED, Bumped, Hands, Refused, Stopped, alongside  # noqa: E402
+from hands import SPEED, Bumped, Hands, Refused, Stopped, alongside, turned  # noqa: E402
 from kinematics import Kinematics  # noqa: E402
 from sim_arm import SimClock  # noqa: E402
 from table import HEIGHT, WIDTH, Table  # noqa: E402
@@ -97,8 +97,7 @@ demo(ask)                `with demo("put the eraser on the note"):` and then the
                          no model learns from it. forget() on what demo() returned does that to a bad one. agent/programs/play.py makes hundreds"""
 
 NAMES = """Runs a program like the run tool does, but for one that goes by the names of things. It looks where they are when it runs, so it is still right
-when things have moved since your last picture, and can be kept for later. It works for any things up to about 2 cm tall. It can call all that
-a program for run can, and
+when things have moved since your last picture, and can be kept for later. It can call all that a program for run can, and
 
 move(name, where, name2) Take the first thing and put it down at the nearest free place that is `where` from the second: "on", "next to", "left of",
                          "right of", "in front of", "behind", or "far left of" and so on. All as the arm sees it: its left is the picture's right, and
@@ -110,7 +109,19 @@ lies(name, where, name2) Is it so? In a new picture
 take(name, at=None)      Only take hold of it. at: the pixel it is near, for when there are several
 put(where, name2, at=None, turn=None)  Put down what it took. turn: exactly how far to turn it, deg anticlockwise
 keep(f)                  Keep a function of this program, for all later ones: the look tool lists them. For what may be asked for again: write it with
-                         names as its parameters and one line that says what it does, call it, and keep it once it has worked"""
+                         names as its parameters and one line that says what it does, call it, and keep it once it has worked
+about(name, note, size=None)  Remember a thing: in a sentence what one has to mind with it, and its three sides in mm if you know them
+
+What those can't do, the gripper can. Places are mm from the middle of the arm's base, x ahead, y to its left and z over the desk, for the middle
+between the ends of its two fingers:
+
+outline(name, at=None)   How a thing lies: a dict of x, y, long, wide, high, and turn, the direction of its long side (deg from x towards y)
+reach(x, y, z, tilt=0, roll=-90)  Go there, with what it holds. tilt: 0 points the fingers straight down and 90 straight ahead, away from the base. What
+                         pointed ahead on a thing it holds points up then. Level it gets 27 to 36 cm out, with z over 45. roll: the wrist, -110 to
+                         40. At -90 the jaws close level with the desk, whatever the tilt. Pointing down, they close along roll + atan2(y, x)
+sink(z)                  Straight down to z, or until something stops it. Returns how high it is then
+jaws(mm)                 Open or shut them that far. 0 takes hold of what is between them. Returns how wide that is, and 0 is nothing
+snap(wrist=False)        One more picture for you, of right now: from the desk's camera, or from the one on the wrist"""
 
 TYPING = """
 
@@ -261,8 +272,10 @@ class Robot:
             self.typist = Typist(self.hands, Keyboard(), HERE.parent / "calibration" / "keyboard.json", self.interrupt)
         elif self.sim and "keyboard" in bus.at:
             self.typist = Typist(self.hands, bus, self.log / "keyboard.json", self.interrupt)
-        self.calls, self.last = 0, self.camera()
+        self.calls, self.last, self.snaps = 0, self.camera(), []
+        self.met = json.loads((self.moves / "things.json").read_text("utf-8")) if (self.moves / "things.json").exists() else {}  # {name: (note, its sides)}
         if self.names and self.eye:
+            self.names.sizes = {name: sides for name, (_, sides) in self.met.items() if sides}
             self.names.look(self.last, self.eye)  # the first look takes seconds
         if self.page:
             self.page.aim(self.last, [])
@@ -290,7 +303,7 @@ class Robot:
     def answer(self, tool, asked=""):
         """What a tool sends back: what has been said, and a picture. Also goes in the log, in simulation with where things really are."""
         self.calls, self.last = self.calls + 1, self.camera()
-        picture, text = jpeg(self.last), "\n".join(self.said)[-4000:]
+        picture, text, snaps, self.snaps = jpeg(self.last), "\n".join(self.said)[-4000:], self.snaps[-6:], []
         (self.log / f"{self.calls:03d}.jpg").write_bytes(picture.data)
         line = dict(at=time.strftime("%H:%M:%S"), tool=tool, asked=asked, said=text, picture=f"{self.calls:03d}.jpg")
         if self.sim:
@@ -299,7 +312,7 @@ class Robot:
             f.write(json.dumps(line, default=float) + "\n")
         if self.page:
             self.page.aim(self.last, [])
-        return [text or "The desk now:", picture]
+        return [text or "The desk now:", *snaps, picture]
 
     # --- the tools ---
 
@@ -314,6 +327,8 @@ class Robot:
         for f in self.moves.glob("*.py"):
             skill = ast.parse(f.read_text("utf-8")).body[0]
             self.say(f"It knows {skill.name}({ast.unparse(skill.args)}): {ast.get_docstring(skill)}")
+        for name, (note, _) in self.met.items():
+            self.say(f"It has met the {name}: {note}")
         return self.answer("look")
 
     def changed(self):
@@ -384,7 +399,8 @@ class Robot:
         if self.wrist:
             world |= dict(demo=self.demo, miss=self.miss)
         if self.names:
-            world |= dict(move=self.move, take=self.take, put=self.put, find=self.find, lies=self.lies, keep=self.keep)
+            world |= dict(move=self.move, take=self.take, put=self.put, find=self.find, lies=self.lies, keep=self.keep, about=self.about, outline=self.outline,
+                          reach=self.reach, sink=self.sink, jaws=self.jaws, snap=self.snap)
             for f in self.moves.glob("*.py"):
                 exec(compile(f.read_text("utf-8"), f.name, "exec"), world)
         if self.typist:
@@ -624,6 +640,42 @@ class Robot:
         self.moves.mkdir(exist_ok=True)
         (self.moves / f"{skill.__name__}.py").write_text(source[skill.__name__] + "\n", "utf-8")
         self.say(f"keep: it knows {skill.__name__} from now on")
+
+    def about(self, name, note, size=None):
+        self.met[name] = note, size
+        self.names.sizes |= {name: size} if size else {}
+        self.moves.mkdir(exist_ok=True)
+        (self.moves / "things.json").write_text(json.dumps(self.met, indent=1), "utf-8")
+        self.say(f"about: it remembers the {name}")
+
+    def outline(self, name, at=None):
+        thing = self.fresh().find(name, at)
+        _, (a, b), turn = cv2.minAreaRect(np.argwhere(thing.foot).astype(np.float32))
+        x, y, long, wide, high, turn = (round(float(v)) for v in (*thing.at, max(a, b), min(a, b), thing.high, turned(turn if a > b else turn + 90)))
+        return dict(x=x, y=y, long=long, wide=wide, high=high, turn=turn)
+
+    def reach(self, x, y, z, tilt=0, roll=-90):
+        self.aim("go there", self.pixel(x, y, z))
+        self.hands.run(self.hands.reach(self.hands.pose((x, y), z, tilt, roll, max(0, self.hands.width()))))
+
+    def sink(self, z=0):
+        self.aim("go down", self.pixel(*self.hands.tip()[:2]))
+        z = self.hands.run(self.hands.sink(z))
+        self.say(f"sink: {z:.0f} mm over the desk")
+        return round(z)
+
+    def jaws(self, mm):
+        if mm:
+            self.hands.run(self.hands.jaw(mm))
+            self.hands.held = None
+            return mm
+        self.hands.run(self.hands.clamp())
+        wide = self.hands.holding().wide if self.hands.holding() else 0
+        self.say(f"jaws: holding something about {wide:.0f} mm wide" if wide else "jaws: there is nothing between them")
+        return round(wide)
+
+    def snap(self, wrist=False):
+        self.snaps.append(jpeg(self.wrist() if wrist else self.camera()))
 
     def push(self, a, b):
         self.aim("push", a, b)

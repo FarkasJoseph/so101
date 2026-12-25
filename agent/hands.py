@@ -10,6 +10,7 @@ all of them when the jaws are stuck.
     led(way, done) give way to a person's hands, and remember where they took what it holds. like() says how to do it again
     drop()         let go right there, and go straight up
     loose()        the jaws the other way, after it ran into something
+    reach(q)       to any pose(), also with the gripper level. sink() goes straight down from there until it meets something
     park()         out of the camera's way
 
 Points are (x, y) mm on the desk, in the arm's work frame (kinematics.py). Hands runs the skills, on the real arm or on
@@ -34,6 +35,7 @@ PULL = 200  # deg/s2 at most, so that a joint that sticks doesn't spring far pas
 LATE = .2  # s that a reading can be behind the goals: a servo lags a little, and one that has dozed off looks where it is ten times a second
 DOWN = 60  # mm/s
 PARK = np.array([0, -75, 60, 60, 0.])  # folded back over its own base
+BOARD = 0, 75, 55  # mm from the tip, along the gripper: the wrist camera's board, which the model of the arm hasn't got
 UP = -85, 50, 50  # deg: lift, elbow and wrist with the tip 22 cm over the desk, to swing round over tall things
 OVER, LOW = 80, 12  # mm over the desk: where the tip travels, and where it stops to correct itself before the last bit
 CLOSE = 1.5  # mm that the tip may be off once it has settled. More goes only make it wander
@@ -197,6 +199,32 @@ class Hands:
             x, y = np.asarray(middle, float) - away * along(t)
             return (x, y, OVER + z), (x, y, z + LOW), (x, y, z - PRESS)  # what it holds that far up hangs lower
         return self.either(tips, turn, exact=exact)
+
+    def pose(self, at, high, tilt, roll, wide):
+        """Joint angles with the middle between the fingertips, `wide` mm apart, at `at` and `high` over the desk. tilt: how far from straight down to straight
+        ahead (deg). roll: the wrist's. At -90 the jaws close level with the desk, whatever the tilt."""
+        x, y = at
+        q = np.r_[-np.degrees(np.arctan2(y, x)), (0, 0, 90) if tilt < 45 else (0, 60, -60), roll]
+        if not self.kin.lo[4] <= roll <= self.kin.hi[4]:
+            raise Refused(f"the wrist only turns from {self.kin.lo[4]:.0f} to {self.kin.hi[4]:.0f}, and not to {roll:.0f}")
+        for _ in range(4):
+            self.kin.fk(q)
+            q, off = self.kin.ik((x, y, high + self.high(x, y)) - (wide / 2 + FINGER) * self.turn()[:, 0], 90 - tilt, q)
+        if off > 2 or abs(self.kin.pitch(q) - 90 + tilt) > (8 if tilt else 30):  # it needn't be quite straight down
+            raise Refused(f"it can't get to ({x:.0f}, {y:.0f}, {high:.0f}) with the gripper tilted by {tilt:.0f} deg")
+        if why := self.hits(q):
+            raise Refused(f"{why} at ({x:.0f}, {y:.0f}, {high:.0f}), tilted by {tilt:.0f} deg")
+        return q
+
+    def turn(self):
+        """How the gripper is turned, after a kin.fk(). Its columns: the way the jaws close, the side with the wrist's camera, and back up the fingers."""
+        return self.kin.d.xmat[self.kin.gripper].reshape(3, 3).copy()
+
+    def hits(self, q):
+        """What the arm itself would run into there, if anything."""
+        apart, low = self.kin.clearance(q)
+        board = (self.kin.fk(q)[0] + self.turn() @ BOARD)[2] - 25
+        return "the arm would hit itself" if apart < 3 else "the gripper would hit the desk" if min(low, board) < -2 * PRESS else ""
 
     def goals(self, q):
         """What to ask of the servos to have the arm at q, against its own weight and friction."""
@@ -416,8 +444,7 @@ class Hands:
 
     def grasp(self, q):
         """At q, the middle of what it holds (mm), and how the gripper is turned."""
-        tip, _ = self.kin.fk(q)
-        R = self.kin.d.xmat[self.kin.gripper].reshape(3, 3).copy()
+        tip, R = self.kin.fk(q)[0], self.turn()
         return tip + (self.held.wide / 2 + FINGER) * R[:, 0], Rotation.from_matrix(R)
 
     def led(self, way, done):
@@ -450,6 +477,27 @@ class Hands:
         if min(self.kin.clearance(r)[0] for r in rows) < 3:
             raise Refused("the arm would hit itself")
         return np.array(rows), points
+
+    def reach(self, q):
+        rows = np.vstack([self.at(), *self.way(self.at(), q)])
+        for a, b in zip(rows, rows[1:]):
+            for p in np.linspace(a, b, 12)[2:]:
+                if why := self.hits(p):
+                    raise Refused(f"{why} on the way there")
+        yield from self.go(rows[1:])
+        yield from self.settle(q)
+
+    def sink(self, high):
+        """Straight down with the gripper as it is, to `high` mm over the desk or until something stops it. Returns how high the fingertip is then."""
+        q, (x, y, z) = self.at(), self.kin.fk(self.at())[0]
+        end, rows = high + self.high(x, y), []
+        for down in np.linspace(z, end, max(2, round(abs(z - end) / 10) + 1))[1:]:
+            q, off = self.kin.ik((x, y, down), self.kin.pitch(q), q)
+            if off > 2 or self.hits(q):
+                raise Refused(f"it can't get down to {high:.0f} mm like that")
+            rows.append(q)
+        yield from self.go(rows, max(.4, abs(z - end) / DOWN * 1.5), BLOCKED, keep=True)
+        return self.tip()[2] - self.high(x, y)
 
     def loose(self):
         """Open they may be caught in something, and shut on something that doesn't move."""

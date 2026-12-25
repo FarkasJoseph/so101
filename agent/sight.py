@@ -34,8 +34,8 @@ def grow(mask, mm):
 class Thing:
     """Something on the desk."""
 
-    def __init__(self, seen, high, camera):
-        """seen: its outline on the map, as the camera sees it. high: about how tall it is (mm). camera: where that is (mm)."""
+    def __init__(self, seen, high, camera, sure=False):
+        """seen: its outline on the map, as the camera sees it. high: how tall it is (mm), and whether that is sure. camera: where that is (mm)."""
         self.seen, (x, y) = seen, camera[:2] + BASE
 
         def foot(high):
@@ -49,7 +49,7 @@ class Thing:
             p = np.argwhere(foot(high)) - (x, y)
             out = p.mean(0) / np.linalg.norm(p.mean(0))
             return abs(np.ptp(p @ out) - np.ptp(p @ (-out[1], out[0])))
-        self.high = min(high * np.linspace(1, 1.5, 11), key=long) if high > FLAT else high  # most tall things have a foot that is about as deep as wide
+        self.high = high if sure or high < FLAT else min(high * np.linspace(1, 1.5, 11), key=long)  # most tall things have a foot that is about as deep as wide
         self.foot = foot(self.high)
         self.at = np.argwhere(self.foot).mean(0) - BASE  # the middle of that (mm)
 
@@ -65,6 +65,7 @@ class Sight:
         self.inside = (np.hypot(self.x, self.y) < 330) & (self.x > 0)
         self.im, self.before = None, None  # the picture that it knows all about, and the one from a second ago
         self.held = None  # where the arm has hold of something (mm): that can look like a hand
+        self.sizes = {}  # {name: its three sides (mm)}, of things that it has met
 
     def look(self, im, eye):
         """Takes a new picture in, unless nothing has changed on the desk. Returns whether it did."""
@@ -130,7 +131,9 @@ class Sight:
 
     def things(self, name):
         """All things of that name in reach."""
-        found = [Thing(m, LOW * np.percentile(self.high[m], 80), self.eye.at) for s, m in self.all(name) if s > SURE]
+        found, sides = [], self.sizes.get(name)
+        for high, m in [(np.percentile(self.high[m], 80), m) for s, m in self.all(name) if s > SURE]:
+            found.append(Thing(m, min(sides, key=lambda side: abs(side - high)) if sides else LOW * high, self.eye.at, bool(sides)))
         return [t for t in found if self.inside[cell(*t.at)]]
 
     def line(self, mask):

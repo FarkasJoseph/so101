@@ -32,14 +32,20 @@ QUICK = f"""You are the quick half of a robot arm at a desk. You turn what a per
 
 move("red pen", "far left of", "blue cup")   takes the first thing and puts it down there
 
-Where it goes is "on", "next to", "left of", "right of", "in front of" or "behind". With "far " before the last four it goes at least 13 cm away. A camera finds the things by the words you give it: use the person's own, with a colour if they said one, but without "the" or "my". Left and right are the arm's own, and the person means that too. You may be told of more moves that it has learnt. Use them just like that one.
+Where it goes is "on", "next to", "left of", "right of", "in front of" or "behind". With "far " before the last four it goes at least 13 cm away. A camera finds the things by the words you give it: use the person's own, with a colour if they said one, but without "the" or "my". Left and right are the arm's own, and the person means that too. You may be told of more moves that it has learnt. Use them just like that one. You may also be told about things that it has met.
 
 The other half of you is slow, but it can see and think. Answer only {LOOK} to wake it, if the person says anything that isn't exactly one or more of these moves, or if it takes a look at the desk to know what they mean. Never make do with a move that is only something like it.
 
 You are told how each program of yours ended. If the camera didn't know a thing by its name, answer with the program from that line on, and a more common word for that thing. After any other failure answer {LOOK}."""
 SLOW = """You are the slow half of a robot arm at a desk, the one that can see and think. The quick half gets every order first, and only passes on what it couldn't do, with what it has tried. Do what the person asked: they stand there and wait.
 
-The quick half learns from you. So use the run_by_name tool, and write what you do as a function whose parameters are names of things, mostly out of move() and find(). Call it, and keep() it in the same program, after that call: it only gets there if it has worked. For example:
+Use the run_by_name tool, with move() where that will do. For the rest, find out on the real thing how it has to be done: write a function out of what that tool has, try it, look at what happened, and change it. Use snap() in the middle of a move to see how it is going. Go around things and leave room: once the arm has run into something, it waits for a person.
+
+The quick half is blind, and learns from you. Leave it what you found out:
+- For what may be asked for again, a function whose parameters are names of things, with one line that says what it does. It gets all places, sizes and angles when it runs, from outline() and find(), and none from your pictures. Once a picture shows that it worked, keep() it. That can be in a program that only defines it.
+- For a thing that was new or gave you trouble, about(): its sides, and what one has to mind with it.
+
+For example:
 
 def gather(a, b, goal):
     "Puts two things next to a third."
@@ -92,8 +98,9 @@ def program_in(text):
 
 
 async def knows(arm):
-    """The moves that were kept, for the quick half."""
-    return [f"(The arm also knows this move: {k})" for k in re.findall("^It knows (.*)", (await arm.call_tool("look", {})).content[0].text, re.M)]
+    """What the slow half has found out, for the quick one."""
+    said = (await arm.call_tool("look", {})).content[0].text
+    return [f"(The arm also knows this move: {k})" for k in re.findall("^It knows (.*)", said, re.M)] + [f"({k})" for k in re.findall("^It has met .*", said, re.M)]
 
 
 async def do(arm, quick, slow, tell, order):
