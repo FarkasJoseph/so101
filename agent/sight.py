@@ -241,6 +241,10 @@ class Sight:
         was, now = getattr(name, "looks", None) or self.met.get(name, {}).get("looks"), self.looks(mask)
         return was and min(1, 1.5 * min(now["area"] / was["area"], was["area"] / now["area"])) * sum(min(v, now["colours"].get(int(i), 0)) for i, v in was["colours"].items()) or 0
 
+    def fits(self, name, mask):
+        """Not if it looks different and the finder knows only a word that stands in for the name: that may fit another thing too."""
+        return not self.met.get(name, {}).get("word") or self.like(name, mask) > .1
+
     def recognised(self, name):
         """The outline of a thing that it has met, recognised by its looks alone: words don't always work. If called() has found one that does, that decides."""
         one = hasattr(name, "spot")  # memory.py knows how that very one looks
@@ -254,7 +258,7 @@ class Sight:
         own, colours, out = self.cover(ITSELF, SURE), cv2.remap(self.im, self.map, None, cv2.INTER_LINEAR), []
         for _, m in self.all(*ANY):
             if (m & own).sum() < .3 * m.sum():
-                names = [name for name in self.met if any(sure > SURE and (m & o).sum() > .5 * (m | o).sum() for sure, o in self.all(name))]
+                names = [name for name in self.met if any(sure > SURE and (m & o).sum() > .5 * (m | o).sum() for sure, o in self.all(name)) and self.fits(name, m)]
                 it, (b, g, r) = Thing(m, max(0, LOW * np.percentile(self.high[m], 80)), self.eye.at), np.median(colours[m], axis=0).astype(int)
                 wide, long = sorted(cv2.minAreaRect(np.argwhere(it.foot).astype(np.float32))[1])
                 out.append((names, f"{long:.0f} x {wide:.0f} mm, {it.high:.0f} high, #{r:02x}{g:02x}{b:02x}, at the pixel {self.pixel(it.at)}"))
@@ -285,10 +289,12 @@ class Sight:
         found, sides = [], self.size(name)
         best = max([s for s, m in self.all(name)], default=0)
         masks = [m for s, m in self.all(name) if s > max(SURE, best - .25)] or self.recognised(name)  # not what it is much less sure of
+        masks = [m for m in masks if self.fits(name, m)]
         masks += self.recognised(name) * hasattr(name, "spot")  # memory.py knows how that very one looks
         if len(masks) > 1:  # not what is more like another thing that it has met
-            masks = [m for m in masks if max([self.like(other, m) for other in self.met if other != name], default=0) < max(.3, self.like(name, m))]
-        if len(masks) == 1 and best > .7:
+            others = [other for other in self.met if {*other.split()} & {*name.split()} not in ({*other.split()}, {*name.split()})]  # a "blue pen" is a pen too
+            masks = [m for m in masks if max([self.like(other, m) for other in others], default=0) < max(.3, self.like(name, m))]
+        if len(masks) == 1 and best > .7 and (self.like(name, masks[0]) > .1 or not self.met.get(name, {}).get("looks")):
             self.met.setdefault(name, dict(note="", size=None))["looks"] = self.looks(masks[0])
         for m in masks:
             if any((m & t.seen).sum() > .6 * min(m.sum(), t.seen.sum()) for t in found):  # only a part of that one

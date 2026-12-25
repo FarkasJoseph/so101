@@ -148,6 +148,10 @@ class Watch:
         self.eye, self.quiet, self.hand_in = None, 0, deque(maxlen=2 * SURE - 1)  # for how many pictures nothing has moved, and in which of the last ones a hand was in
         self.mistaken = None  # the thing in the jaws, if it is so large that it has passed for a hand
 
+    def __bool__(self):
+        """Not before the first look: until then it knows nothing."""
+        return self.eye is not None
+
     def through(self, eye):
         """From now on pictures are from there."""
         x, y = [v * MM + MM / 2 - b for v, b in zip(np.mgrid[:GRID[0], :GRID[1]], BASE)]  # mm
@@ -181,6 +185,7 @@ class Watch:
                 self.through(eye)
             open, _ = self.open([np.array(self.joints())])
             self.was[open], self.known, self.when = self.look(im, open)[open], self.known | open, self.hands.clock.perf_counter()
+            self.new = np.zeros(GRID, bool)  # where something has come to lie since
             small = [m[::MM, ::MM] for m in outlines]
             self.things = {i: Track(m, self.was) for i, m in enumerate(small) if (m & open).sum() > .5 * m.sum()}  # not the arm itself
 
@@ -221,7 +226,7 @@ class Watch:
             fits = grain & ~self.changed
             cv2.accumulateWeighted(now, self.was, .1, np.uint8(free & fits))  # the light changes slowly
             new = free & ~fits & (calm > 25) & ~self.strange & (theirs == 0)  # and cables come to lie elsewhere
-            self.was[new] = now[new]
+            self.was[new], self.new = now[new], self.new | new
 
     def grain(self, now, seen):
         """Where the desk shows the same grain as at the last look: a shadow doesn't hide it, but a hand does, whatever its colour. And where it had none."""
@@ -270,7 +275,11 @@ class Watch:
 
     def untouched(self, name):
         """Does that thing lie as at the last look, and all else that is in sight, with no hand near it?"""
-        return not self.hand and self.sees(name) and not self.thing(name).left and not cv2.morphologyEx(np.uint8(self.changed), cv2.MORPH_OPEN, ones(5)).any()  # cables are thinner
+        return not self.hand and self.sees(name) and not self.thing(name).left and not self.fuller(self.changed)
+
+    def fuller(self, also=False):
+        """Has something come to lie there since the last look? also: and there."""
+        return cv2.morphologyEx(np.uint8(self.new | also), cv2.MORPH_OPEN, ones(5)).any()  # cables are thinner
 
     def run(self, camera):
         """For a thread of its own: every picture of that webcam, as soon as it is there."""

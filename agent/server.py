@@ -215,7 +215,7 @@ class Webcam:
         with self.fresh:
             n = self.n
             if not self.fresh.wait_for(lambda: self.n > n + 1, 8):  # the next one may have begun before now
-                raise OSError(f"The camera gives no {WIDTH} x {HEIGHT} picture. Does another program have it open?")
+                raise OSError(f"The camera gives no {WIDTH} x {HEIGHT} picture. Does another program have it open? If not, check its cable and start the server again")
             return self.im
 
     def now(self):
@@ -340,14 +340,14 @@ class Robot:
         if self.names:
             from memory import Memory
             self.memory = Memory(self.things.with_name("desk.jsonl"))
-        if self.names and self.eye:
             self.names.met = json.loads(self.things.read_text("utf-8")) if self.things.exists() else {}
             if self.webcams and args.watch:
                 from watch import Watch
                 heard = overhear(bus)  # only this thread can ask the servos
                 bus.sync_read("Present_Position", num_retry=3)
                 self.names.watch = Watch(self.hands, lambda: [heard["Present_Position"][j] for j in arm.ARM])
-                threading.Thread(target=self.names.watch.run, args=(self.webcams[0],), daemon=True).start()
+                threading.Thread(target=self.names.watch.run, args=(self.webcams[0],), daemon=True).start()  # it waits for the first look
+        if self.names and self.eye:
             self.names.look(self.last, self.eye)  # the first look takes seconds
         if self.page:
             self.page.aim(self.last, [])
@@ -784,6 +784,10 @@ class Robot:
             (a, b, up, spot), thing = todo, self.names.took.thing
             after = then and f"{down(*then)}, and look whether that is right"
             self.aim(f"take the {name}", self.pixel(*a), self.pixel(*b), shapes=[(name, self.names.line(thing.seen))], then=after)
+            if self.args.ask and self.changed():  # while it waited for the button
+                self.fresh()
+                todo = self.names.plan(name, at, then, turn)
+                continue
             closer = self.sits and thing.high > TALL and (lambda: self.names.closer(self.wrist(), self.carried(), name, thing))
             try:
                 wide = self.hands.run(alongside(self.hands.pick(a, b, up, closer=None if self.names.took.lean else closer, lean=self.names.took.lean, stay=then is not None, top=thing.high), self.mind(name, thing, up)))
@@ -811,6 +815,9 @@ class Robot:
         while True:
             to, up, by = spot
             self.aim(down(where, name), self.pixel(*to), shapes=[("", self.names.line(self.names.landed(to, by)))], then=then)
+            if self.args.ask and self.names.watch and self.names.watch.fuller():  # while it waited for the button
+                spot = self.replan("something new lies on the desk", lambda: self.names.spot(where, name, at, turn), name)
+                continue
             try:
                 tip = self.hands.run(alongside(self.hands.place(to, up, by, stay), self.mind(name, self.names.find(name, at), up)))
                 break
@@ -1186,6 +1193,8 @@ def serve(robot, pool):
         except asyncio.CancelledError:
             robot.hands.stopped = True  # and no Go on: whoever pressed Esc has to tell the agent what next
             raise
+        except OSError as e:  # the camera has gone. MCP by itself would only say that there was an error
+            return str(e)
 
     @mcp.tool()
     async def look():

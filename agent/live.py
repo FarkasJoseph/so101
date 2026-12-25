@@ -66,7 +66,7 @@ SHORT = [  # what server.py and typist.py say, as short as the page wants it. No
     (r"write: (show it where|.*click where this should go|typing now|that's all of them).*|watch: .*press Done|job: all 0 .*", ""),
     (r"write: got (the space bar|.).*", r"shown \1"),
     (r"Somebody stopped the arm.*", "somebody stopped it"),
-    (r"(Line \d+: )?(I can't see any .*?) within reach\. This lies there: (.*)", r"\2, only other things"),
+    (r"(Line \d+: )?(I can't see any .*? within reach)\. This lies there: .*", r"\2"),
     (r"called: that is the (.*) from now on", r"from now on that is the \1"),
     (r"keep: it knows (\w+) from now on: (.*)", r"for next time, to Haiku: \1, a new move. \2"),
     (r"about: it remembers the (.*?): (.*)", r"for next time, to Opus: about the \1: \2"),
@@ -251,7 +251,7 @@ def plain(program, moves):
     calls = [n for step in steps if not isinstance(step, ast.FunctionDef) for n in ast.walk(step)
              if isinstance(n, ast.Call) and getattr(n.func, "id", "") in {"job", "back", *moves, *CALLS}]
     said = [*dict.fromkeys(map(words, sorted(calls, key=lambda n: (n.lineno, n.col_offset))))]
-    return ("; then " if any(": " in words for words in said) else ", then ").join(said[:4]) + ", and more" * (len(said) > 4) or program.strip().splitlines()[-1]
+    return ("; then " if any(": " in words for words in said) else ", then ").join(said[:4]) + ", and more" * (len(said) > 4) or program.strip().split("\n")[-1]
 
 
 def gist(got):
