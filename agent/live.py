@@ -53,6 +53,7 @@ SHORT = [  # what server.py and typist.py say, as short as the page wants it. No
     (r"(.*)\. The (program ended there|next program first).*", r"\1"),
     (r"(Line \d+: )?[a-z]+: ", r"\1"),
     (r"in a new picture (.*) lies ", r"right: \1 lies "),
+    (r"all \d+ are so", "all so"),
     (r"let go of it .*?(, turned|, but|$)", r"let go of it\1"),
     (r"holding the .* where", "holding it where"),
 ]
@@ -409,7 +410,7 @@ class Story:
             return you(f"Press {'  '.join(left)} with its tip.")
         if "click where this should go" in said:
             return you("Turn on Sticky Keys: press Shift five times." if {*s["typing"]["text"]} & {*s["signs"]} and not s["typing"]["sticky"] else "Click where the text goes, then press the right arrow key.")
-        return ("typing", "typing", "", "") if last == "write: typing now" else ("moving", "watching" if what == "watch the desk" else "moving", "", "")
+        return ("typing", "typing", "", "") if last == "write: typing now" else ("moving", "watching" if what.startswith("watch") else "moving", "", "")
 
     def see(self, s):
         """What is new in s, against the one before it."""

@@ -389,7 +389,7 @@ class Robot:
 
     def news(self, seconds):
         """Waits until something on the desk has changed and it is quiet again. Returns the pixels around which it did, or none after that many seconds."""
-        self.begin("watch the desk")
+        self.begin("watch the desk" + f" for {seconds / 60:.0f} min" * (seconds > 90))
         clock = self.hands.clock.perf_counter
         end = clock() + seconds
         while clock() < end:
@@ -622,6 +622,8 @@ class Robot:
             if self.last.mean() < DARK:
                 raise Refused("it is too dark to see the desk")
             self.names.look(self.last, self.eye)
+            if self.page:
+                self.page.aim(self.last, [], self.names.shown)  # what it aimed at before is over
             if self.sim or not self.names.hand:
                 return self.names
             if i == 0:

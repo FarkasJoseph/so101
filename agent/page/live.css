@@ -42,7 +42,7 @@ aside { grid-area: 1 / 2 / 3 / 3; }
 #talk { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; padding: 8px 4px; font-size: clamp(16px, 1.85dvh, 18px); }
 :is(#talk, #how) { position: relative; mask: linear-gradient(transparent, #000 16px calc(100% - 8px), transparent); }
 #talk > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 20px; align-items: baseline; padding: 7px 0; }
-#talk > li:first-child { margin-top: auto; }
+#talk::before { content: ""; flex: 1; }
 #talk p { max-width: 96ch; overflow-wrap: anywhere; white-space: pre-line; }
 #talk .order > p:first-child { color: var(--mid); }
 #talk .order > p:first-child::before { content: "› "; color: var(--dim); }
@@ -118,7 +118,7 @@ body { --is: var(--now); }
 .how .step small { margin-left: 8px; font-size: 14px; color: var(--dim); white-space: pre-line; overflow-wrap: anywhere; }
 .how .words { color: var(--mid); white-space: pre-line; }
 .how .now, .how .now b { color: var(--now); }
-.how .no small { color: var(--no); }
+.how .no small, .how .wrong { color: var(--no); }
 .how .facts span { display: block; color: var(--mid); }
 .how .facts .so { color: var(--go); }
 .code { max-height: 240px; overflow: auto; position: relative; font: 13px/1.55 Consolas, ui-monospace, monospace; color: var(--mid); }
@@ -159,6 +159,7 @@ body { --is: var(--now); }
   aside { display: contents; }
   #high { flex: none; align-self: center; width: min(100vw, 45dvh * 16 / 9); border-radius: 0; }  /* turned on its side too, Stop stays on the screen */
   #low { position: absolute; top: 8px; right: 8px; width: 30vw; box-shadow: 0 0 0 2px var(--back); }
+  #low:has(i:not(:empty)) { display: none; }
   #twin { position: absolute; }
   #layers, #map, #how, #more { display: none; }
   #talk, #box textarea { font-size: 17px; }
