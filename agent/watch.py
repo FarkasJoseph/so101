@@ -1,10 +1,11 @@
 """Watches the desk at the camera's own pace while the arm moves, on the processor alone. sight.py finds out what lies where, but that takes the graphics card
 and a second or more. This follows what it has outlined, and says when it is worth looking again.
 
-It sees the desk from above, like sight.py's map, and compares it with the last look: the colours, which a shadow doesn't change, and the grain of the wood, which
-a shadow doesn't hide. The arm is cut out by its joint angles, and what is behind it is covered: that means unknown, not gone. A thing has left its place when it
-looks there like the desk around it now, and it has moved once it is seen elsewhere too. What is large, neither the arm nor one of the things, and reaches in from
-outside is a hand, or as good as one.
+It sees the desk from above, like sight.py's map. The arm is cut out by its joint angles, and what is behind it is covered: that means unknown, not gone.
+
+It knows a thing by its colours, whatever shadow falls on them. The thing has left its place when it looks there like the desk around it now, and it has moved once
+it is seen elsewhere too. A hand is what is large, reaches in from outside and hides the grain of the wood. A shadow doesn't hide that, and skin can have the
+colour of wood.
 """
 import itertools
 import threading
@@ -26,7 +27,7 @@ ROUND = 13  # pixels of such a picture that it leaves out around the arm: cables
 SURE = 3  # pictures in which something has to be so
 FAR, HAND = 8, 4500  # mm that a thing has to have gone, and mm2 of a hand that have to be in sight
 GRAIN, SAME = 9, .6  # how large a piece of the desk (cells across) shows its grain, and how well that has to fit the last look's (of 1). The bare desk does by .8 and more
-WIDE, BLACK = 13, .5  # cells across, and how much darker than most of the desk (as a logarithm): what hides the grain and is narrower or blacker than that is a cable
+WIDE, HARD = 13, .3  # cells across, and how much brighter or darker than what is around: narrower or harder than that is a cable, or the edge of a shadow
 JAWS = 0, 60  # mm: they can be anywhere between those
 # mm in the gripper's frame: around the wrist's camera and what holds it, which the model of the arm hasn't got, and around what the jaws hold
 CAMERA = np.array([(x, y, z) for x in (-28, 16) for y, z in ((15, 25), (15, -15), (66, 34), (97, 18), (97, 8))])
@@ -148,7 +149,6 @@ class Watch:
         self.eye, self.map = eye, np.float32((pixels + .5) * SMALL[0] / eye.size[0] - .5)
         self.view = (pixels > 0).all(2) & (pixels < eye.size).all(2) & (np.hypot(x, y) < REACH) & (x > 0)
         self.was, self.last = np.zeros((2, *GRID, 3), np.float32)
-        self.light, self.lately = np.zeros((2, *GRID), np.float32)
         self.known, self.changed, self.before = np.zeros((3, *GRID), bool)
         self.calm = np.zeros(GRID, np.uint8)  # for how many pictures a cell has looked the same
 
@@ -158,13 +158,13 @@ class Watch:
         return self.view & (hides < 2), self.view & (hides < 1)
 
     def look(self, im, open):
-        """The desk from above. Of each cell its colour, in two numbers that don't depend on how bright it is, and its grain: how much brighter it is than those around. Then
-        how bright it is. Both as logarithms."""
+        """The desk from above. Of each cell its colour, in two numbers that don't depend on how bright it is, and its grain: how much brighter it is than those around,
+        as a logarithm."""
         top = cv2.remap(cv2.resize(im, SMALL), self.map, None, cv2.INTER_LINEAR)
         bright, a, b = [np.float32(c) for c in cv2.split(cv2.cvtColor(cv2.blur(top, (3, 3)), cv2.COLOR_BGR2LAB))]
         by, seen = 100 / (bright + 30), np.float32(open)
         bright = cv2.log(bright + 1) * seen
-        return cv2.merge([(a - 128) * by, (b - 128) * by, bright - near(bright) / (near(seen) + 1e-6) * seen]), bright
+        return cv2.merge([(a - 128) * by, (b - 128) * by, bright - near(bright) / (near(seen) + 1e-6) * seen])
 
     def know(self, im, eye, outlines):
         """How the desk is, by a new look, while the arm stands still. outlines: of all that lies there, on sight.py's map."""
@@ -172,8 +172,7 @@ class Watch:
             if eye is not self.eye:
                 self.through(eye)
             open, _ = self.open([np.array(self.joints())])
-            now, light = self.look(im, open)
-            self.was[open], self.light[open], self.known, self.when = now[open], light[open], self.known | open, self.hands.clock.perf_counter()
+            self.was[open], self.known, self.when = self.look(im, open)[open], self.known | open, self.hands.clock.perf_counter()
             small = [m[::MM, ::MM] for m in outlines]
             self.things = {i: Track(m, self.was) for i, m in enumerate(small) if (m & open).sum() > .5 * m.sum()}  # not the arm itself
 
@@ -189,12 +188,12 @@ class Watch:
         t, *joints = np.array(self.past).T
         with self.lock:
             open, clear = self.open([np.array([np.interp(self.when - late, t, joint) for joint in joints]) for late in LATE])
-            now, light = self.look(im, open)
-            same = open & ~apart(now, self.last) & (abs(light - self.lately) < .1)
+            now = self.look(im, open)
+            same = open & ~apart(now, self.last) & (abs(now[..., 2] - self.last[..., 2]) < .05)
             self.calm = np.where(same, np.minimum(self.calm, 99) + 1, 0).astype(np.uint8)
             calm = cv2.erode(self.calm, ones(GRAIN))  # a moving cable has to be gone from all around
             new = ~self.known & (calm > 5)  # what the arm hid until now
-            self.was[new], self.light[new], self.known, self.last, self.lately = now[new], light[new], self.known | new, now, light
+            self.was[new], self.known, self.last = now[new], self.known | new, now
             self.changed = cv2.morphologyEx(np.uint8(open & self.known & apart(now, self.was)), cv2.MORPH_OPEN, ones(3)) > 0
             self.quiet += 1
             if (self.changed ^ self.before).sum() > 30:
@@ -205,13 +204,11 @@ class Watch:
                 theirs |= thing.patch
             free = clear & self.known & (cv2.dilate(mine, ones(5)) == 0)
             grain, plain = self.grain(now[..., 2], np.float32(open & self.known))
-            dark = np.minimum(light, self.light)
-            black = cv2.dilate(np.uint8(dark < np.median(dark[free][::16]) - BLACK), ones(3)) > 0
-            self.strange = self.large(free & np.where(plain, self.changed, ~grain) & ~black, clear)
+            hard = cv2.dilate(np.uint8(np.maximum(abs(now[..., 2]), abs(self.was[..., 2])) > HARD), ones(5)) > 0
+            self.strange = self.large(free & np.where(plain, self.changed, ~grain) & ~hard, clear)
             self.hand_in.append(self.strange.any())
             still = np.uint8(free & (grain & ~self.changed | (calm > 25) & ~self.strange & (theirs == 0)))
             cv2.accumulateWeighted(now, self.was, .1, still)  # the light changes slowly, and cables come to lie elsewhere
-            cv2.accumulateWeighted(light, self.light, .1, still)
 
     def grain(self, now, seen):
         """Where the desk shows the same grain as at the last look: a shadow doesn't hide it, but a hand does, whatever its colour. And where it had none."""
