@@ -59,11 +59,11 @@ SHORT = [  # what server.py and typist.py say, as short as the page wants it. No
 ]
 SAYS = [  # and what the last line of a program comes to, for somebody who asked for it in words
     (r"Somebody stopped the arm.*", "Stopped: the arm holds where it is"),
-    (r"(take|put|sink|jaws|stroke|pick|place|push|The desk now):(?!.*(nothing|early)).*", "Done"),  # only if that went well
+    (r"(take|put|sink|jaws|stroke|twist|pick|place|push|The desk now):(?!.*(nothing|early|stuck)).*", "Done"),  # only if that went well
     (r"(Line \d+: )?(.*)\. The (program ended there|next program first).*", r"\2"),
     (r"[a-z]+: (in a new picture )?", ""),
 ]
-WRONG = re.compile("Trying again|Another way|ended there|Somebody stopped|next program first|nothing between|nobody took|came down on something early|Lost the arm")
+WRONG = re.compile("Trying again|Another way|Something else first|until something changes|ended there|Somebody stopped|next program first|nothing between|nobody took|came down on something early|was stuck|Lost the arm")
 
 
 def names():
@@ -174,7 +174,7 @@ def outcome(said, facts):
     lines = said.splitlines()
     if lines[-1].startswith("job: "):
         so = ", ".join(fact for fact, _ in facts)
-        return "Done, and checked in a new picture" + f": {so}" * (not re.search(r"[(\[]", so)) + "."  # those are pixels
+        return "Done, and checked in a new picture" + f": {so}" * (not re.search(r"[(\[]|its own", so)) + "."  # not for pixels
     moved = [line for line in lines if re.match("move: .* lies ", line)]
     return " ".join(sentence(short(line, SAYS)) for line in (moved if lines[-1] in moved else lines[-1:]))
 
@@ -401,7 +401,7 @@ class Story:
             return ("thinking", "thinking", "", "") if self.turn else ("ready", "ready", self.asks, "done, go on" * s["names"])
         if last.endswith("et go of it now"):
             return you("Let go of it now.")
-        if what == "hold it out":
+        if lines and "pull at" in lines[-1]:
             return you(re.sub(".*pull at (.*) now", r"Pull at \1, and it lets go.", last))
         if lines and lines[-1].startswith("There is a hand"):
             return you("Take your hand out of the arm's reach, and it goes on.")
