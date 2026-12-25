@@ -23,7 +23,7 @@ Lay the eraser beside the card and say `put the pink eraser on the note with the
 for the first job, once for each one after that. From the note you can send it `left of the note`, `right of the note`, `in front of the
 note`, `far left of the note` and `far right of the note`, and back. That is as the arm sees it, so its left is the picture's right, and in
 front is further away from it. Today it did 17 of 18 such jobs by itself. Keep your phone and hands out of the high camera's picture, and
-cables off the desk: those are what it stumbled over. [vla/README.md](vla/README.md) says how to teach it another thing.
+cables off the desk: those are what it stumbled over. If it stops and says that it ran into something, look, then press **Go on**. [vla/README.md](vla/README.md) says how to teach it another thing.
 
 **2. Claude on the arm.** The same without `uv run --project vla` and `--policy`:
 
@@ -34,7 +34,8 @@ uv run agent/server.py --real --camera USB --wrist Innomaker
 Ask for something, like `put the cap on the card`. The page shows what it aims at, and you press the green button for each move, or
 start it with `--no-ask` and it doesn't wait. It works best with things 1 to 4 cm wide, 13 to 25 cm in front of the arm or to its right: the
 folded arm hides what is on its left from your camera. Expect it to be off by about 5 mm, now and then by 11. If the high camera has moved, or it keeps
-missing the same way, say `calibrate the camera` (two minutes, on a bare desk).
+missing the same way, say `calibrate the camera` (two minutes, on a bare desk). If that made it worse, copy
+`calibration/backup/eye_24_dec_1635.json` back over `calibration/eye.json`: that is today's.
 
 Since today it watches the desk: move something while Claude thinks, and the arm doesn't start on the old picture. And you can say
 `when I put the pen down, bring it to the card`.
