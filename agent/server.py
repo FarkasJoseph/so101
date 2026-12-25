@@ -107,7 +107,7 @@ move(name, where, name2, turn=None)  Take the first thing and put it down at the
                          "left of", "right of", "in front of", "behind", "far left of" and so on, or "away from". All as the arm sees it: its left is the
                          picture's right, and in front of a thing is further away from the arm. name: a few plain words, like "scissors" or "pink
                          eraser". name2: that, or a pixel (x, y), and then `where` can also be "at". The arm works out how to take it and how to turn
-                         it so that it fits. turn: or so that it lies like that, see outline(). It looks whether that is so, and tries again. An error
+                         it so that it fits, and what stands stays upright. turn: or so that it lies like that, see outline(). It looks whether that is so, and tries again. An error
                          if it still isn't
 job((name, where, name2, turn), ..., keep=0)  Sees to it that all of those are so at the end. It looks, moves what isn't right yet or is in the way, and
                          looks again, until all are so in one picture. For anything of more than one step, a swap too. name can also be "every pen",
@@ -115,7 +115,7 @@ job((name, where, name2, turn), ..., keep=0)  Sees to it that all of those are s
                          many minutes more it sees to it that they stay so, whatever people do
 find(name)               The pixels in the middle of all things of that name, in a new picture: [(x, y), ...]
 lies(name, where, name2, turn=None)  Is it so? In a new picture
-room(wide)               The pixel in the middle of an empty place for something that wide (mm)
+room(wide, x=220, y=0)   The pixel in the middle of an empty place for something that wide, the one nearest to (x, y), all in mm
 changed(seconds)         Wait until somebody has changed something on the desk and it is quiet again, but at most that long. Returns the pixels around
                          which it did, or []
 take(name, at=None)      Only take hold of it. at: the pixel it is near, for when there are several
@@ -630,8 +630,15 @@ class Robot:
             return plan()
 
     def take(self, name, at=None):
-        self.fresh()
-        self.hold(self.names.plan(name, at), name, at)
+        for last in (False, False, True):
+            self.fresh()
+            todo = self.names.plan(name, at)
+            try:
+                return self.hold(todo, name, at)
+            except Refused as why:
+                if last or self.hands.holding():
+                    raise
+                self.say(f"{why}. Trying again")
 
     def hold(self, todo, name, at=None, then=None, turn=None):
         """Does what plan() came up with. Returns the spot for lay()."""
@@ -677,8 +684,8 @@ class Robot:
     def lies(self, name, where, other, turn=None):
         return self.fresh().so(name, where, other, turn)
 
-    def room(self, wide):
-        return self.fresh().room(wide)
+    def room(self, wide, x=220, y=0):
+        return self.fresh().room(wide, x, y)
 
     def move(self, name, where, other, turn=None, at=None):
         """turn: the direction it should lie along then, see Thing.way(). at: the pixel that the first thing is near, for when there are several like it."""
@@ -828,7 +835,7 @@ class Robot:
         self.say(f"give: somebody can pull at the {name} now")
         if not self.hands.run(self.hands.tug(60)):
             self.put("at", self.room(100))
-            raise Refused(f"nobody took the {name}, so it lies on the desk again")
+            return self.say(f"give: nobody took the {name}, so it lies on the desk again")
         self.jaws(min(50, self.hands.held.wide + 15))
         self.fresh(fold=False)  # until their hand is gone
         self.say(f"give: somebody has the {name} now")

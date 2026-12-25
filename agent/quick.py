@@ -134,8 +134,11 @@ async def do(arm, quick, slow, tell, order):
         if LOOK in program:
             break
         say(1, program or answer)
-        if not program:  # "You're welcome."
-            return
+        if not program:
+            if "<" not in answer:  # "You're welcome."
+                return
+            ask = "That isn't Python. Answer with the program"  # now and then it writes a tool call, though it has no tools
+            continue
         say(0)
         said = (await arm.call_tool("run_by_name", dict(program=program))).content[0].text
         say(0, said)

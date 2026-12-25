@@ -220,12 +220,12 @@ class Names(Sight):
                     why = f"{no}, for a place {where} the {name}"
         raise Refused(why)
 
-    def room(self, wide):
-        """The pixel in the middle of an empty place for something that wide (mm), where the arm can do the most."""
+    def room(self, wide, x=220, y=0):
+        """The pixel in the middle of an empty place for something that wide (mm), the nearest to (x, y). Around (220, 0) the arm can do the most."""
         free = (cv2.distanceTransform(np.uint8(self.bare), cv2.DIST_L2, 5) > wide / 2 + GAP) & self.can(self.x, self.y, 0, FURTHER)
         if not free.any():
             raise Refused(f"there is no empty place for something {wide:.0f} mm wide")
-        far = np.where(free, np.hypot(self.x - 220, self.y), np.inf)
+        far = np.where(free, np.hypot(self.x - x, self.y - y), np.inf)
         return self.pixel(np.array(np.unravel_index(far.argmin(), SHAPE)) - BASE)
 
     def landed(self, to, turn):

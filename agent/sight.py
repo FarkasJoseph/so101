@@ -273,7 +273,11 @@ class Sight:
     def tops(self, *but):
         """The map from above: how tall what stands in each place is (mm), without those things, the arm itself and all that is flat."""
         high = self.high.copy()
-        high[grow(self.cover(ITSELF, SURE), 25) | (high < FLAT) | np.any([np.zeros(SHAPE, bool), *[grow(t.seen, 12) for t in but]], 0)] = 0  # 25: the wrist's cable
+        no = [t.seen for t in but]
+        if self.held is not None:  # nor what it holds, which looks larger up there
+            x, y = self.eye.place(self.eye.pixel(self.held), HIGH)
+            no += [m for s, m in self.all(*ANY) if np.hypot(self.x - x, self.y - y)[m].min() < 40 * self.eye.at[2] / (self.eye.at[2] - self.held[2])]
+        high[grow(self.cover(ITSELF, SURE), 25) | (high < FLAT) | np.any([np.zeros(SHAPE, bool), *[grow(m, 12) for m in no]], 0)] = 0  # 25: the wrist's cable
         i, j = np.nonzero(high)
         up, out = high[i, j], np.zeros(SHAPE, np.float32)
         x, y = [v + (c - v) * up / self.eye.at[2] for v, c in zip((self.x[i, j], self.y[i, j]), self.eye.at)]  # the camera sees a top further back than it is
