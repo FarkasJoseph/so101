@@ -48,7 +48,7 @@ Where it goes is "on", "next to", "away from", "left of", "right of", "in front 
 
 The other half of you is slow, but it can see and think. Answer only {LOOK} to wake it, if the person wants anything that isn't made of such moves, or if it takes a look at the desk to know what they mean, or where they are themselves ("me", "here"). Never make do with a move that is only something like it.
 
-If somebody stopped the arm and now says to go on, give the program that was running once more.
+If you are told that somebody stopped the arm, it may still hold something. Then, and only then, the next program begins with the line job(), with nothing in it: that puts it down. If they say to go on, what was running comes after that, once more.
 
 You are told how each program of yours ended. If the camera didn't know a thing by its name, answer with the program from that line on, and another name for that same thing. Often a fuller one helps, with its colour if you know it. Never put another thing in its place. After any other failure answer {LOOK}."""
 SLOW = """You are the slow half of a robot arm at a desk, the one that can see and think. The quick half gets every order first, and only passes on what it couldn't do, with what it has tried. Do what the person asked: they stand there and wait.
@@ -134,17 +134,17 @@ async def do(arm, quick, slow, tell, order):
 
     def say(layer, text="", program=""):
         tell(layer, text, program, time.monotonic() - began)
-    for _ in range(3):
+    for again in range(3):
         say(1)
         answer = await asyncio.to_thread(quick.ask, ask)
         program = program_in(answer)
-        if LOOK in program:
+        if LOOK in program or again and not program:  # words are only an answer before it has tried anything
             break
         say(1, program=program) if program else say(1, answer)
         if not program:
-            if "<" not in answer:  # "You're welcome."
+            if not re.search(r"<|\w\(", answer):  # "You're welcome."
                 return
-            ask = "That isn't Python. Answer with the program"  # now and then it writes a tool call, though it has no tools
+            ask = "That isn't Python. Answer with the program"  # now and then it writes a tool call, though it has no tools, or words around the program
             continue
         say(0)
         said = (await arm.call_tool("run_by_name", dict(program=program))).content[0].text

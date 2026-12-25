@@ -49,7 +49,7 @@ WEBCAMS = {  # a part of Windows' name for it, what to ask it for, and how to ma
 }
 MOVES = "about|again|feel|give|jaws|job|keep|move|pick|place|policy|practice|push|put|sink|stroke|take|twist|watch|write"  # server.py's lines begin with these
 SHORT = [  # what server.py and typist.py say, as short as the page wants it. Nothing at all where the state says it already
-    (r"write: (show it where|.*click where this should go|typing now|that's all of them).*|watch: .*press Done", ""),
+    (r"write: (show it where|.*click where this should go|typing now|that's all of them).*|watch: .*press Done|job: all 0 .*", ""),
     (r"write: got (the space bar|.).*", r"shown \1"),
     (r"Somebody stopped the arm.*", "somebody stopped it"),
     (r"(.*)\. The (program ended there|next program first).*", r"\1"),
