@@ -529,15 +529,16 @@ class Hands:
         yield from self.settle(q)
 
     def sink(self, high):
-        """Straight down with the gripper as it is, to `high` mm over the desk or until something stops it. Returns how high the fingertip is then."""
+        """Straight down with the gripper as it is, to `high` mm over the desk, or as low as it can, or until something stops it. Returns how high the fingertip is then."""
         q, (x, y, z) = self.at(), self.kin.fk(self.at())[0]
         end, rows = high + self.high(x, y), []
         for down in np.linspace(z, end, max(2, round(abs(z - end) / 10) + 1))[1:]:
             q, off = self.kin.ik((x, y, down), self.kin.pitch(q), q)
             if off > 2 or self.hits(q):
-                raise Refused(f"it can't get down to {high:.0f} mm like that")
+                break
             rows.append(q)
-        yield from self.go(rows, max(.4, abs(z - end) / DOWN * 1.5), BLOCKED, keep=True)
+        if rows:
+            yield from self.go(rows, max(.4, abs(z - end) / DOWN * 1.5), BLOCKED, keep=True)
         return self.tip()[2] - self.high(x, y)
 
     def feel(self, q):
