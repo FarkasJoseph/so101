@@ -1,0 +1,134 @@
+"""What is on the desk, from one picture. SAM 3 outlines whatever a word means, and Depth Anything sees how tall things are. All of it lands on a map
+of the desk seen from above, a pixel for each mm. Nothing in here knows any thing by heart.
+
+It needs vla/'s environment and an Nvidia card with 2 GB to spare. The first time it downloads SAM 3's small text half (2 GB,
+https://huggingface.co/vil-uob/sam3-litetext-s0) and https://huggingface.co/depth-anything/Depth-Anything-V2-Small-hf (100 MB).
+"""
+import cv2
+import numpy as np
+import torch
+from transformers import AutoModel, AutoModelForDepthEstimation, AutoProcessor
+
+from eyes import changes, level
+from hands import Refused
+
+SAM, DEPTH = "vil-uob/sam3-litetext-s0", "depth-anything/Depth-Anything-V2-Small-hf"
+SURE, HARDLY = .5, .2  # of 1: how sure it has to be of a thing that was asked for, and of one that is only in the way
+DESK, ANY, PAPER, HAND, ITSELF = ("desk", "surface"), ("object",), ("piece of paper",), ("hand",), ("robot arm",)  # what it calls these
+SHAPE, BASE = (360, 640), np.array([20, 320])  # the map's size, mm ahead and across, and where the arm's base is on it
+HIGH = 6  # mm over the desk: the map is right for things about that high
+READS = .65  # of the heights that the network sees are true, on the arm itself
+LOW = .8  # and to take a thing it goes by that much of its height: too low does little harm, and too high makes it miss
+FLAT = 30  # mm: the arm needn't mind what is lower
+
+
+def cell(x, y):
+    """Where a place (mm from the arm's base) is on the map. Takes one or many."""
+    return tuple(np.clip(np.rint(v + b), 0, n - 1).astype(int) for v, b, n in zip((x, y), BASE, SHAPE))
+
+
+def grow(mask, mm):
+    return cv2.dilate(np.uint8(mask), np.ones((2 * mm + 1, 2 * mm + 1), np.uint8)) > 0
+
+
+class Thing:
+    """Something on the desk."""
+
+    def __init__(self, seen, high, camera):
+        """seen: its outline on the map, as the camera sees it. high: how tall it is (mm). camera: where that is (mm)."""
+        self.seen, self.high = seen, high
+        (x, y), s = camera[:2] + BASE, (camera[2] - HIGH) / (camera[2] - max(HIGH, high))  # its top seems that much further from the camera than its foot
+        top = cv2.warpAffine(np.uint8(seen), np.float32([[s, 0, (1 - s) * y], [0, s, (1 - s) * x]]), SHAPE[::-1], flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP) > 0
+        self.foot = seen & top if (seen & top).sum() > 60 else seen  # what it stands on
+        self.at = np.argwhere(self.foot).mean(0) - BASE  # the middle of that (mm)
+
+
+class Sight:
+    def __init__(self):
+        self.words = AutoProcessor.from_pretrained(SAM)
+        self.sam = AutoModel.from_pretrained(SAM, dtype=torch.float16).to("cuda").eval()
+        self.depth = AutoModelForDepthEstimation.from_pretrained(DEPTH, dtype=torch.float16).to("cuda").eval()
+        self.x, self.y = np.mgrid[:SHAPE[0], :SHAPE[1]] - BASE[:, None, None]
+        self.inside = (np.hypot(self.x, self.y) < 330) & (self.x > 0)
+        self.im, self.before = None, None  # the picture that it knows all about, and the one from a second ago
+
+    def look(self, im, eye):
+        """Takes a new picture in, unless nothing has changed on the desk. Returns whether it did."""
+        if self.im is not None and eye is self.eye and not changes(self.im, im, eye.reach()):
+            return False
+        self.im, self.eye, self.known = im, eye, {}
+        x, y = self.x.ravel(), self.y.ravel()
+        places = np.c_[x, y, level(eye.desk, x, y) + HIGH]
+        self.map, self.ahead = np.float32(eye.pixel(places)).reshape(*SHAPE, 2), ((places - eye.at) @ eye.R[:, 2]).reshape(SHAPE)
+        with torch.inference_mode():
+            self.seen = self.sam.get_vision_features(self.words(images=im[..., ::-1].copy(), return_tensors="pt").pixel_values.to("cuda", torch.float16))
+        self.bare = self.cover(DESK, SURE) & ~self.cover(ANY, HARDLY)
+        self.paper, self.hand = self.cover(PAPER, SURE), (self.cover(HAND, SURE) & self.inside).any()
+        self.high = self.heights(self.near(im))
+        return True
+
+    def glance(self, im, eye):
+        """Once a second while the arm is idle: looks as soon as the desk is quiet, so that the next job can begin at once."""
+        if self.before is not None and not changes(self.before, im, eye.reach()):
+            self.look(im, eye)
+        self.before = im
+
+    def all(self, name):
+        """[(how sure, outline)] of what that name fits, the surest first."""
+        if name not in self.known:
+            x = self.words(text=[name], return_tensors="pt").to("cuda")
+            with torch.inference_mode():
+                out = self.sam(vision_embeds=self.seen, input_ids=x.input_ids, attention_mask=x.attention_mask)
+            got = self.words.post_process_instance_segmentation(out, threshold=HARDLY, mask_threshold=.5, target_sizes=[self.im.shape[:2]])[0]
+            maps = [cv2.remap(m.cpu().numpy().astype(np.uint8), self.map, None, cv2.INTER_NEAREST) > 0 for m in got["masks"]]
+            self.known[name] = sorted([(float(s), m) for s, m in zip(got["scores"], maps) if (m & self.inside).sum() > 60], key=lambda t: -t[0])
+        return self.known[name]
+
+    def cover(self, names, sure):
+        """Everything that any of those names fits."""
+        return np.any([np.zeros(SHAPE, bool), *[m for name in names for s, m in self.all(name) if s > sure]], axis=0)
+
+    def things(self, name):
+        """All things of that name in reach."""
+        found = [Thing(m, LOW * np.percentile(self.high[m], 80), self.eye.at) for s, m in self.all(name) if s > SURE]
+        return [t for t in found if self.inside[cell(*t.at)]]
+
+    def pixel(self, thing):
+        """The one in its middle."""
+        return tuple(int(v) for v in self.eye.pixel([*thing.at, level(self.eye.desk, *thing.at) + HIGH]))
+
+    def find(self, name, at=None):
+        """That thing, or the place that a pixel shows. at: the pixel it is near, for when there are several."""
+        if not isinstance(name, str):
+            x, y = self.eye.place(name, HIGH)
+            return Thing(np.hypot(self.x - x, self.y - y) < 10, 0, self.eye.at)
+        found = self.things(name)
+        if not found:
+            raise Refused(f"I can't see any {name} within reach")
+        if len(found) > 1 and at is None:
+            raise Refused(f"there are {len(found)} things that could be the {name}, around the pixels {', '.join(str(self.pixel(t)) for t in found)}: say which with `at`")
+        return min(found, key=lambda t: 0 if at is None else np.linalg.norm(t.at - self.eye.place(at, HIGH)))
+
+    def near(self, im):
+        """How near things look to the depth network, in units of its own, for each place of the map."""
+        rgb = (cv2.resize(im, (924, 518))[..., ::-1] / 255 - [.485, .456, .406]) / [.229, .224, .225]
+        with torch.inference_mode():
+            near = self.depth(torch.tensor(rgb.transpose(2, 0, 1)[None]).to("cuda", torch.float16)).predicted_depth[0].float().cpu().numpy()
+        return cv2.remap(cv2.resize(near, im.shape[1::-1]), self.map, None, cv2.INTER_LINEAR)
+
+    def heights(self, near):
+        """How high what the camera sees there is (mm over the desk). The bare desk tells how to read the network, which also takes it for a little bent."""
+        desk, x, y = self.bare & self.inside, self.x / 300, self.y / 300
+        high = READS * self.eye.at[2] * (1 - 1 / self.ahead / np.polyval(np.polyfit(near[desk], 1 / self.ahead[desk], 1), near))
+        bend = np.stack([x ** 0, x, y, x * x, x * y, y * y], -1)
+        return high - bend @ np.linalg.lstsq(bend[desk][::7], high[desk][::7], rcond=None)[0]
+
+    def tops(self, *but):
+        """The map from above: how tall what stands in each place is (mm), without those things, the arm itself and all that is flat."""
+        high = self.high.copy()
+        high[grow(self.cover(ITSELF, SURE), 25) | (high < FLAT) | np.any([np.zeros(SHAPE, bool), *[grow(t.seen, 12) for t in but]], 0)] = 0  # 25: the wrist's cable
+        i, j = np.nonzero(high)
+        up, out = high[i, j], np.zeros(SHAPE, np.float32)
+        x, y = [v + (c - v) * up / self.eye.at[2] for v, c in zip((self.x[i, j], self.y[i, j]), self.eye.at)]  # the camera sees a top further back than it is
+        np.maximum.at(out, cell(x, y), up)
+        return out

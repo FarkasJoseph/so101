@@ -523,10 +523,10 @@ class Robot:
     def take(self, name, at=None):
         self.hold(name, *self.fresh().grip(name, at))
 
-    def hold(self, name, a, b):
+    def hold(self, name, a, b, up):
         self.aim(f"take the {name}", self.pixel(*a), self.pixel(*b))
         try:
-            wide = self.hands.run(self.hands.pick(a, b))
+            wide = self.hands.run(self.hands.pick(a, b, up))
         except Refused:
             self.names.bad.append((a + b) / 2)
             raise
@@ -537,13 +537,14 @@ class Robot:
             raise Refused("it isn't holding anything")
         self.lay(where, name, *self.names.spot(where, name, at, turn))
 
-    def lay(self, where, name, to, turn):
+    def lay(self, where, name, to, up, turn):
         self.aim(f"put it {where} the {name}", self.pixel(*to))
-        self.hands.run(self.hands.place(to, turn=turn))
+        self.hands.run(self.hands.place(to, up, turn))
         self.say(f"put: let go of it {where} the {name}" + f", turned by {turn} deg" * bool(turn))
 
     def find(self, name):
-        return self.fresh().where(name)
+        names = self.fresh()
+        return [names.pixel(t) for t in names.things(name)]
 
     def lies(self, name, where, other):
         return self.fresh().so(name, where, other)

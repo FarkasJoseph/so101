@@ -33,6 +33,7 @@ PULL = 200  # deg/s2 at most, so that a joint that sticks doesn't spring far pas
 LATE = .2  # s that a reading can be behind the goals: a servo lags a little, and one that has dozed off looks where it is ten times a second
 DOWN = 60  # mm/s
 PARK = np.array([0, -75, 60, 60, 0.])  # folded back over its own base
+UP = -85, 50, 50  # deg: lift, elbow and wrist with the tip 22 cm over the desk, to swing round over tall things
 OVER, LOW = 80, 12  # mm over the desk: where the tip travels, and where it stops to correct itself before the last bit
 CLOSE = 1.5  # mm that the tip may be off once it has settled. More goes only make it wander
 PRESS = 3  # mm below the desk that it aims for, so that it surely gets there. The servos give: that is about 1 N
@@ -116,6 +117,7 @@ class Hands:
         self.desk, self.shut = np.zeros(3), 0.  # the desk's height, for level(), and what the jaws read shut on nothing (mm)
         self.bend = 0.  # mm that the fingers give as they squeeze something. In simulation they don't
         self.held = None  # or a Held
+        self.clear = lambda x, y, z: True  # may the tip be there, z over the desk? names.py knows what is tall
 
     def run(self, skill):
         """Runs a skill to its end and returns what it returns. Once `stopped` is set nothing moves, until it is cleared."""
@@ -191,7 +193,7 @@ class Hands:
         """either() for a way down: over the desk, just above z and at z, with the fixed jaw `away` mm from the middle of a thing."""
         def tips(t):
             x, y = np.asarray(middle, float) - away * along(t)
-            return (x, y, OVER), (x, y, z + LOW), (x, y, z - PRESS)
+            return (x, y, OVER + z), (x, y, z + LOW), (x, y, z - PRESS)  # what it holds that far up hangs lower
         return self.either(tips, turn, exact=exact)
 
     def goals(self, q):
@@ -235,6 +237,20 @@ class Hands:
                 raise Bumped("the arm ran into something on its way, and holds there")
         return False
 
+    def way(self, was, q, must=False):
+        """From one place over the desk to another: straight there, or else up, round and down again. Refused if something tall is in both ways, unless it must."""
+        for way in ([q], [np.r_[was[0], UP, was[4]], np.r_[q[0], UP, q[4]], q]):
+            tips = [self.kin.fk(p)[0] for a, b in zip([was, *way], way) for p in np.linspace(a, b, 15)]
+            if all(self.clear(x, y, z - self.high(x, y)) for x, y, z in tips[3:-3]):  # its ends are fine: it is there, and it was or can be there
+                return way
+        if must:
+            return way
+        raise Refused("something tall is in the way")
+
+    def over(self, q, must=False):
+        for p in self.way(self.at(), q, must):
+            yield from self.go(p)
+
     def settle(self, q, blocked=None):
         """Gets the arm nearer q than friction leaves it: asks for more by what the encoders say is missing. blocked: if the tip is still that
         many mm too high after the second time, something is under it. Then it stops pushing, and returns True."""
@@ -257,7 +273,7 @@ class Hands:
 
     def lower(self, rows):
         """Down through the rows of down(). Returns how far over the desk the tip ended (mm), and whether something stopped it."""
-        yield from self.go(rows[0])
+        yield from self.over(rows[0])
         yield from self.settle(rows[0])
         blocked = yield from self.go(rows[1], (OVER - LOW) / DOWN, BLOCKED)
         if not blocked:
@@ -472,4 +488,4 @@ class Hands:
             up, off = self.kin.ik((x, y, OVER), self.kin.pitch(q), q)
             if off < 2:
                 yield from self.go(up)
-        yield from self.go(PARK)
+        yield from self.over(PARK, must=True)
