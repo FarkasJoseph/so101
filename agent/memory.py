@@ -5,7 +5,7 @@
     desk.jsonl    what lay WHERE AND WHEN, and who changed that: a line for each time a thing has moved, the newest last
 
 server.py fills the first two, with about(), practice(), keep() and watch(). (notes.json is a scratchpad for programs. What was said stays in the open sessions of
-Haiku and Opus, and is gone with them.) This file sees to the third. A line of it:
+Haiku and Opus, and is gone with them.) This file sees to the third, a diary, and to what follows from it: where each thing is now. A line of it:
 
     {"when": "2026-12-25 14:03:20", "what": "eraser", "by": "put the eraser on the note", "order": "2026-12-25 14:03:05", "from": {"x": 161, "y": 17, "turn": 47, ...}, "to": {...}}
 
