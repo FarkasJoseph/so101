@@ -162,7 +162,7 @@ What I'd do next, in this order:
 
 1. Put a second camera on a stand, about where the simulated one is.
 2. Let it drive through `agent/`, which has the stop button. It
-   [lines both pictures up](../agent/README.md#with-a-small-model-under-it) with the ones the model learned with, so the wrist
+   [lines both pictures up](../agent/MORE.md#with-a-small-model-under-it) with the ones the model learned with, so the wrist
    camera can sit up to about 3 cm and 20° from the simulated one, on either side of the gripper.
 3. When it misses, record some real demonstrations and train on both. One project got 17 of 20 on a real SO-101 from 50
    simulated demonstrations and 10 real ones, and 5 of 20 from
