@@ -869,8 +869,8 @@ class Robot:
     def give(self, name):
         self.take(name)
         thin = self.names.took.thing.way()[0] - self.hands.held.turn  # its thin end points back to the arm then, like the blades of scissors
-        x, y, z, tilt = GIVE
-        there = self.hands.pose((x, y), z, tilt, np.clip(turned(180 - thin), self.hands.kin.lo[4] + 1, self.hands.kin.hi[4] - 1), self.hands.held.wide)
+        (x, y, z, tilt), wide = GIVE, self.hands.held.wide
+        there = self.hands.pose((x, y), z, tilt, np.clip(turned(180 - thin), self.hands.kin.lo[4] + 1, self.hands.kin.hi[4] - 1), wide)
         self.aim("hold it out", self.pixel(x, y, z))
         try:
             self.hands.run(alongside(self.hands.reach(there), self.mind(None, None, -np.inf)))
@@ -880,7 +880,7 @@ class Robot:
         if not self.hands.run(self.hands.tug(60)):
             self.put("at", self.room(100))
             return self.say(f"give: nobody took the {name}, so it lies on the desk again")
-        self.jaws(min(50, self.hands.held.wide + 15))
+        self.jaws(wide + 15)
         self.say(f"give: somebody pulled at the {name}, and it let go")
 
     def snap(self, wrist=False):

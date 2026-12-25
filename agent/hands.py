@@ -595,13 +595,13 @@ class Hands:
         return read_arm(self.bus)[4] - was
 
     def tug(self, seconds):
-        """Holds still until somebody pulls or pushes at it, but at most that long. Returns whether they did."""
+        """Holds still until somebody pulls or pushes at it, or has taken what it holds, but at most that long. Returns whether they did."""
         yield from self.wait(.5)  # until it has stopped swinging
         rest = read_arm(self.bus)
         for _ in range(round(seconds * HZ)):
             q = read_arm(self.bus)
             rest += (q - rest) / (2 * HZ)  # settling isn't a pull
-            if np.abs(q - rest).max() > TUG_DEG:
+            if np.abs(q - rest).max() > TUG_DEG or not self.holding():
                 return True
             yield {}
         return False
