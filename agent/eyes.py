@@ -18,7 +18,7 @@ TURN = -90  # deg: the jaws side by side for a camera that faces the arm, the fi
 
 def level(desk, x, y):
     """How high the desk is at (x, y), in the arm's idea of things: that also changes with how far out it reaches."""
-    return desk @ [1, np.hypot(x, y), y]
+    return desk[0] + desk[1] * np.hypot(x, y) + desk[2] * y
 
 
 class Eye:

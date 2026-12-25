@@ -94,6 +94,19 @@ demo(ask)                `with demo("put the eraser on the note"):` and then the
                          example of a job. Look before each one, because it should start folded away. If a move fails it is marked as failed, and
                          no model learns from it. forget() on what demo() returned does that to a bad one. agent/programs/play.py makes hundreds"""
 
+NAMES = """
+
+It can also find things by their names, any thing, and work out by itself how to take them and where they fit:
+
+take(name, at=None)      Takes hold of that thing where its shape suits the jaws. name: a few plain words, like "scissors" or "pink eraser". at: the
+                         pixel it is near, for when there are several
+put(where, name, at=None, turn=None)  Puts what it took down at the nearest free place that is `where` from another thing: "on", "next to", "left of",
+                         "right of", "in front of", "behind", or "far left of" and so on. All as the arm sees it: its left is the picture's right, and
+                         in front of a thing is further away from the arm. It only turns it if it must, or by `turn`
+find(name)               The pixels in the middle of all things of that name, in a new picture
+lies(name, where, name2) Is it so now? In a new picture
+
+They look when the program runs, so such a program is still right when things have moved. They work for things up to about 2 cm tall"""
 
 TYPING = """
 
@@ -229,6 +242,10 @@ class Robot:
             else:
                 from policy import Policy
                 self.small = Policy(args.policy, self.hands, self.camera, self.wrist)
+        self.names = None
+        if args.names:
+            from names import Names
+            self.names = Names(self.hands)
         self.log = Path(args.log or HERE / "logs" / time.strftime("%Y-%m-%d_%H%M%S"))
         self.log.mkdir(parents=True, exist_ok=True)
         self.typist, self.program = None, ""
@@ -353,6 +370,8 @@ class Robot:
             world["policy"] = self.policy
         if self.wrist:
             world |= dict(demo=self.demo, miss=self.miss)
+        if self.names:
+            world |= dict(take=self.take, put=self.put, find=self.find, lies=self.lies)
         if self.typist:
             world["write"] = self.write
         try:
@@ -408,6 +427,8 @@ class Robot:
         try:
             self.bus.is_connected or self.bus.connect(False)
             self.hands.grip.tick()
+            if self.names and self.eye:
+                self.names.glance(self.camera(), self.eye)
         except ConnectionError as e:  # a bumped cable
             print(f"Lost the arm, trying again: {e}")
             self.bus.disconnect(False)
@@ -474,6 +495,33 @@ class Robot:
         tip = self.hands.run(self.hands.place(self.mm(at, on), on, turn))
         early = ", because it came down on something early" if tip - on > 8 else ""
         self.say(f"place: let go with the fingertips {max(0, round(tip - on))} mm over the spot{early}")
+
+    def fresh(self):
+        """names.py, once it has seen the desk as it is now."""
+        if not self.eye:
+            raise Refused("the camera isn't calibrated yet: calibrate() first")
+        self.names.look(self.see(), self.eye)
+        return self.names
+
+    def take(self, name, at=None):
+        a, b = self.fresh().grip(name, at)
+        self.aim(f"take the {name}", self.pixel(*a), self.pixel(*b))
+        wide = self.hands.run(self.hands.pick(a, b))
+        self.say(f"take: holding the {name} where it is about {wide:.0f} mm wide")
+
+    def put(self, where, name, at=None, turn=None):
+        if not self.hands.holding():
+            raise Refused("it isn't holding anything")
+        to, turn = self.names.spot(where, name, at, turn)
+        self.aim(f"put it {where} the {name}", self.pixel(*to))
+        self.hands.run(self.hands.place(to, turn=turn))
+        self.say(f"put: let go of it {where} the {name}" + f", turned by {turn} deg" * bool(turn))
+
+    def find(self, name):
+        return self.fresh().where(name)
+
+    def lies(self, name, where, other):
+        return self.fresh().so(name, where, other)
 
     def push(self, a, b):
         self.aim("push", a, b)
@@ -608,7 +656,7 @@ def serve(robot, pool):
 
     typing = (TYPING + ". In this simulation somebody does all that for you" * robot.sim) * bool(robot.typist)
 
-    @mcp.tool(description=RUN + (POLICY + robot.small.knows if robot.small else "") + DEMO * bool(robot.wrist) + typing)
+    @mcp.tool(description=RUN + (POLICY + robot.small.knows if robot.small else "") + DEMO * bool(robot.wrist) + NAMES * bool(robot.names) + typing)
     async def run(program: str):
         return await on_arm(robot.run_fresh, program)
 
@@ -679,6 +727,7 @@ def main():
     ap.add_argument("--fast", action="store_true", help="simulate as fast as it goes, without the page")
     ap.add_argument("--policy", type=Path, help="a model for the agent to hand jobs to: a file that pi/train.py made, or a folder that vla/small.py or vla/train.py made. On the real arm it also needs --wrist")
     ap.add_argument("--wrist", type=webcam, help="which webcam is on the real arm's wrist, for --policy and demo()")
+    ap.add_argument("--names", action="store_true", help="let it find things by name. It needs vla/'s environment, and 2 GB on an Nvidia card")
     ap.add_argument("--program", type=Path, help="run this program and stop: no agent needed")
     ap.add_argument("--eye", help="the camera's calibration")
     ap.add_argument("--log", help="a folder for what happens (default: one for each run, in agent/logs)")
