@@ -51,6 +51,7 @@ class Names(Sight):
         self.bad, self.was = [], {}  # where the jaws missed, until something changes, and where things were that others were put on
 
     def look(self, im, eye):
+        self.held = self.hands.tip() if self.hands.held else None
         if super().look(im, eye):
             self.bad = []
             self.around()

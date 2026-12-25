@@ -35,7 +35,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE.parent / "labs"), str(HERE.parent / "
 import arm  # noqa: E402
 import eyes  # noqa: E402
 import skills.gripper  # noqa: E402
-from hands import SPEED, Bumped, Hands, Refused, Stopped  # noqa: E402
+from hands import SPEED, Bumped, Hands, Refused, Stopped, alongside  # noqa: E402
 from kinematics import Kinematics  # noqa: E402
 from sim_arm import SimClock  # noqa: E402
 from table import HEIGHT, WIDTH, Table  # noqa: E402
@@ -45,6 +45,7 @@ from typist import PLAIN, SHIFTED, SHOW, Keyboard, Typist  # noqa: E402
 
 PORT = 8013
 HOT = 55  # C: a servo this warm gets a rest. At 60 the gripper lets go
+CLEAR = 40  # mm over a thing: so far up the arm still leaves the camera most of it to see
 ABOUT = """You have a small robot arm on a desk, and a camera that looks at it. Say where things are in pixels of the camera's picture,
 (x, y) from its top left corner: it is 1280 wide and 720 high. The arm reaches from about 11 to 33 cm around its own base.
 Look first. Afterwards, check in the new picture that what was asked for is really so."""
@@ -202,6 +203,10 @@ class Page:
     def aim(self, picture, points, shapes=()):
         """The picture, and the points in it that the next move is about. shapes: [(label, outline)]."""
         self.aimed, self.shapes = (picture, points), shapes
+
+
+class Upset(Refused):
+    """Somebody has got in the way of what the arm was about to do."""
 
 
 class Robot:
@@ -509,12 +514,15 @@ class Robot:
         early = ", because it came down on something early" if tip - on > 8 else ""
         self.say(f"place: let go with the fingertips {max(0, round(tip - on))} mm over the spot{early}")
 
-    def fresh(self):
-        """names.py, once it has seen the desk as it is now, without anybody's hand in the arm's reach."""
+    def fresh(self, fold=True):
+        """names.py, once it has seen the desk as it is now, without anybody's hand in the arm's reach. fold: with the arm out of the way."""
         if not self.eye:
             raise Refused("the camera isn't calibrated yet: calibrate() first")
         for i in range(100):
-            self.names.look(self.see(), self.eye)
+            if fold:
+                self.hands.run(self.hands.park())
+            self.last = self.camera()
+            self.names.look(self.last, self.eye)
             if self.sim or not self.names.hand:
                 return self.names
             if i == 0:
@@ -522,27 +530,70 @@ class Robot:
             self.wait(.3)
         raise Refused("there is still a hand in the arm's reach")
 
-    def take(self, name, at=None):
-        self.hold(name, *self.fresh().grip(name, at))
+    def mind(self, name, thing, up):
+        """Runs alongside a move and looks at the desk all the while. Upset once there is a hand in the arm's reach, or that thing has moved. It ends when the
+        fingers come down to `up` (mm over the desk): then the arm hides too much."""
+        with ThreadPoolExecutor(1) as looks:
+            while self.webcams and self.hands.tip()[2] > up + CLEAR:
+                self.names.held = self.hands.tip() if self.hands.held else None
+                look = looks.submit(self.names.upset, self.webcams[0].im, name, thing)
+                while not look.done():
+                    yield {}
+                if why := look.result():
+                    raise Upset(why)
 
-    def hold(self, name, a, b, up):
-        self.aim(f"take the {name}", self.pixel(*a), self.pixel(*b), shapes=[(name, self.names.line(self.names.took.thing.seen))])
+    def replan(self, why, plan):
+        """After an Upset the arm holds still until nobody's hand is there any more. Then it goes on from where it is, or if it hides too much there, from home."""
+        self.say(f"It stopped on the way, because {why}")
+        self.fresh(fold=False)
         try:
-            wide = self.hands.run(self.hands.pick(a, b, up))
+            return plan()
         except Refused:
-            self.names.bad.append((a + b) / 2)
-            raise
+            self.fresh()
+            return plan()
+
+    def take(self, name, at=None):
+        self.fresh()
+        self.hold(self.grip(name, at), name, at)
+
+    def grip(self, name, at=None, then=None):
+        """How to take that thing. then: and how to put it there after that, (where, name), so that it doesn't take what it can't put there."""
+        return *self.names.grip(name, at), then and self.names.spot(*then)
+
+    def hold(self, todo, name, at=None, then=None):
+        """Does what grip() came up with. Returns the spot for lay()."""
+        while True:
+            (a, b, up, spot), thing = todo, self.names.took.thing
+            self.aim(f"take the {name}", self.pixel(*a), self.pixel(*b), shapes=[(name, self.names.line(thing.seen))])
+            try:
+                wide = self.hands.run(alongside(self.hands.pick(a, b, up), self.mind(name, thing, up)))
+                break
+            except Upset as why:
+                todo = self.replan(why, lambda: self.grip(name, at, then))
+            except Refused:
+                self.names.bad.append((a + b) / 2)
+                raise
         self.say(f"take: holding the {name} where it is about {wide:.0f} mm wide")
+        return spot
 
     def put(self, where, name, at=None, turn=None):
         if not self.hands.holding():
             raise Refused("it isn't holding anything")
-        self.lay(where, name, *self.names.spot(where, name, at, turn))
+        self.lay(self.names.spot(where, name, at, turn), where, name, at, turn)
 
-    def lay(self, where, name, to, up, turn):
-        self.aim(f"put it {where} the {name}", self.pixel(*to), shapes=[("", self.names.line(self.names.landed(to, turn)))])
-        self.hands.run(self.hands.place(to, up, turn))
-        self.say(f"put: let go of it {where} the {name}" + f", turned by {turn} deg" * bool(turn))
+    def lay(self, spot, where, name, at=None, turn=None):
+        def plan():
+            self.names.took = self.names.took._replace(bare=self.names.bare)
+            return self.names.spot(where, name, at, turn)
+        while True:
+            to, up, by = spot
+            self.aim(f"put it {where} the {name}", self.pixel(*to), shapes=[("", self.names.line(self.names.landed(to, by)))])
+            try:
+                self.hands.run(alongside(self.hands.place(to, up, by), self.mind(name, self.names.find(name, at), up)))
+                break
+            except Upset as why:
+                spot = self.replan(why, plan)
+        self.say(f"put: let go of it {where} the {name}" + f", turned by {by} deg" * bool(by))
 
     def find(self, name):
         names = self.fresh()
@@ -553,11 +604,10 @@ class Robot:
 
     def move(self, name, where, other):
         for last in (False, True):
-            grip = self.fresh().grip(name)
-            spot = self.names.spot(where, other)  # so that it doesn't take what it can't put there
+            self.fresh()
+            todo = self.grip(name, then=(where, other))
             try:
-                self.hold(name, *grip)
-                self.lay(where, other, *spot)
+                self.lay(self.hold(todo, name, then=(where, other)), where, other)
                 if self.lies(name, where, other):
                     return self.say(f"move: in a new picture the {name} lies {where} the {other}")
                 why = Refused(f"move: in a new picture the {name} doesn't lie {where} the {other}")

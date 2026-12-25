@@ -53,23 +53,48 @@ class Sight:
         self.x, self.y = np.mgrid[:SHAPE[0], :SHAPE[1]] - BASE[:, None, None]
         self.inside = (np.hypot(self.x, self.y) < 330) & (self.x > 0)
         self.im, self.before = None, None  # the picture that it knows all about, and the one from a second ago
+        self.held = None  # where the arm has hold of something (mm): that can look like a hand
 
     def look(self, im, eye):
         """Takes a new picture in, unless nothing has changed on the desk. Returns whether it did."""
         if self.im is not None and eye is self.eye and not changes(self.im, im, eye.reach()):
             return False
-        self.im, self.eye, self.known = im, eye, {}
+        self.im, self.eye = im, eye
         x, y = self.x.ravel(), self.y.ravel()
         places = np.c_[x, y, level(eye.desk, x, y) + HIGH]
         self.map, self.ahead = np.float32(eye.pixel(places)).reshape(*SHAPE, 2), ((places - eye.at) @ eye.R[:, 2]).reshape(SHAPE)
-        with torch.inference_mode():
-            self.seen = self.sam.get_vision_features(self.words(images=im[..., ::-1].copy(), return_tensors="pt").pixel_values.to("cuda", torch.float16))
+        self.see(im)
         self.bare = cv2.morphologyEx(np.uint8(self.cover(DESK, SURE) & ~self.cover(ANY, HARDLY)), cv2.MORPH_CLOSE, np.ones((3, 3))) > 0  # without specks
-        self.paper, self.hand = self.cover(PAPER, SURE), (self.cover(HAND, SURE) & self.inside).any()
+        self.paper, self.hand = self.cover(PAPER, SURE), self.reaching()
         self.high = self.heights(self.near(im))
         own = grow(self.cover(ITSELF, SURE), 12)
         self.shown = [(f"{np.percentile(self.high[m], 80):.0f} mm", self.line(m)) for s, m in self.all(*ANY) if (m & own).mean() < .5 * m.mean()]  # for the page
         return True
+
+    def see(self, im):
+        """The picture that all() goes by from now on."""
+        self.known = {}
+        with torch.inference_mode():
+            self.seen = self.sam.get_vision_features(self.words(images=im[..., ::-1].copy(), return_tensors="pt").pixel_values.to("cuda", torch.float16))
+
+    def reaching(self):
+        """Is there a hand in the arm's reach?"""
+        hands = [np.argwhere(m).mean(0) - BASE for name in HAND for s, m in self.all(name) if s > SURE and (m & self.inside).any()]
+        return any(self.held is None or np.linalg.norm(at - self.eye.place(self.eye.pixel(self.held), HIGH)) > 60 for at in hands)
+
+    def upset(self, im, name, was):
+        """What speaks against going on to that thing, if anything does. was: what find() said. im: a newer picture, with the arm over the desk: it can hide a
+        part of the thing, but not make it show up elsewhere."""
+        before = self.seen, self.known
+        try:
+            self.see(im)
+            if self.reaching():
+                return "there is a hand in the arm's reach"
+            now, there = [m for s, m in self.all(name) if s > SURE] if isinstance(name, str) else [], grow(was.seen, 8)
+            if now and all((m & there).sum() < .75 * m.sum() for m in now):
+                return f"the {name} has moved"
+        finally:
+            self.seen, self.known = before
 
     def glance(self, im, eye):
         """Once a second while the arm is idle: looks as soon as the desk is quiet, so that the next job can begin at once."""
@@ -83,7 +108,7 @@ class Sight:
             x = self.words(text=[name], return_tensors="pt").to("cuda")
             with torch.inference_mode():
                 out = self.sam(vision_embeds=self.seen, input_ids=x.input_ids, attention_mask=x.attention_mask)
-            got = self.words.post_process_instance_segmentation(out, threshold=HARDLY, mask_threshold=.5, target_sizes=[self.im.shape[:2]])[0]
+            got = self.words.post_process_instance_segmentation(out, threshold=HARDLY, mask_threshold=.5, target_sizes=[self.eye.size[::-1]])[0]
             maps = [cv2.remap(m.cpu().numpy().astype(np.uint8), self.map, None, cv2.INTER_NEAREST) > 0 for m in got["masks"]]
             self.known[name] = sorted([(float(s), m) for s, m in zip(got["scores"], maps) if (m & self.inside).sum() > 60], key=lambda t: -t[0])
         return self.known[name]

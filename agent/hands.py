@@ -17,6 +17,7 @@ table.py's.
 """
 import time
 from collections import deque, namedtuple
+from contextlib import closing
 
 import numpy as np
 from scipy.optimize import least_squares
@@ -82,13 +83,14 @@ def about(deg):
 
 def alongside(skill, other):
     """The first skill, with a tick of the other one in each of its own."""
-    while True:
-        try:
-            goals = next(skill)
-        except StopIteration as end:
-            return end.value
-        next(other, None)
-        yield goals
+    with closing(other):
+        while True:
+            try:
+                goals = next(skill)
+            except StopIteration as end:
+                return end.value
+            next(other, None)
+            yield goals
 
 
 def thin(rows, close=(3, 3, 3, .1, .1, .1)):
