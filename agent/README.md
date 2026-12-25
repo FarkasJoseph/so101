@@ -69,7 +69,8 @@ shutting its jaws, it does without asking. Once you trust it, start it with `--n
 While it takes a thing by its name and puts it down, it watches the desk with every picture of the camera. When a hand reaches in, or that
 thing or its goal isn't where it lay, it stops, looks again and goes on from there. **Keep your hands away all the same.** It doesn't look for
 them in the last 2 cm over the desk, nor while it draws, plays dominoes, stands something up, unscrews or calibrates, nor in anything else
-that Opus has put together from single moves. And a fingertip is too small for it.
+that Opus has put together from single moves. And a fingertip is too small for it. If it keeps stopping for a hand that isn't there, with
+the sun on the desk for instance, `--no-watch` makes it look only before it sets off.
 
 ## What it can't do
 
