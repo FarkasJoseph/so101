@@ -1,7 +1,7 @@
 // Puts what live.py sends on the page, and sends back what somebody types and presses.
 import { Twin } from "./twin.js?2";
 
-const $ = (what, where = document) => where.querySelector(what), PHONE = matchMedia("(max-width: 900px), (max-aspect-ratio: 1)");  // as in live.css
+const $ = (what, where = document) => where.querySelector(what), PHONE = matchMedia("(max-width: 900px), (max-height: 500px), (max-aspect-ratio: 1)");  // as in live.css
 const JOINTS = { shoulder_pan: "base", shoulder_lift: "shoulder", elbow_flex: "elbow", wrist_flex: "tilt", wrist_roll: "turn", gripper: "jaws" };
 const NAMES = { " ": "space", "\b": "⌫", "\n": "↵", "\t": "⇥", shift: "⇧" }, name = key => NAMES[key] ?? key.toUpperCase();
 const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };

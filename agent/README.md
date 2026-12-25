@@ -236,6 +236,9 @@ and what went wrong is red. Click on an earlier order to see its steps again. Th
 
 When the page has no link to the server it takes Stop away and says so. Then use F1, or pull the arm's 12 V plug.
 
+Whoever has the page can move the arm, so it only answers this computer, at `localhost`. It has a layout for a phone too, but there you
+need a tunnel that ends at a `localhost` of the phone's own, like `ssh -L 8020:localhost:8020`.
+
 With the real arm it opens the webcams, through ffmpeg, so nothing else can use them. Another script can take the newest picture from
 http://localhost:8020/high.jpg or `low.jpg`. One that you give to `--camera` it leaves to the arm. The outlines on the keys in the
 webcam's picture are only for you: the arm doesn't use them.

@@ -23,7 +23,8 @@ aside { grid-area: 1 / 2 / 3 / 3; }
 .feed .over { position: absolute; inset: 0; }
 .feed i { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; font-style: normal; color: var(--dim); background: var(--field); }
 .feed i:empty { display: none; }
-#low:has(i:not(:empty)) { flex: none; aspect-ratio: auto; height: 48px; }  /* without a picture it needs no room */
+#low { width: min(100%, 41dvh * 16 / 9); }  /* in a flat window it leaves room for the rest */
+#low:has(i:not(:empty)) { width: 100%; flex: none; aspect-ratio: auto; height: 48px; }  /* without a picture it needs none */
 
 /* the arm in 3D, in the corner where the least happens. The simulated camera sees another part of the desk */
 .sim #twin { place-self: end; }
@@ -55,8 +56,8 @@ aside { grid-area: 1 / 2 / 3 / 3; }
 #talk button { margin-left: 10px; padding: 0 10px; background: var(--field); color: var(--mid); }
 
 /* what it needs from somebody, with its button */
-#need { display: flex; align-items: center; gap: 12px 20px; padding: 12px 12px 12px 18px; border-radius: 12px; background: #f0b04f1f; box-shadow: inset 0 0 0 1px #f0b04f80; font-size: clamp(17px, 2dvh, 20px); line-height: 1.35; }
-#need p { flex: 1; min-width: 0; }
+#need { min-height: 0; display: flex; align-items: center; gap: 12px 20px; padding: 12px 12px 12px 18px; border-radius: 12px; background: #f0b04f1f; box-shadow: inset 0 0 0 1px #f0b04f80; font-size: clamp(17px, 2dvh, 20px); line-height: 1.35; }
+#need p { flex: 1; min-width: 0; max-height: 100%; overflow: auto; white-space: pre-line; }
 #go { min-height: 52px; padding: 8px 26px; font-weight: 600; color: var(--ink); background: var(--field); box-shadow: inset 0 0 0 1px var(--mid); }
 #go.moves { color: #06210f; background: var(--go); box-shadow: none; }  /* the arm moves as soon as this one is pressed */
 #go:disabled { opacity: .4; }
@@ -105,6 +106,7 @@ body { --is: var(--now); }
 #layers small { display: block; font-size: 13px; line-height: 1.3; color: var(--dim); }
 #layers time { position: absolute; top: 2px; right: 0; }
 #layers .now, #layers .now b { color: var(--now); }
+@media (max-width: 1200px) { #layers small { display: none; } #layers time { position: static; display: block; text-align: left; } }
 #layers b, .how b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--dim); }
 #how { flex: 1; min-height: 0; overflow: auto; padding: 10px 4px 8px; }
 .how summary, .how > ol > li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 0 6px; align-items: baseline; padding: 2px 0; line-height: 22px; }
@@ -153,22 +155,36 @@ body { --is: var(--now); }
 #map #tip { fill: none; stroke: var(--ink); stroke-width: .05; }
 
 /* a phone: the desk on top, the box and Stop at the thumb, and how it goes about an order inside the conversation */
-@media (max-width: 900px), (max-aspect-ratio: 1) {
+@media (max-width: 900px), (max-height: 500px), (max-aspect-ratio: 1) {
   body { --wide: 100vw; display: flex; flex-direction: column; padding: 0 0 10px; gap: 8px; }
-  main { flex: 1; padding: 0 10px; gap: 8px; }
+  main { flex: 1 0 auto; max-height: 100%; padding: 0 10px; gap: 8px; }
   aside { display: contents; }
-  #high { flex: none; align-self: center; width: min(100vw, 45dvh * 16 / 9); border-radius: 0; }  /* turned on its side too, Stop stays on the screen */
+  #high { flex: 0 1 auto; min-height: 0; align-self: center; width: min(100vw, 45dvh * 16 / 9); border-radius: 0; }  /* with the phone's keyboard open the conversation gives way first, then this, and Stop never */
+  .feed canvas { object-fit: contain; }
   #low { position: absolute; top: 8px; right: 8px; width: 30vw; box-shadow: 0 0 0 2px var(--back); }
   #low:has(i:not(:empty)) { display: none; }
   #twin { position: absolute; }
   #layers, #map, #how, #more { display: none; }
+  #talk { flex: 1 1 0px; }
   #talk, #box textarea { font-size: 17px; }
+  #talk .waits > time:first-of-type { display: flex; justify-content: space-between; align-items: center; white-space: normal; }
+  #talk :is(.waits > time, .done > p ~ p, .done > time:last-child) { grid-column: 1 / 3; text-align: left; }
+  #talk button { min-width: 44px; height: 44px; font-size: 20px; }
   #talk .program { display: grid; }
   .how { grid-column: 1 / 3; }
   .how summary :is(span, time) { display: none; }
   .how summary::after { content: "steps"; font-size: 15px; }
-  #need { flex-wrap: wrap; }
-  #go { flex: 1 0 100%; }
+  #need { flex-direction: column; align-items: stretch; }
+  #need p { flex: 0 1 auto; }
+  #go { flex: none; }
   #stop { min-width: 92px; }
   #stop kbd { display: none; }
+}
+@media (max-height: 560px) and (max-aspect-ratio: 1) { #low, #twin { display: none; } }  /* its keyboard is open */
+@media (max-height: 300px) { #need { flex-direction: row; align-items: center; } }
+@media (max-height: 500px) and (min-aspect-ratio: 1) {  /* turned on its side: the pictures on the left */
+  body { --wide: 50vw; flex-direction: row; }
+  main { flex: 1; min-width: 0; padding: 8px 10px 0 0; }
+  #high { flex: none; align-self: start; width: 50vw; }
+  #low { inset: auto auto 10px 0; width: calc((100dvh - 28.2vw - 20px) * 16 / 9); }
 }
