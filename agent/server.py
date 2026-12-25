@@ -266,9 +266,11 @@ def until(done, skill):
 
 
 def save(file, what):
-    """All of it or nothing: the PC may freeze in the middle of a write."""
-    new = file.with_suffix(".new")
-    new.write_text(json.dumps(what, default=lambda v: np.round(v, 1).tolist()), "utf-8")
+    """All of it or nothing, also when the PC freezes right after this."""
+    with open(new := file.with_suffix(".new"), "w", encoding="utf-8") as f:
+        json.dump(what, f, default=lambda v: np.round(v, 1).tolist())
+        f.flush()
+        os.fsync(f.fileno())  # or the new file can be there with nothing but zeros in it
     new.replace(file)
 
 
@@ -458,6 +460,8 @@ class Robot:
 
     def calm(self):
         """Waits until whoever does something on the desk is done: at once if a watcher says so, or else when nothing has changed there for a second."""
+        if self.names:
+            self.memory.hand = True  # what else has moved by the next look wasn't the arm
         if watch := self.names and self.names.watch:
             watch.quiet = 0  # what somebody has just begun may not have come in yet
             while watch.busy():
@@ -640,7 +644,7 @@ class Robot:
             raise Refused("the camera isn't calibrated yet: calibrate() first")
         self.hands.held or self.cool()  # what it holds comes down first
         if self.names:
-            self.memory.did = self.memory.acted = self.memory.order  # so what pick() moves counts as well
+            self.memory.acted = self.memory.order
         if self.page:
             self.page.aim(self.last, points, shapes)
         if self.args.ask:
@@ -707,7 +711,6 @@ class Robot:
                     self.memory.sees(self.names)
                 return self.names
             if i == 0:
-                self.memory.did = None
                 self.say("There is a hand in the arm's reach: it waits until that is gone")
             self.wait(.3)
             self.calm()
@@ -753,7 +756,6 @@ class Robot:
     def replan(self, why, plan, name):
         """After an Upset: goes on at once if a hand has only passed by. Otherwise it gets out of the way, but only as far as it has to, looks again and goes on."""
         self.upset(why)
-        self.memory.did = None  # what else has moved since, somebody did
         if not self.names.hand and self.names.watch.untouched(name):
             return plan()
         self.home(seen=name)

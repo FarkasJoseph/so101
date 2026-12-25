@@ -346,7 +346,7 @@ class Story:
             entry = self.add("order", text)
             if self.turn and self.into:
                 asyncio.run_coroutine_threadsafe(self.meanwhile(entry), self.loop)
-            elif re.match(r"\W*(please\W+)?(stop|halt|freeze)\b", text, re.I):  # something else moves the arm, or Haiku isn't awake yet: that can't wait in line
+            elif re.match(r"\W*((please|no|wait)\W+)*(stop|halt|freeze)\b", text, re.I):  # something else moves the arm, or Haiku isn't awake yet: that can't wait in line
                 threading.Thread(target=self.stop).start()
                 entry |= dict(began=time.time(), answer="It has stopped.")
                 entry["ended"] = entry["began"]

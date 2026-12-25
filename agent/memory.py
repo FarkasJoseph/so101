@@ -85,6 +85,7 @@ class Memory:
                 k.place, k.spot = line["to"] or line["from"], line["to"] and box(line["to"])
         self.holds = None  # what is between the jaws
         self.did = None  # the order, if the arm has taken or put something for it since the last look
+        self.hand = False  # has it seen somebody since then?
         self.acted = None  # the last order that the arm has moved for, whether or not a thing moved
         self.im, self.top = None, None  # the last picture, and the desk from above in it
         self.said, self.order = "", (self.now(), "")  # the person's words, if quick.py has told them, and the order that the arm is at: (when, words)
@@ -112,7 +113,7 @@ class Memory:
     def takes(self, names, held):
         """The jaws have closed on what names.py had planned to take. held: did they get it?"""
         name, thing = names.took.name, names.took.thing
-        there = [what for what, k in reversed(self.known.items()) if match(thing.seen, k.spot)] + [what for what, k in self.known.items() if k == name and (k.spot is None or k.lost or names.bare[k.spot].mean() > .8)]
+        there = [what for what, k in reversed(self.known.items()) if match(thing.seen, k.spot)] + [what for what, k in self.known.items() if k == name and (k.spot is None or k.lost or (names.bare | thing.seen)[k.spot].mean() > .8)]
         if there or held:
             what = there[0] if there else name + f" #{sum(k == name for k in self.known.values()) + 1}" * (name in self.known)
             k = self.known.setdefault(what, Known(name))
@@ -150,21 +151,21 @@ class Memory:
             if fit >= ALIKE and what in ask and not any(match(t.seen, spot) for spot in still):
                 k = ask.pop(what)
                 still.append(t.seen)
-                if max(apart(t.outline(), k.place)) > OFF if k.order else within(t.seen, k.spot) < .95:
+                if max(apart(t.outline(), k.place)) > OFF if k.order or was is None else within(t.seen, k.spot) < .95:
                     self.note(what, t)
-                elif k.order:  # it lies where the arm took it
+                elif k.order or was is None:  # it lies where the arm took it, or where it was before the server started
                     k.spot, k.order = t.seen, None
                 k.lost = False
         for what, k in ask.items():
             if what in empty and (k.spot is not None or k.order):
                 self.note(what, None)
             k.lost = True
-        self.did = None
+        self.did, self.hand = None, False
 
     def note(self, what, thing):
         """Writes down that it lies elsewhere now, or not on the desk any more."""
         k = self.known[what] = self.known.pop(what)
-        pushed = self.did if k.spot is not None and not k.lost else None  # not if it was away before that
+        pushed = self.did if k.spot is not None and not k.lost and not self.hand else None  # not if it was away before that
         order, by = k.order or pushed or (None, "somebody")
         to = thing and thing.outline()
         self.write(what=what, by=by, order=order, **{"from": k.place, "to": to})
@@ -222,9 +223,9 @@ class Memory:
         """Puts things back where they lay: all that the last order has moved, or `what`, or everything as it was so many minutes ago."""
         names, order, facts = robot.fresh(), None, []
         if not what and not minutes:
-            order = self.last()
-            if self.acted and self.acted[0] > (order or "") and not any(self.acted[0] in (m.get("undoing"), m.get("undone")) for m in self.lines):
-                raise Refused(f"for {self.acted[1]!r} the arm hasn't moved anything that it knows of, so there is nothing to put back")
+            order, acted, self.acted = self.last(), self.acted, None  # so that whoever says it once more gets to the order before that
+            if acted and acted[0] > (order or "") and not any(acted[0] in (m.get("undoing"), m.get("undone")) for m in self.lines):
+                return robot.say(f"for {acted[1]!r} the arm hasn't moved anything that it knows of, so there is nothing to put back")
             self.write(undoing=self.order[0])
         for w, p in self.before(order=order, what=what if what in (None, "everything") else self.which(names, what), minutes=minutes):
             facts.append((self.known[w], "at", names.pixel((p["x"], p["y"])), p["turn"] if p["same"] > 1 else None))  # how something round is turned doesn't matter
@@ -240,8 +241,8 @@ class Memory:
         for _, lines in groupby(moves, key=lambda m: m["order"] or m["when"]):
             m, *more = lines
             things = " and ".join(dict.fromkeys(f"the {o['what']}" for o in (m, *more)))
-            said.append(f"At {m['when'][11:16]} " + (f"the arm moved {things} ({m['by'].splitlines()[0][:60]})" if m["order"] else f"somebody moved {things}"))
-        return ". ".join(said[-6:] or ["Nothing that it knows of has been moved"]) + (f". Before that it lay {self.where(moves[0]['from'], moves[0]['what'])}" if what and moves else "")
+            said.append(f"At {m['when'][11:16]} " + f"on {m['when'][:10]} " * (m["when"][:10] != self.now()[:10]) + (f"the arm moved {things} ({m['by'].splitlines()[0][:60]})" if m["order"] else f"somebody moved {things}"))
+        return ". ".join(said[-6:] or ["Nothing that it knows of has been moved" + " in the last hour" * (not what)]) + (f". Before that it lay {self.where(moves[0]['from'], moves[0]['what'])}" if what and moves else "")
 
     def where(self, place, what):
         """Where that is, for a person: as seen from what is nearest to it now, with the arm's own left and right."""

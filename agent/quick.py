@@ -33,7 +33,7 @@ from mcp.client.streamable_http import create_mcp_http_client, streamable_http_c
 
 LOOK, LATER, CHANGES = "LOOK", "LATER", "That changes what it is doing now."
 LOG = Path(__file__).parent / "logs" / "orders.jsonl"  # for whoever wants to know later what was asked, and what came of it
-STOP = re.compile(r"\W*(please\W+)?((stop|halt|freeze)\b.*|(wait|no|don't)(\W+(stop|halt|wait|no|don't|it|that|now|please))*\W*)", re.I | re.S)  # that has no time for Haiku
+STOP = re.compile(r"\W*((please|no|wait)\W+)*((stop|halt|freeze)\b.*|(wait|no|don't)(\W+(stop|halt|wait|no|don't|it|that|now|please))*\W*)", re.I | re.S)  # that has no time for Haiku
 QUICK = f"""You are Haiku, the quick half of a robot arm at a desk. You turn what a person says into a short Python program for it, and answer with nothing but that program. You can't see the desk. There are these moves:
 
 move("red pen", "far left of", "blue cup")   takes the first thing and puts it down there
