@@ -157,7 +157,8 @@ class Hands:
             k += 1
             tick = max(tick + 1 / HZ, self.clock.perf_counter())  # a late tick isn't made up for: that would jerk the arm
             self.clock.sleep(max(0., tick - self.clock.perf_counter()))
-        self.bus.sync_write("Goal_Position", self.goals(read_arm(self.bus)))  # or it would still go on to its last goal
+        self.extra = np.zeros(5)
+        self.bus.sync_write("Goal_Position", self.goals(read_arm(self.bus)))  # or it would go on to its last goal, and go on pushing
         if self.grip.closed and not self.held:
             self.grip.toggle()  # the jaws open, or they would go on shutting, on a finger too
         skill.close()  # it can have a last thing to do, like letting go of a key
@@ -338,7 +339,7 @@ class Hands:
     def settle(self, q, blocked=None):
         """Gets the arm nearer q than friction leaves it: asks for more by what the encoders say is missing. blocked: if the tip is still that
         many mm too high after the second time, something is under it. Then it stops pushing, and returns True."""
-        yield from self.wait(LAG)  # it is only now where go() has sent it
+        yield from self.wait(LAG * (self.pace - 1))  # at 2 it is only now where go() has sent it. At 1 a wait makes it worse: once it stands still, friction holds it
         for i in range(5):
             now = read_arm(self.bus)
             off = self.kin.fk(now)[0] - self.kin.fk(q)[0]
@@ -586,7 +587,7 @@ class Hands:
             yield from self.settle(q)  # friction alone leaves it some mm short
         except Bumped:
             pass
-        if (left := np.linalg.norm(self.tip() - b)) < 2 * CLOSE:
+        if (left := np.linalg.norm(self.tip() - b)) < 5:  # friction alone can leave it that far off
             return 0
         self.extra = np.zeros(5)
         yield self.goals(read_arm(self.bus))  # stop pushing
