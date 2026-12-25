@@ -147,6 +147,7 @@ class Hands:
             k += 1
             tick = max(tick + 1 / HZ, self.clock.perf_counter())  # a late tick isn't made up for: that would jerk the arm
             self.clock.sleep(max(0., tick - self.clock.perf_counter()))
+        self.bus.sync_write("Goal_Position", self.goals(read_arm(self.bus)))  # or it would go on to where it was sent last
         if self.grip.closed and not self.held:
             self.grip.toggle()  # the jaws open, or they would go on shutting, on a finger too
         skill.close()  # it can have a last thing to do, like letting go of a key
