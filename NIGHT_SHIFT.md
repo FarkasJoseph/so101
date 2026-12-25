@@ -16,10 +16,10 @@ Ctrl+C in the lab's own terminal, so keep that window in front. With a finger in
 **1. Tell the arm what to do.** Both webcams, and any small things on the desk.
 
 ```
-uv run --project vla agent/server.py --real --names --camera USB --wrist Innomaker --pace 1.5     # then open http://localhost:8020
+uv run --project vla agent/server.py --real --names --camera USB --wrist Innomaker --pace 1.5 --left 42     # then open http://localhost:8020
 ```
 
-If a camera has moved since the night, say `calibrate the camera` first (two minutes, on a bare desk). Then try these, one after the other. The right side of the
+`--left 42` keeps it off your side of the desk, as in the night. If a camera has moved since the night, say `calibrate the camera` first (two minutes, on a bare desk). Then try these, one after the other. The right side of the
 page shows who hands what to whom, and what each of them thinks:
 
 - `put the eraser on the note`. Haiku and plain code do that alone. While the arm is on its way, pull the note somewhere else: it should

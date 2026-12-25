@@ -47,7 +47,7 @@ from typist import PLAIN, SHIFTED, SHOW, Keyboard, Typist  # noqa: E402
 
 PORT = 8013
 HOT = 55  # C: a servo this warm gets a rest. At 60 the gripper lets go
-GIVE = 190, 190, 170, 45  # x, y and z in mm, and the tilt in deg: where it holds something out to somebody at its left front
+GIVE = 215, 160, 170, 45  # x, y and z in mm, and the tilt in deg: where it holds something out to somebody at its left front
 DARK = 25  # of 255: how bright a picture has to be, on average
 TALL = 18  # mm: the desk's camera is right about where lower things are, so there a second look from the wrist doesn't help
 CLEAR = 15  # mm over where the fingers close: until there it minds the desk
@@ -291,6 +291,8 @@ class Robot:
         self.page = None if args.fast else Page(kin, self.sim)
         self.hands = Hands(bus, kin, clock, self.show if self.page else None)
         self.hands.pace = args.pace
+        if args.left is not None:
+            kin.lo[0] = max(kin.lo[0], -args.left)
         if args.wrist is not None:
             kin.lo[4], kin.hi[4] = np.clip([kin.lo[4], kin.hi[4]], -110, 40)  # deg. At -145 the camera's cable came out
         self.file, self.eye, self.said, self.places, self.moves = Path(args.eye), None, [], None, HERE / "moves"
@@ -1257,6 +1259,7 @@ def main():
     ap.add_argument("--policy", type=Path, help="a model for the agent to hand jobs to: a file that pi/train.py made, or a folder that vla/small.py or vla/train.py made. On the real arm it also needs --wrist")
     ap.add_argument("--wrist", type=webcam, help="which webcam is on the real arm's wrist, for --policy and demo()")
     ap.add_argument("--pace", type=float, default=1, choices=(1, 1.5, 2), help="how fast the arm moves: 2 is twice as fast. Try 1.5 first. It types at 1 all the same")
+    ap.add_argument("--left", type=float, metavar="DEG", help="how far its base may turn to its left. 42 keeps it away from somebody who sits there")
     ap.add_argument("--names", action="store_true", help="let it find things by name. It needs vla/'s environment, and 3 GB on an Nvidia card")
     ap.add_argument("--program", type=Path, help="run this program and stop: no agent needed")
     ap.add_argument("--eye", help="the camera's calibration")

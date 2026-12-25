@@ -58,7 +58,7 @@ and nothing would tell you.
 1. Clear away what is tall or fragile. Stop `keys.py`, let go with `uv run keys.py --release`, and put the arm in its rest pose. The same
    goes for starting this a second time: `--release` puts the gripper's limits back, or the arm won't open.
 2. `uv run --project vla agent/server.py --real --names --camera USB --wrist Innomaker --pace 1.5`, with a part of what Windows calls your
-   webcams. A wrong one makes it list them all.
+   webcams. A wrong one makes it list them all. If you sit at the arm's left, add `--left 42`: its base won't turn further towards you than that.
 3. The first time, and whenever the camera has moved: type `calibrate the camera` and press **Go on**. The arm shows its fingertip in 16
    places, touching the desk in ten of them, and Opus says where it sees it. That takes two minutes.
 4. Put something on the desk and ask for it.

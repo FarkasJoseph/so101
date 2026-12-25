@@ -86,6 +86,7 @@ def show(hands, picture):
     hands.run(hands.jaw(60))  # so that the other finger isn't in front of the tip, nor on the desk before it
     pictures, places = [], []
     for r, angle, z in SHOWN:
+        angle = min(angle, -hands.kin.lo[0] - 3)
         at = r * np.cos(np.radians(angle)), r * np.sin(np.radians(angle))
         turn = max(TURN, angle - 110)  # further, and a camera on the wrist pulls its cable out
         if z:
