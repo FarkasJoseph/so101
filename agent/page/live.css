@@ -14,7 +14,13 @@ time { color: var(--dim); font-size: 14px; font-variant-numeric: tabular-nums; w
 
 /* on the left the desk, and under it the conversation. On the right the wrist's camera, and how it goes about an order */
 body { --wide: min(66vw, (95dvh - 330px) * 16 / 9); height: 100dvh; padding: 12px; display: grid; grid: auto minmax(0, 1fr) / var(--wide) minmax(0, 1fr); gap: 12px 16px; overflow: hidden; }
-main, aside { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+main { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+aside { min-width: 0; min-height: 0; display: grid; grid-template: auto auto auto minmax(0, 1fr) auto / repeat(3, minmax(0, 1fr)); column-gap: 16px; align-items: start; }
+aside > * { grid-column: 1 / 4; min-width: 0; }
+aside > :not(#how) { margin-bottom: 12px; }
+#map { grid-row: 3; }
+#how { grid-row: 4; }
+#more { grid-row: 5; }
 #high { grid-area: 1 / 1; }
 main { grid-area: 2 / 1; }
 aside { grid-area: 1 / 2 / 3 / 3; }
@@ -23,8 +29,10 @@ aside { grid-area: 1 / 2 / 3 / 3; }
 .feed .over { position: absolute; inset: 0; }
 .feed i { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; font-style: normal; color: var(--dim); background: var(--field); }
 .feed i:empty { display: none; }
-#low { width: min(100%, 41dvh * 16 / 9); }  /* in a flat window it leaves room for the rest */
-#low:has(i:not(:empty)) { width: 100%; flex: none; aspect-ratio: auto; height: 48px; }  /* without a picture it needs none */
+#low:has(i:not(:empty)) { aspect-ratio: auto; height: 48px; }  /* without a picture it needs no more */
+:has(> #low i:empty) > :is(#low, #layers) { grid-row: 1; }  /* and with one there is room for these beside it */
+:has(> #low i:empty) > #low { grid-column: 1 / 3; }
+:has(> #low i:empty) > #layers { grid-column: 3; grid-template-columns: minmax(0, 1fr); gap: 8px; border: 0; padding: 0; }
 
 /* the arm in 3D, in the corner where the least happens. The simulated camera sees another part of the desk */
 .sim #twin { place-self: end; }
@@ -41,15 +49,17 @@ aside { grid-area: 1 / 2 / 3 / 3; }
 
 /* the conversation: the newest is next to the box */
 #talk { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; padding: 8px 4px; font-size: clamp(16px, 1.85dvh, 18px); }
-:is(#talk, #how) { position: relative; mask: linear-gradient(transparent, #000 16px calc(100% - 8px), transparent); }
+:is(#talk, #how) { position: relative; overflow-anchor: none; /* settle() sees to that */ mask: linear-gradient(transparent, #000 16px calc(100% - 8px), transparent); }
 #talk > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 20px; align-items: baseline; padding: 7px 0; }
 #talk::before { content: ""; flex: 1; }
 #talk p { max-width: 96ch; overflow-wrap: anywhere; white-space: pre-line; }
 #talk .order > p:first-child { color: var(--mid); }
 #talk .order > p:first-child::before { content: "› "; color: var(--dim); }
 #talk .waits { opacity: .75; }
-:is(.ready, .stopped):has(#need:not([hidden])) #talk li:last-child > p > span { display: none; }  /* what the last answer asks for stands right below it, with a button */
-#talk .doing { color: var(--now); }
+:is(.ready, .stopped, .you):has(#need:not([hidden])) #talk li:last-child > p > span { display: none; }  /* what the last answer asks for stands right below it, with a button */
+#talk b { font-weight: 400; color: var(--mid); }  /* who says that */
+#talk i { font-style: normal; color: var(--now); }
+#talk small { font-size: 15px; color: var(--dim); }
 #talk .state { font-size: 15px; color: var(--dim); }
 #talk .note p { border-left: 3px solid var(--now); padding-left: 12px; }
 #talk .program { display: none; }
@@ -73,25 +83,24 @@ aside { grid-area: 1 / 2 / 3 / 3; }
 #state a { color: var(--dim); }
 body { --is: var(--now); }
 .ready { --is: var(--go); }
-.stopped, .bumped, .lost { --is: var(--no); }
+.stopped, .bumped, .lost, .late { --is: var(--no); }
 .off { --is: var(--dim); }
 #box { position: relative; }
 #box textarea { display: block; width: 100%; field-sizing: content; min-height: 60px; max-height: 32dvh; padding: 16px 92px 16px 18px; resize: none; font-size: 19px; line-height: 28px; background: var(--field); border-radius: 12px; outline: 0; box-shadow: inset 0 0 0 1px var(--line); }
 #box textarea:focus { box-shadow: inset 0 0 0 1px var(--dim); }
 #box textarea::placeholder { color: var(--dim); }
 #box textarea:placeholder-shown { padding-right: 18px; }
-#box textarea:is(:disabled, :read-only) { opacity: .6; }
+#box textarea:disabled { opacity: .6; }
 #send { position: absolute; right: 9px; bottom: 9px; height: 42px; padding: 0 16px; font-size: 16px; background: var(--line); }
-#box textarea:is(:placeholder-shown, :disabled, :read-only) + #send { opacity: 0; pointer-events: none; }
+#box textarea:is(:placeholder-shown, :disabled) + #send { opacity: 0; pointer-events: none; }
 #stop { min-width: 164px; min-height: 60px; font-size: 22px; font-weight: 700; color: #fff; background: var(--stop); border-radius: 12px; }
 #stop:hover { background: #e23d2d; }
 #stop:active { background: #992217; }
 #stop kbd { margin-left: 12px; padding: 3px 7px; font: inherit; font-size: 14px; vertical-align: 2px; border-radius: 5px; background: #0004; }
-.sim #stop kbd { display: none; }  /* a simulated arm doesn't listen to it */
-#plug { display: none; padding: 12px 18px; border-radius: 12px; color: var(--ink); box-shadow: inset 0 0 0 2px var(--stop); }
-:is(.off, .deaf) #plug { display: block; }
-:is(.off, .deaf) #stop { display: none; }
-:is(.off, .deaf) #box { grid-column: 1 / 3; }
+.sim :is(#stop kbd, #plug span) { display: none; }  /* a simulated arm doesn't listen to it, and has no plug */
+#say #plug { display: none; grid-column: 2; width: 164px; height: 60px; padding: 4px 11px; border-radius: 12px; font-size: 13px; line-height: 17px; color: var(--ink); box-shadow: inset 0 0 0 2px var(--stop); }
+:is(.off, .late, .deaf) #plug { display: block !important; }  /* right where Stop was, so that nothing jumps */
+:is(.off, .late, .deaf) #stop { display: none; }
 #keys { display: flex; gap: 22px; padding: 0 4px; color: var(--mid); font-size: 15px; }
 #keys input { accent-color: var(--now); margin-right: 5px; }
 #line { align-self: center; max-height: 24dvh; padding: 0 18px; overflow: hidden; font-size: 26px; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dim); }  /* what it types */
@@ -99,28 +108,44 @@ body { --is: var(--now); }
 #line s { color: var(--no); text-decoration-thickness: 2px; }
 #line u { text-decoration: none; color: var(--now); box-shadow: 0 2px var(--now); }
 
-/* how it goes about an order: who had it for how long, and then a call stack that fills up */
-#layers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; padding: 2px 4px 10px; margin-bottom: -10px; border-bottom: 1px solid var(--line); color: var(--mid); }
-#layers li { position: relative; padding-left: 20px; }
-#layers b { position: absolute; left: 0; }
-#layers small { display: block; font-size: 13px; line-height: 1.3; color: var(--dim); }
-#layers time { position: absolute; top: 2px; right: 0; }
-#layers .now, #layers .now b { color: var(--now); }
-@media (max-width: 1200px) { #layers small { display: none; } #layers time { position: static; display: block; text-align: left; } }
-#layers b, .how b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--dim); }
-#how { flex: 1; min-height: 0; overflow: auto; padding: 10px 4px 8px; }
-.how summary, .how > ol > li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 0 6px; align-items: baseline; padding: 2px 0; line-height: 22px; }
-.how summary { color: var(--mid); }
-.how summary::before { content: "▸"; font-size: 12px; color: var(--dim); }
-.how[open] summary::before { content: "▾"; }
-.how summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.how[open] summary { color: var(--ink); }
-.how li { font-size: 15px; }
-.how .step { margin-left: 5px; padding-left: 16px; border-left: 1px solid var(--line); }
-.how .step small { margin-left: 8px; font-size: 14px; color: var(--dim); white-space: pre-line; overflow-wrap: anywhere; }
-.how .words div { max-height: 240px; overflow: auto; color: var(--mid); white-space: pre-line; }
-.how .now, .how .now b { color: var(--now); }
-.how .no small, .how .wrong { color: var(--no); }
+/* how it goes about an order: the three that see to it, with what each is at or did last, and then who gave what to whom */
+#layers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; padding: 2px 4px 10px; border-bottom: 1px solid var(--line); color: var(--mid); }
+#layers li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; align-items: baseline; }
+#layers :is(small, p) { grid-column: 1 / 3; font-size: 13px; line-height: 1.35; color: var(--dim); }
+#layers p { margin-top: 5px; min-height: 38px; font-size: 14px; color: var(--mid); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+#layers .now :is(b, p) { color: var(--now); }
+#layers b { font-weight: 600; }
+#how { height: 100%; overflow: auto; padding: 0 4px 8px; }
+.how > summary, .how > ol > li { display: grid; grid-template-columns: 118px minmax(0, 1fr) auto; gap: 0 10px; align-items: baseline; padding: 2px 0; line-height: 21px; }
+.how > summary { grid-template-columns: 16px minmax(0, 1fr) auto; gap: 0 6px; color: var(--mid); }
+.how > summary::before { content: "▸"; font-size: 12px; color: var(--dim); }
+.how[open] > summary::before { content: "▾"; }
+.how > summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.how[open] > summary { color: var(--ink); }
+.how b { font-size: 14px; font-weight: 400; color: var(--dim); }
+.how li { font-size: 15px; color: var(--mid); overflow-wrap: anywhere; }
+.how li:not(.step) > div { padding-left: 14px; }  /* room for the mark of what opens */
+.how li summary { list-style: none; position: relative; }
+.how li summary::before { content: "▸"; position: absolute; left: -14px; color: var(--dim); }
+.how li [open] > summary::before { content: "▾"; }
+.how li summary:hover::before { color: var(--ink); }
+.how li p { margin: 4px 0; max-height: 300px; overflow: auto; font-size: 14px; color: var(--dim); white-space: pre-wrap; }
+.how img { width: 49%; margin: 2px 1% 2px 0; border-radius: 5px; vertical-align: top; }
+.how :is(.program, .words) div { color: var(--ink); }
+.how .words div { white-space: pre-line; }
+.how .short details:not([open]) summary { margin-left: -14px; padding-left: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.how .short details:not([open]) summary::before { left: 0; }
+.how .thought { color: var(--dim); }
+.how .line { display: inline; margin-left: 8px; font: 13px/1.55 Consolas, ui-monospace, monospace; color: var(--dim) !important; }
+.how details + .line { display: block; margin: 0; }
+.how > ol > .step { grid-template-columns: minmax(0, 1fr) auto; margin-left: 142px; padding-left: 12px; border-left: 1px solid var(--line); color: var(--ink); }
+.step b { display: none; }
+.how .step div { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }  /* the line below it has all that was said */
+.how .facts div { display: block; }
+.how .step small { margin-left: 8px; font-size: 14px; color: var(--dim); white-space: pre-line; }
+.how > ol > .then { color: var(--dim); }
+.how > ol > .now, .how .now b { color: var(--now); }
+.how .no :is(small, summary), .how .wrong, .how .line.no { color: var(--no) !important; }
 .how .facts span { display: block; color: var(--mid); }
 .how .facts .so { color: var(--go); }
 .code { max-height: 240px; overflow: auto; position: relative; font: 13px/1.55 Consolas, ui-monospace, monospace; color: var(--mid); }
@@ -172,8 +197,11 @@ body { --is: var(--now); }
   #talk button { min-width: 44px; height: 44px; font-size: 20px; }
   #talk .program { display: grid; }
   .how { grid-column: 1 / 3; }
-  .how summary :is(span, time) { display: none; }
-  .how summary::after { content: "steps"; font-size: 15px; }
+  .how > summary :is(span, time) { display: none; }
+  .how > summary::after { content: "who did what"; font-size: 15px; }
+  .how > ol > li { grid-template-columns: minmax(0, 1fr) auto; }
+  .how > ol > li:not(.step) > b { grid-column: 1 / 3; }
+  .how > ol > .step { margin-left: 4px; }
   #need { flex-direction: column; align-items: stretch; }
   #need p { flex: 0 1 auto; }
   #go { flex: none; }

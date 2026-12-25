@@ -1,274 +1,130 @@
 # Claude on the arm
 
-Tell Claude Code what you want done on the desk, and it does it with the SO-101. It looks through a camera, writes a short
-program of moves, runs it, and checks the next picture. People call this a robot-use agent.
+You type what you want done on the desk, and the SO-101 does it: `put the eraser on the note, and the scissors left of it`. It finds
+things by the words you use. Nothing has to be marked or taught first.
 
 ![Claude finds the battery for a dead remote](film.gif)
 
+Three layers share the work, and each one wakes the next only when it is at its end:
+
+| Layer | What it does | How long that takes |
+|---|---|---|
+| **0, plain code** | finds the things, plans, moves, looks whether it worked, and tries again if it didn't | 13 s to take one thing and put it elsewhere |
+| **1, Haiku** | turns your sentence into moves for layer 0. It can't see | 0.6 s |
+| **2, Opus** | looks, thinks, and writes a program for what the other two can't do. If that works it keeps it, and layer 1 has one more move | a minute or more, the first time |
+
+So the big model is only there for what is new. The first time it stood my glue stick up it took 77 s. Since then that takes 19 s, and
+Opus sleeps. Why it is built like this, and what was tried against it, is in [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ## Try it
 
-Nothing has to be plugged in. This starts a simulated arm at a desk with things on it:
+You need an Nvidia card with 3 GB to spare, [uv](https://docs.astral.sh/uv/), and Claude Code with you logged in, but no API key. This
+starts a simulated arm at a desk with things on it. The first time it downloads 2 GB:
 
 ```
-uv run agent/server.py
+uv run --project vla agent/server.py --names
 ```
 
-The arm is on http://localhost:8020, and that page has a link to the desk. In a second terminal, in this folder:
+Open http://localhost:8020 and type `put the red cube on the blue pad`. `--task stack --seed 4` starts at another desk, and `tasks.py`
+has them all.
 
-```
-claude --mcp-config agent/mcp.json
-```
+## What you can say
 
-Each time you start the server again, start this again too: Claude only asks once what the arm can do.
+| Say | What it does |
+|---|---|
+| `swap the eraser and the glue stick` | whatever ends with things lying somewhere: on, next to, left of, right of, in front of, behind or away from another one. All as the arm sees it: its left is the right side of the picture |
+| `put every pen on the tray, and keep it like that` | does it, and for ten minutes more puts right whatever you change |
+| `hand me the scissors` | holds them out to its left. Pull a little, and it lets go |
+| `undo that`, `put everything back as it was ten minutes ago`, `where was the eraser before?` | goes by its diary of the desk, which has all that it has ever held, also when it was you who moved it since |
+| `put the blue case on the note` | if the camera has no word for a thing, its colour is enough. From then on that is its name |
+| `find out how to hold the compass` | takes something new again and again until it knows which grips hold |
+| `stand the glue stick up`, `unscrew the candle's lid` | moves that Opus has worked out before |
+| `let's play noughts and crosses`, `draw a Christmas tree` | games that lie ready in `moves/`. There are dominoes too, and it can copy what you build |
+| anything else | wakes Opus |
 
-Claude Code asks whether you trust this folder. In auto mode that's all it asks. Otherwise it also asks before it first uses each
-of the arm's tools. Then tell it what you want, like `tidy the desk up a bit`. `--task stack --seed 4` starts at another desk,
-and `tasks.py` has them all.
+You can go on talking while it moves. `no, on the green one` changes what it is doing within about two seconds, and `when you're done, hand me the
+pen` waits its turn.
 
-## How it works
-
-1. Claude gets a picture of the desk, 1280 by 720.
-2. It says where things are in pixels, and puts a few moves in a Python program: `pick`, `place`, `push`, and `look` for a
-   new picture.
-3. `eyes.py` turns the pixels into places on the desk, and `hands.py` moves the arm there. It comes down slowly and stops
-   when it lands on something. Afterwards it says how wide the thing between its fingers is, or that there is nothing.
-4. The arm folds itself away, and Claude gets a new picture to check.
-
-Claude needs some seconds to think, and by then a picture can be old. So before a program starts, plain code compares the desk with the
-last picture Claude got. If something has moved, the arm stays where it is and Claude gets the new picture. On the real arm Claude can also
-wait for that: ask for `when I put the pen down, bring it to the note`. While the arm moves, nothing watches the desk yet.
-
-Claude never sends joint angles, and it gets no help with what it sees. The code does the geometry, and Claude decides.
-
-It writes programs because that did better on real robots: with the same model, 89 points out of 100 against 57.5 for one
-move at a time ([Robocurve](https://robocurve.org/)). Part of that gap may be the limits: the one-move runs were stopped after
-40 calls to the model, and the programs had 20 minutes and no such cap.
-
-Claude Code is the brain, and it gets the arm over MCP, the usual way to hand an agent tools. So it runs on a normal Claude
-plan, without an API key.
-
-## How well it does
-
-Nine tasks at two desks each, in simulation. Whether a task worked is up to the simulator. Claude's own opinion doesn't
-count.
-
-| | Done | Typical time | Would cost on the API |
-|---|---|---|---|
-| Opus 5.6 | 18 of 18 | 25 s | $0.07 |
-| Sonnet 5.6 | 18 of 18 | 18 s | $0.03 |
-| Haiku 5.5 | 11 of 18 | 26 s | under a cent |
-| Opus 5.6, through a laptop's own webcam | 18 of 18 | 29 s | $0.10 |
-| Sonnet 5.6, through a laptop's own webcam | 18 of 18 | 36 s | $0.07 |
-
-The arm was simulated without waiting for it. On a real one, add about 40 s of moving. Claude ran at low effort here and had
-only the arm's tools, so in your own terminal it may take longer. The tasks go from putting a cube on a pad to stacking three,
-swapping two, and working out which thing a dead remote needs. `exam.py` runs them again.
-
-The simulated arm is wrong in the ways yours is: joint zeros a degree off, gears that stick, servos that sag. The desk is
-too clean, though. Real things are shiny, soft, or in each other's way, so expect less. The closest thing I found on a real
-SO-101 is [29 of 40](https://github.com/Yufeng1216/Lerobot_so101/blob/HEAD/docs/09_zero_shot_vlm.md): a soft toy from five
-marked spots into a box, with Haiku 5.5, one move at a time, a camera above the desk and one on the wrist.
-
-## With a small model under it
-
-The mini π1 in [`pi/`](../pi/README.md) moves the arm by itself, from pictures. Claude can hand it jobs:
-
-```
-uv run agent/server.py --task sort --policy pi/runs/final-varied/model.pt
-```
-
-(Train that model first, as [`pi/`](../pi/README.md) says: about two hours.) Now a program can also call
-`policy("put red cube on red pad then blue cube on blue pad")`. The small model works out every move, ten a second, on the
-laptop's processor. Claude reads the desk, picks the sentences, and looks whether it worked.
-
-By itself the small model put one cube on its pad at 52 desks of 60. With Claude over it, and nothing but `policy()` to move the
-arm, all three cubes were sorted at 9 desks of 10, typically in 54 s. At one of those Claude saw that a cube was off and sent
-the small model back. At the tenth desk the model pushed a cube out of its own reach.
-
-For cubes on pads `pick` and `place` are still better. A learned model earns its place on what is hard to write down, like
-a cloth or a cable, once it has seen that done. On a real SO-101, SmolVLA finished 46% of its tries alone and 71% with an
-agent over it, mostly because the agent understood the request better ([EmbodiedRSI](https://arxiv.org/abs/2610.10498)).
-
-On the real arm it needs a second camera, on the wrist. I've only tried that in simulation so far:
-
-```
-uv run agent/server.py --real --camera USB --wrist Innomaker --policy pi/runs/final-varied/model.pt
-```
-
-`calibrate()` then also takes two pictures from the wrist, and Claude points out the fingers in them. That is all it needs to
-turn and shift the picture until it looks like the one the model learned with, so there is nothing to train again. A camera on
-the other side of the gripper works too: the arm is its own mirror image, so the model gets to see and to move everything
-mirrored. With the camera on that other side it finished 119 of 158 simulated jobs of one cube each. It stops when the arm pushes against something.
-
-Models that aren't made for cubes are in [`vla/`](../vla/README.md): the arm teaches them itself, on the real desk. `--policy` takes
-those too.
-
-## Show it a move
-
-`pick`, `place` and `push` can't open a drawer. You can show Claude how, by hand and once:
-
-```
-uv run agent/server.py --task drawer
-```
-
-Ask it to `put the red cube in the drawer and close the drawer`. It takes hold of the handle and asks you, and the arm goes
-soft. In simulation your mouse is the hand: drag the gripper by its arrows on the desk's page, then press **Done** on the arm's. On
-the real arm you take the gripper and lead it.
-
-What it keeps, in `moves/`, is how the handle went from where the arm had hold of it, and a note Claude writes for whoever does
-it next. So the move also works for a drawer that stands elsewhere and opens another way. In my tests a simulated hand showed it
-once, at one desk. After that a new Claude, with only the move and its note, got the whole job done at 13 other desks of 13 with
-Opus 5.6, 10 of 10 with Sonnet 5.6, and 1 of 6 with Haiku 5.5. Without the move, Opus managed 0 of 5.
-
-It repeats what you did, at 20 degrees a second, and doesn't feel its way. When it meets something it stops there and says how
-far it got. The idea is from [RTGR](https://arxiv.org/abs/2612.20904), where a bigger arm learned three jobs like that, from one
-showing each.
-
-## Type an email
-
-![The simulated arm types what Claude wrote](typing.gif)
-
-```
-uv run agent/server.py --task email
-```
-
-Ask it to `type an email to Sam that says I'm running ten minutes late`. Claude writes the email, and the arm types it with one
-fingertip, at about 1.4 s a key. I had 24 simulated arms type a line of 64 characters, each arm wrong in its own way, and all 24
-got it right.
-
-**It works on my real arm and keyboard too.** On its first night it typed six texts, 205 characters, and every one was right in
-the end. About 20 letters came out wrong or twice on the way, and it took them back itself. One text needed two goes, because I leaned
-on Alt, and that stops it.
-
-The first time, somebody has to show it the keyboard: they lead its fingertip onto `1`, `-`, `Z`, `/` and the space bar, and the
-computer says which key went down. In simulation a simulated hand does that. The other 47 keys follow from those five. The
-computer also hears every key the arm presses, so the arm notices a wrong or doubled letter and takes it back.
-
-On your own keyboard it needs no camera. If there is one on the wrist, unplug it first: for some keys the wrist turns further than its
-cable goes, so with `--wrist` it doesn't type.
-
-1. Put the keyboard in front of the arm, where it would be if the arm were the one sitting at it, with 13 cm between the arm's
-   base and the space bar. 10 to 16 worked in simulation.
-2. Start it as [below](#on-the-real-arm), but with `uv run agent/server.py --real`.
-3. Ask Claude for the email. The page tells you when to show it the five keys. Press each with the arm's tip, and hold it down
-   for half a second.
-4. For capitals and signs like `?` and `!` the page then asks for Sticky Keys: press Shift five times and say yes. Windows
-   keeps Shift for the next key from then on, and the arm has only one finger. Wait until the page asks, because Windows
-   switches it off again when you press Shift together with another key.
-5. Click where the text should go and press the right arrow key, and it starts. The one on the laptop will do, so that your
-   hand is out of the way.
-
-You can also leave Claude out: when the arm is ready, its page has a box for a text of your own. Tick **the keyboard has moved** there
-if it has to be shown the keys again.
-
-Esc stops it, and so does nearly any other key you press yourself. It won't type on when another window comes to the front,
-but it can't tell the tabs of one browser window apart, so stay in the one with your email. It doesn't send the email: that
-is up to you.
+**To stop it:** the red button on the page, or F1, F2, F3, F4 or F6 in any window. `stop` in the box does it too. It holds where it is, with
+what it carries, and goes on when you press **Go on**. If the jaws have hold of a finger, pull the arm's 12 V plug, with a hand under the arm.
 
 ## On the real arm
 
-**Typing, picking and placing have run on the real arm.** On its second day it moved my eraser around by itself for an hour and a half, and
-255 of 283 times that went well. It puts things down about 5 mm from where they should go, now and then 11. A small model that it taught itself with that
-has run on it too, with Claude giving it the jobs ([`vla/`](../vla/README.md)). Pushing, stacking, the drawer and
-the mini π1 have only moved a simulated arm, through the same code.
+It needs a webcam that looks at the desk from the front: about 45 cm out from the arm's base, 50 cm up, facing the arm. A $20 one on a
+stand will do. A second one on the wrist is worth it: then the arm looks once more from right above whatever it takes. Turn off what crops
+a webcam's picture to follow your face (in Windows: Settings, Bluetooth & devices, Cameras). A crop that moves spoils the calibration,
+and nothing would tell you.
 
-The real arm taught me six things the simulation didn't have:
+1. Clear away what is tall or fragile. Stop `keys.py`, let go with `uv run keys.py --release`, and put the arm in its rest pose. The same
+   goes for starting this a second time: `--release` puts the gripper's limits back, or the arm won't open.
+2. `uv run --project vla agent/server.py --real --names --camera USB --wrist Innomaker --pace 1.5`, with a part of what Windows calls your
+   webcams. A wrong one makes it list them all. If you sit at the arm's left, add `--left 42`: its base won't turn further towards you than that.
+3. The first time, and whenever the camera has moved: type `calibrate the camera` and press **Go on**. The arm shows its fingertip in 16
+   places, touching the desk in ten of them, and Opus says where it sees it. That takes two minutes.
+4. Put something on the desk and ask for it.
 
-- A motor that has stood still for a while only looks where it is ten times a second, so its next move starts blind and jumps a few
-  degrees too far.
-- Every joint lags a little. `labs/sim_arm.py` now does both, and `hands.py` allows for them when it decides whether the arm has run
-  into something.
-- In the air the arm's idea of where its tip is doesn't quite fit with the one on the desk: they are about a centimetre apart. So the
-  camera is calibrated mostly on places where the arm touches the desk.
-- Jaws that shut hard on nothing can wedge their finger into its socket. After about twenty times mine were stuck, and the finger had to be
-  unscrewed. Now they only press lightly when there is nothing between them, and it says so when they don't open.
-- Printed fingers bend when they squeeze. The jaws took my 22 mm eraser for 15 mm, so everything landed 7 mm to one side. `bend` in
-  `calibration/eye.json` makes up for that. For another arm, have it pick up something you've measured: `bend` is how many mm it says too little.
-- A cable on the wrist has an end. At −145 degrees my wrist camera's plug came out, so with `--wrist` the wrist stays between −110 and 40.
+Before every move the page shows what the arm is going for, and waits for you to press the green button. Once you trust it, start it with
+`--no-ask`.
 
-You need a webcam that looks at the desk from the front: about 45 cm out from the arm's base, 50 cm up, facing the arm. A
-$20 one on a stand will do. The laptop's own camera works too if the laptop faces the arm. In simulation the arm then lands
-about 3 mm off, against about 1 mm.
+While it moves it watches the desk with every picture of the camera. When a hand reaches in, or a thing isn't where it lay, it stops, looks
+again and goes on from there.
 
-Windows can crop a webcam's picture to follow your face. Turn that off, in Settings, Bluetooth & devices, Cameras: a crop
-that moves spoils the calibration, and nothing would tell you.
+## What it can't do
 
-1. Clear the desk. Stop `keys.py`, let go with `uv run keys.py --release`, and put the arm in its rest pose. The same goes for
-   starting this a second time: `--release` puts the gripper's limits back, or the arm won't open.
-2. `uv run agent/server.py --real --camera USB`, or another part of what Windows calls your webcam. A wrong one makes it list them all.
-3. Start Claude as above, say `calibrate the camera`, and press **Go on** on the page. The arm shows its fingertip in
-   16 places, touching the desk in ten of them, and Claude says where it sees it. It takes two minutes, and once is enough
-   until the camera moves.
-4. Put a block or a pen on the desk and ask for it.
+- Take things that are wider than 6 cm where it grips them, or lie further than 33 cm from its base, or have no room for a finger on both
+  sides.
+- Anything that has to fit with less than 5 mm to spare, like plugs, zips and keys: that is how far off it typically puts things down.
+- Cloth, and whatever else has no clear outline.
+- Hold something with one hand and work on it with the other.
 
-Before every move the page shows what Claude is aiming at, and waits for you to press the green button, **Let it pick** for
-example. Only folding itself away it does without asking, unless it has just run into something. When you trust it, start it
-with `--no-ask`.
+After it has run into something it waits for a person. It sees whatever the camera sees, so mind what is on the desk.
 
-**To stop it:** the red button on http://localhost:8020, F1, F2, F3, F4 or F6 (not F5) in any window, or Ctrl+C in the server's. The arm
-holds where it is, with what it carries. If it was just picking something up, the jaws open. To go on, tell Claude to carry
-on, and press **Go on** on the page when that shows up. Esc in Claude Code stops the arm too, but only in a program's first
-two minutes: after that Claude Code lets it run on in the background.
+## How well it does
 
-If the jaws have hold of something they shouldn't, like a finger, pull the arm's 12 V plug with a hand under the arm.
-Otherwise let it go with Ctrl+C in the server's window, then `uv run keys.py --release`.
+In simulation, with things in new places each time: 10 of 10 single moves, 6 of 6 swaps and rounds of three, and 6 of 6 when somebody moved the
+thing or its goal while the arm was on its way. It undid 11 of 11 orders right, with a person who moved things in between.
 
-What it can't do:
-
-- Things wider than 5 cm, taller than about 7 cm, or outside 11 to 33 cm from its base. The 33 is from simulation.
-- See what is in its way. It carries things 8 cm above the desk and stops when it runs into something, after hitting it
-  with 2 or 3 kg. Clear away anything tall or fragile.
-- Anything that needs feeling around: plugs, zips, screw caps. The best agents fail at those too.
-
-Claude sees whatever the camera sees, so mind what is on the desk.
+On my real desk 81% of its grips held on the night to 25 December, before most of this was built. That night it learnt to handle a glue
+stick, a compass and the case of my earbuds, which it had never seen. [TASKS.md](TASKS.md) says what else it might do, and how likely
+that is, and [MORE.md](MORE.md#what-the-real-arm-taught-me) what the real arm taught me.
 
 ## The arm's page
 
-`server.py` starts `live.py`, and that is the page on http://localhost:8020. It shows the desk, with what the arm sees and what it aims
-at drawn in, every step of the program that runs, and the red Stop button. When the arm needs something from you, the page says what,
-with a button if there is something to press. A green one makes the arm move right away.
+`server.py` starts `live.py`, and that is the page on http://localhost:8020. On the left are the desk, with what the arm sees and what it aims
+at drawn in, and what you and the arm have said. When the arm needs something from you, it says so there, with a button if there is something
+to press. A green one makes the arm move right away.
 
-With `uv run --project vla agent/server.py --names` it also has a box where you tell the arm what to do, and the answer comes above
-that. What you ask for while it is still at work waits its turn. On the right you can watch how it goes about an order: Haiku (1) turns
-your words into a program, the code (0) carries that out, and Opus (2) only wakes up when that isn't enough. Every step has its time,
-and what went wrong is red. Click on an earlier order to see its steps again. The joints and what is sent to the servos are under
-**details**.
+On the right you can read who gives what to whom: you to Haiku, Haiku to the code, the code back to Haiku, Haiku to Opus, with every step of
+the arm in between and how long each took. A click on a line opens all of it: what Haiku or Opus was really given, with the pictures, what
+Opus thought, or the program. What went wrong is red. Click on an earlier order to see its steps again. The joints and what is sent to the
+servos are under **details**.
 
 When the page has no link to the server it takes Stop away and says so. Then use F1, or pull the arm's 12 V plug.
 
 Whoever has the page can move the arm, so it only answers this computer, at `localhost`. It has a layout for a phone too, but there you
 need a tunnel that ends at a `localhost` of the phone's own, like `ssh -L 8020:localhost:8020`.
 
-With the real arm it opens the webcams, through ffmpeg, so nothing else can use them. Another script can take the newest picture from
-http://localhost:8020/high.jpg or `low.jpg`. One that you give to `--camera` it leaves to the arm. The outlines on the keys in the
-webcam's picture are only for you: the arm doesn't use them.
+## What it remembers
 
-`uv run agent/live.py` starts the page on its own. Then it stays open when the server ends, and finds the next one by itself.
+All of this stays on this PC, in files that you can read:
 
-Claude can say on it what it is thinking: `curl -d "The h was off, so I try again" localhost:8020/note`.
+- `things.json` has what it knows about a thing: how it looks, its sides, which grips held, and what Opus found out about it.
+- `moves/` has how something is done: what Opus worked out once and kept, and what you have shown it.
+- `desk.jsonl` is the diary: what lay where and when, and who moved it. Only plain code writes in it.
+- `logs/` has every picture and program, and `logs/orders.jsonl` what was asked and who answered what.
 
-## Keeping a program
+## Other ways to use it
 
-A program can find things itself, with `look()` and OpenCV. Then it doesn't need Claude any more. Ask for one that works
-wherever the things lie, let Claude try it a few times, and have it saved in `programs/`. It wrote this one in six minutes:
-
-```
-uv run agent/server.py --task sort --seed 7 --program agent/programs/sort.py
-```
-
-It sorted the cubes at 40 desks out of 40 that it had never seen, in about 46 s of moving each.
-
-`play.py` is another one: it lets the arm play with what lies on the desk for as long as you like, so that a model can learn from it.
-[`vla/`](../vla/README.md) has the rest of that.
+[MORE.md](MORE.md) has them: Claude Code itself on the arm, going by what it sees in the pictures. Showing it a move by hand. Having it type
+an email on your keyboard. A small model under it that has learnt from the arm's own films. Programs that run without any model.
 
 ## What's in here
 
-- `server.py` is what you start: the tools Claude gets.
-- `glide.py` works out how the arm gets past a row of poses without stopping at each.
-- `hands.py` has the moves, `eyes.py` the camera's maths and calibration, and `typist.py` the typing.
-- `policy.py` runs the small model.
-- `live.py` is the arm's page and `page/` what that is made of. `tell.py` goes between it and the server, and
-  `overlay.py` finds the keyboard in the webcam's picture.
-- `table.py` is the simulated desk, `tasks.py` what to ask for at it, and `exam.py` counts how often that works.
-- `programs/` has what is worth keeping. `moves/`, what you have shown it, and `logs/`, every picture and program, stay on this
-  PC.
+- `server.py` is what you start. It has all that a program can call.
+- `quick.py` is Haiku and Opus, and who gets asked when.
+- `sight.py` finds things by words, on a map of the desk, and `names.py` plans on that map: how to take a thing, and where there is room for it.
+- `watch.py` watches the desk while the arm moves, and `memory.py` keeps the diary.
+- `hands.py` moves the arm, and `glide.py` keeps it from stopping at every corner. `eyes.py` has the camera's maths and calibration.
+- `live.py` is the arm's page and `page/` what that is made of. `tell.py` goes between it and the server.
+- `table.py` is the simulated desk, and `tasks.py` what to ask for at it.
+- `typist.py`, `overlay.py`, `policy.py`, `exam.py` and `programs/` belong to [the other ways](MORE.md).
