@@ -97,6 +97,29 @@ class Kinematics:
             p, a = self.fk(np.r_[x, q0[4]])
             return np.r_[p - pos, PITCH_WEIGHT * (np.degrees(np.arcsin(np.clip(-a[2], -1, 1))) - pitch)]
 
+        def smooth(x):  # over 90 deg when it points back at the base: otherwise there would be a kink at straight down
+            p, a = self.fk(np.r_[x, q0[4]])
+            out = np.copysign(np.hypot(a[0], a[1]), a[:2] @ p[:2])
+            return np.r_[p - pos, PITCH_WEIGHT * (np.degrees(np.arctan2(-a[2], out)) - pitch)]
+
+        # Newton's method: 15 times as quick as least_squares, but far from where it began it may be another way to bend the arm
+        lo, hi = self.lo[:4], self.hi[:4]
+        x = np.clip(q0[:4], lo, hi)
+        for _ in range(20):
+            r = smooth(x)
+            slopes = np.array([smooth(x + d) - r for d in 1e-4 * np.eye(4)]).T / 1e-4
+            free, stuck = np.ones(4, bool), True
+            while np.any(stuck):  # a joint that is at its limit and would go further stays there, and the others make up for it
+                step = np.zeros(4)
+                step[free] = np.linalg.lstsq(slopes[:, free], -r, rcond=None)[0]
+                stuck = (x <= lo) & (step < 0) | (x >= hi) & (step > 0)
+                free &= ~stuck
+            was, x = x, np.clip(x + np.clip(step, -20, 20), lo, hi)
+            if np.abs(x - was).max() < 1e-4:
+                if np.linalg.norm(r[:3]) < .01 and np.abs(x - q0[:4]).max() < 40:
+                    return np.r_[x, q0[4]], np.linalg.norm(r[:3])
+                break
+
         best = None
         for seed in (q0[:4], np.zeros(4)):
             x = least_squares(residual, np.clip(seed, self.lo[:4], self.hi[:4]), bounds=(self.lo[:4], self.hi[:4])).x

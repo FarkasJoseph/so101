@@ -33,6 +33,10 @@ def moved(mask, turn, at, to):
     return cv2.warpAffine(np.uint8(mask), np.float32([[c, s, v - c * y - s * x], [-s, c, u + s * y - c * x]]), SHAPE[::-1], flags=cv2.INTER_NEAREST) > 0
 
 
+def swung(p, turn):
+    return p[0] * along(turn) + p[1] * along(turn + 90)
+
+
 def grow(mask, mm):
     return cv2.dilate(np.uint8(mask), np.ones((2 * mm + 1, 2 * mm + 1), np.uint8)) > 0
 
@@ -118,11 +122,11 @@ class Names:
         """Where the desk is bare, or has nothing on it but those things."""
         return self.desk | grow(np.any(but, 0), ROOM)
 
-    def can(self, jaws):
-        """Where the arm can have its jaws along that direction (deg), give or take 5 deg. Hands.down() knows for sure."""
-        lo, hi, way = self.hands.kin.lo, self.hands.kin.hi, np.degrees(np.arctan2(self.y, self.x))
+    def can(self, x, y, jaws):
+        """Can the arm have its jaws along that direction (deg) there? Give or take 5 deg: Hands.down() knows for sure."""
+        lo, hi, way = self.hands.kin.lo, self.hands.kin.hi, np.degrees(np.arctan2(y, x))
         wrist = turned(jaws - way + 4.5)
-        return (lo[4] + 3 < wrist) & (wrist < hi[4] - 3) & (lo[0] < -way) & (-way < hi[0]) & (np.abs(np.hypot(self.x, self.y) - 220) < 110)
+        return (lo[4] + 3 < wrist) & (wrist < hi[4] - 3) & (lo[0] < -way) & (-way < hi[0]) & (np.abs(np.hypot(x, y) - 220) < 110)
 
     def grips(self, thing, bare):
         """[(where, direction of the jaws, width)] of the places where both fingers have room, the best first: near its middle, narrow, and
@@ -131,7 +135,6 @@ class Names:
         for jaws in range(0, 180, 10):
             flat, room = [moved(m, -jaws, at, to) for m in (thing, bare & ~thing)]  # now the jaws close along x
             thick, room = cv2.dilate(np.uint8(flat), np.ones((1, TIP))), cv2.erode(np.uint8(room), np.ones((1, TIP)))
-            can = self.can(jaws) | self.can(jaws + 180)
             for col in range(BASE[1] - 100, BASE[1] + 101, 3):
                 for a, b in np.flatnonzero(np.diff(np.r_[0, thick[:, col], 0])).reshape(-1, 2):
                     if not 4 < b - a <= WIDEST - 2 * ROOM or a < BESIDE or not (room[a - BESIDE:a - 1, col].all() and room[b + 1:b + BESIDE, col].all()):
@@ -139,7 +142,7 @@ class Names:
                     ends = [s[[0, -1]] + a for c in (col - TIP // 2 + 1, col, col + TIP // 2 - 1) if len(s := np.flatnonzero(flat[a:b, c]))]
                     off = np.array([(a + b - 1) / 2, col]) - BASE - to
                     where = at + off[0] * along(jaws) + off[1] * along(jaws + 90)
-                    if len(ends) == 3 and can[tuple(np.int32(where + BASE))]:
+                    if len(ends) == 3 and (self.can(*where, jaws) or self.can(*where, jaws + 180)):
                         out.append((np.hypot(*off) + (b - a) / 2 + 2 * np.ptp(ends, axis=0).sum(), where, jaws, b - a))
         return [g[1:] for g in sorted(out, key=lambda g: g[0])]
 
@@ -170,11 +173,12 @@ class Names:
             shape = moved(grow(thing, GAP) | fingers, by, grip, np.array([160, 0]))
             x, y, w, h = cv2.boundingRect(np.uint8(shape))
             hits = cv2.filter2D(np.float32(~free), -1, np.float32(shape[y:y + h, x:x + w]), anchor=(int(BASE[1] - x), int(160 + BASE[0] - y)))
-            u, v = middle(thing) - grip
-            c, s = along(by)
-            far = np.where((hits < .5) & self.can(jaws + by), lies(self.x + c * u - s * v, self.y + s * u + c * v, where, there), np.inf)
-            best = np.unravel_index(far.argmin(), SHAPE)
-            places.append((far[best] + abs(by) / TURNING, tuple(best - BASE), by))
+            fits = np.argwhere(hits < .5) - BASE
+            fits = fits[self.can(*fits.T, jaws + by)]
+            if len(fits):
+                u, v = fits.T + swung(middle(thing) - grip, by)[:, None]
+                far = lies(u, v, where, there)
+                places.append((far.min() + abs(by) / TURNING, tuple(fits[far.argmin()]), by))
         for far, to, by in sorted(places):
             if far < np.inf:
                 try:

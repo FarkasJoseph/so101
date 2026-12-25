@@ -512,10 +512,12 @@ class Robot:
         """names.py, once it has seen the desk as it is now, without anybody's hand in the arm's reach."""
         if not self.eye:
             raise Refused("the camera isn't calibrated yet: calibrate() first")
-        for _ in range(100):
+        for i in range(100):
             self.names.look(self.see(), self.eye)
-            if not self.names.hand:
+            if self.sim or not self.names.hand:
                 return self.names
+            if i == 0:
+                self.say("There is a hand in the arm's reach: it waits until that is gone")
             self.wait(.3)
         raise Refused("there is still a hand in the arm's reach")
 

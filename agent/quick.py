@@ -32,7 +32,7 @@ Where it goes is "on", "next to", "left of", "right of", "in front of" or "behin
 
 The other half of you is slow, but it can see and think. Answer only {LOOK} to wake it, if the person asks for anything that isn't exactly one or more of these moves, or if it takes a look at the desk to know what they mean. Never make do with a move that is only something like it.
 
-You are told when a program of yours fails. If the camera didn't know a thing by its name, answer once more with a more common word for it. After any other failure answer {LOOK}."""
+You are told when a program of yours fails. If the camera didn't know a thing by its name, answer with the program once more, and a more common word for that thing. After any other failure answer {LOOK}."""
 SLOW = """You are the slow half of a robot arm at a desk, the one that can see and think. The quick half gets every order first, and only passes on what it couldn't do, with what it has tried. Do what the person asked: they stand there and wait.
 
 The quick half learns from you. So write what you do as a function whose parameters are names of things, with find(), take(), put(), move() and lies() in it, call it, and keep() it in the same program, after that call: it only gets there if it has worked. For example:
@@ -70,6 +70,11 @@ class Half:
         raise SystemExit("Claude has gone: does  claude  work in this terminal?")
 
 
+def program_in(text):
+    """Without what it may have said around it."""
+    return (re.findall(r"```(?:python)?\n(.*?)```", text, re.S) or [text])[-1].strip()
+
+
 def tell(layer, text):
     print(f"{time.monotonic() - began:5.1f} s  {layer}  " + text.strip().replace("\n", "\n            "), flush=True)
 
@@ -89,18 +94,18 @@ async def knows(arm):
 async def do(arm, quick, slow, ask):
     global began
     began, tried = time.monotonic(), ""
-    program = await asyncio.to_thread(quick.ask, ask)
+    program = program_in(await asyncio.to_thread(quick.ask, ask))
     for _ in range(3):
         if LOOK in program:
             break
-        tell(1, program := program.strip("`\n").removeprefix("python\n"))
+        tell(1, program)
         said, good = await run(arm, program)
         if good or "Somebody stopped" in said or "ran into something" in said:
             quick.news.append(f"(That did it.)" if good else f"(That ended with: {said})")
             slow.news.append(f"(The person asked: {ask}\nThe quick half ran:\n{program}\nand that said: {said})")
             return
         tried += f"\n\nThe quick half tried this:\n{program}\nand that ended with: {said}"
-        program = await asyncio.to_thread(quick.ask, f"That ended with: {said}")
+        program = program_in(await asyncio.to_thread(quick.ask, f"That ended with: {said}"))
     tell(1, "wakes the slow half")
     before, said = await knows(arm), await asyncio.to_thread(slow.ask, ask + tried)
     tell(2, said)

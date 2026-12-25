@@ -147,7 +147,7 @@ class Hands:
         one along `turn`. Refused if the arm can't."""
         rows, q = [], None
         for x, y, z in tips:
-            q = np.r_[-np.degrees(np.arctan2(y, x)), (0, 30, 60, 0) if q is None else q[1:]]
+            q = np.r_[-np.degrees(np.arctan2(y, x)), (5, 0, 90, 0) if q is None else q[1:]]
             for _ in range(3 if not rows else 1):  # turning the wrist moves the tip a little, and that turns the wrist
                 now = self.jaws(q)
                 way = turned(self.jaws(q + [0, 0, 0, 0, 5]) - now) / 5
