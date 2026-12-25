@@ -457,6 +457,7 @@ class Robot:
     def calm(self):
         """Waits until whoever does something on the desk is done: at once if a watcher says so, or else when nothing has changed there for a second."""
         if watch := self.names and self.names.watch:
+            watch.quiet = 0  # what somebody has just begun may not have come in yet
             while watch.busy():
                 self.wait(.03)
             return
