@@ -65,7 +65,7 @@ SAYS = [  # and what the last line of a program comes to, for somebody who asked
     (r"(Line \d+: )?(.*)\. The (program ended there|next program first).*", r"\2"),
     (rf"({MOVES}): (in a new picture )?", ""),
 ]
-WRONG = re.compile("Trying again|Another way|Something else first|until something changes|ended there|Somebody stopped|next program first|nothing between|nobody took|came down on something early|was stuck|Lost the arm")
+WRONG = re.compile("Trying again|Another way|Something else first|until something changes|ended there(?!, because somebody wants)|Somebody stopped|next program first|nothing between|nobody took|came down on something early|was stuck|Lost the arm")
 
 
 def names():
@@ -175,7 +175,7 @@ def sentence(line):
 def outcome(said, facts):
     """What a program came to, as an answer: its last line, or where all that it has moved is now."""
     lines = said.splitlines()
-    if lines[-1].startswith("job: "):
+    if lines[-1].startswith("job: all "):
         so = ", ".join(fact for fact, _ in facts)
         return "Done, and checked in a new picture" + f": {so}" * ("its own" not in so) + "."
     moved = {m[1]: line for line in lines if (m := re.match("move: in a new picture the (.*?) lies ", line))}.values()

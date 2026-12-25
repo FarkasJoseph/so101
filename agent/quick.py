@@ -136,7 +136,7 @@ def program_in(text):
     return ""
 
 
-def again(program):
+def resumed(program):
     """The same, for an arm that may still hold something, or have done a part of it: a job() sees to both."""
     program = re.sub(r"(?m)^move\((.*)\)$", r"job((\1))", program)
     return program if re.match(r"(job|take|give)\(", program) else "job()\n" + program
@@ -168,7 +168,7 @@ async def do(arm, quick, slow, tell, now, order):
             continue
         while program:
             if now.held:
-                program = again(program)
+                program = resumed(program)
             say(1, program=program)
             say(0)
             now.runs, now.next = program, ""
@@ -203,7 +203,7 @@ async def meanwhile(arm, quick, now, text):
         return LATER
     if not program:
         return answer
-    if again(program) == again(now.runs):  # "thanks"
+    if resumed(program) == resumed(now.runs):  # "thanks"
         return "It is at that."
     now.next = program
     await arm.call_tool("enough", {})
