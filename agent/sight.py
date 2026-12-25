@@ -68,7 +68,7 @@ class Sight:
         self.inside = (np.hypot(self.x, self.y) < 330) & (self.x > 0)
         self.im, self.before = None, None  # the picture that it knows all about, and the one from a second ago
         self.held = None  # where the arm has hold of something (mm): that can look like a hand
-        self.sizes = {}  # {name: its three sides (mm)}, of things that it has met
+        self.met = {}  # {name: dict(note, size: its three sides (mm), grips)}, of the things that it knows something about
 
     def look(self, im, eye):
         """Takes a new picture in, unless nothing has changed on the desk. Returns whether it did."""
@@ -111,7 +111,7 @@ class Sight:
     def close(self, im, eye, name, near):
         """The thing of that name nearest to there, by a picture from the wrist's camera."""
         with self.other(im, eye):
-            found = [Thing(m, min(self.sizes.get(name, [HIGH])), eye.at, True) for s, m in self.all(name) if s > SURE]
+            found = [Thing(m, min(self.size(name) or [HIGH]), eye.at, True) for s, m in self.all(name) if s > SURE]
         if not found:
             raise Refused(f"the wrist's camera can't see any {name} from here")
         return min(found, key=lambda t: np.linalg.norm(t.at - near))
@@ -176,9 +176,12 @@ class Sight:
         """Everything that any of those names fits."""
         return np.any([np.zeros(SHAPE, bool), *[m for name in names for s, m in self.all(name) if s > sure]], axis=0)
 
+    def size(self, name):
+        return self.met.get(name, {}).get("size")
+
     def things(self, name):
         """All things of that name in reach."""
-        found, sides = [], self.sizes.get(name)
+        found, sides = [], self.size(name)
         for high, m in [(np.percentile(self.high[m], 80), m) for s, m in self.all(name) if s > SURE]:
             found.append(Thing(m, min(sides, key=lambda side: abs(side - high)) if sides else LOW * high, self.eye.at, bool(sides)))
         return [t for t in found if self.inside[cell(*t.at)]]

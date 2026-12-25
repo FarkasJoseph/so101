@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 
 from hands import FINGER, NEAR, PARK, WIDEST, Refused, along, turned
-from sight import BASE, SHAPE, Sight, cell, grow
+from sight import BASE, FLAT, SHAPE, Sight, cell, grow
 
 ROOM, TIP, BESIDE, GAP = 4, 14, 24, 8  # mm: what an outline can be off, how wide a fingertip is, what it needs beside a thing, and what stays free around one
 PALM = 40  # mm: how much of a tall thing fits between the fingers
@@ -16,7 +16,8 @@ WAYS = {"in front of": 0, "left of": 90, "behind": 180, "right of": -90}  # deg,
 FAR = 125  # mm from middle to middle: far left of it, and not just left
 TURNS, TURNING = range(-150, 181, 30), 4  # deg: how it may turn a thing to make it fit, and how many of them are as bad as being a mm further off
 
-Took = namedtuple("Took", "thing at jaws wide up over bare")  # what, where it was taken, their direction, its width there, how far up, from which pose, and what was bare then
+# what, where it was taken, their direction, its width there, how far up, from which pose, what was bare then, its name, and the grip as learn() keeps it
+Took = namedtuple("Took", "thing at jaws wide up over bare name grip")
 
 
 def moved(mask, turn, at, to):
@@ -48,12 +49,11 @@ class Names(Sight):
     def __init__(self, hands, sim=None):
         super().__init__(sim)
         self.hands, self.took = hands, None
-        self.bad, self.was = [], {}  # where the jaws missed, until something changes, and where things were that others were put on
+        self.was = {}  # where things were that others were put on
 
     def look(self, im, eye):
         self.held = self.hands.tip() if self.hands.held else None
         if super().look(im, eye):
-            self.bad = []
             self.around()
 
     def around(self, *but):
@@ -69,8 +69,8 @@ class Names(Sight):
         return self.low[cell(x, y)] & (lo[4] + 3 < wrist) & (wrist < hi[4] - 3) & (lo[0] < -way) & (-way < hi[0]) & (np.abs(np.hypot(x, y) - 220) < 110)
 
     def grips(self, thing, bare):
-        """[(where, direction of the jaws, width)] of the places where both fingers have room, the best first: near its middle, narrow, and
-        with sides that are parallel there."""
+        """[(how bad, where, direction of the jaws, width)] of the places where both fingers have room. Good is near its middle, narrow, and with sides
+        that are parallel there."""
         to, out = np.array([150, 0]), []
         for jaws in range(0, 180, 10):
             flat, room = [moved(m, -jaws, thing.at, to) for m in (thing.foot, bare & ~thing.foot)]  # now the jaws close along x
@@ -84,7 +84,32 @@ class Names(Sight):
                     where = thing.at + off[0] * along(jaws) + off[1] * along(jaws + 90)
                     if len(ends) == 3 and (self.can(*where, jaws) or self.can(*where, jaws + 180)):
                         out.append((np.hypot(*off) + (b - a) / 2 + 2 * np.ptp(ends, axis=0).sum(), where, jaws, b - a))
-        return [g[1:] for g in sorted(out, key=lambda g: g[0])]
+        return out
+
+    def on(self, thing, where, jaws):
+        """A grip as the thing has it, however that lies: how far along and across it from its middle (mm), the jaws' direction (deg), and whether it stands."""
+        p = np.argwhere(thing.foot) - BASE - thing.at
+        long = np.linalg.eigh(p.T @ p)[1][:, 1]
+        long = long * np.sign(((p @ long) ** 3).sum() or 1)  # the same end first, if they differ
+        turn = np.degrees(np.arctan2(long[1], long[0]))
+        return [*((where - thing.at) @ np.c_[long, along(turn + 90)]).round(), round((jaws - turn) % 180), bool(thing.high > FLAT)]
+
+    def luck(self, name, grip):
+        """What it learnt from its earlier grips of that thing (mm): how much better this one is than it looks, because ones like it held or missed."""
+        out = 0
+        for *at, jaws, stood, held in self.met.get(name, {}).get("grips", []):
+            off = np.hypot(np.linalg.norm(np.subtract(grip[:2], at)) / 8, turned(2 * (grip[2] - jaws)) / 2 / 20)
+            out += (stood == grip[3]) * (15 if held else -30) * np.exp(-off ** 2 / 2)
+        return np.clip(out, -60, 40)
+
+    def learn(self, held):
+        """Remembers how its last grip went."""
+        known = self.met.setdefault(self.took.name, dict(note="", size=None)).setdefault("grips", [])
+        if known and known[-1] is self.took.grip:  # it slipped later on
+            known.pop()
+        self.took.grip[4:] = [held]
+        known.append(self.took.grip)
+        del known[:-30]
 
     def grip(self, name, at=None):
         """The two points for Hands.pick(), and how far over the desk to take it (mm)."""
@@ -94,15 +119,15 @@ class Names(Sight):
         self.around(thing)
         up, bare = max(0, thing.high - PALM), self.bare | grow(thing.seen, ROOM)
         why = "its narrow parts are out of reach, too wide for the jaws, or without room for a finger on each side"
-        good = [g for g in self.grips(thing, bare | self.paper) if all(np.linalg.norm(g[0] - p) > 12 for p in self.bad)]
-        for where, jaws, wide in good[:12]:
+        good = [(off - self.luck(name, on := self.on(thing, where, jaws)), where, jaws, wide, on) for off, where, jaws, wide in self.grips(thing, bare | self.paper)]
+        for _, where, jaws, wide, on in sorted(good, key=lambda g: g[0])[:12]:
             try:
                 rows, turn = self.hands.down(where, jaws, wide / 2 + ROOM + NEAR + FINGER, up)
                 self.hands.way(PARK, rows[0])
             except Refused as no:
                 why = no
                 continue
-            self.took = Took(thing, where, turn, wide, up, rows[0], self.bare)
+            self.took = Took(thing, where, turn, wide, up, rows[0], self.bare, name, on)
             half = (wide / 2 + ROOM) * along(jaws)
             return where - half, where + half, up
         raise Refused(f"I can't take the {name}: {why}")
@@ -110,7 +135,7 @@ class Names(Sight):
     def spot(self, where, name, at=None, turn=None):
         """Where to let go of what grip() was for, how far over the desk (mm), and how far to turn it (deg), so that it lies `where` from that
         thing, and on nothing else."""
-        thing, grip, jaws, wide, up, over, then = self.took
+        thing, grip, jaws, wide, up, over, then = self.took[:7]
         there, bare = self.find(name, at), self.bare | grow(thing.seen, ROOM) if self.bare is then else self.bare
         if where == "on":
             up, free = up + max(0, there.high), bare | grow(there.seen | self.paper, ROOM)

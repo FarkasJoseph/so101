@@ -280,9 +280,8 @@ class Robot:
             self.typist = Typist(self.hands, bus, self.log / "keyboard.json", self.interrupt)
         self.calls, self.last, self.snaps = 0, self.camera(), []
         self.things = (self.log if self.sim else HERE) / "things.json"
-        self.met = json.loads(self.things.read_text("utf-8")) if self.things.exists() else {}  # {name: (note, its sides)}
         if self.names and self.eye:
-            self.names.sizes = {name: sides for name, (_, sides) in self.met.items() if sides}
+            self.names.met = json.loads(self.things.read_text("utf-8")) if self.things.exists() else {}
             self.names.look(self.last, self.eye)  # the first look takes seconds
         if self.page:
             self.page.aim(self.last, [])
@@ -335,8 +334,9 @@ class Robot:
         for f in self.moves.glob("*.py"):
             skill = ast.parse(f.read_text("utf-8")).body[0]
             self.say(f"It knows {skill.name}({ast.unparse(skill.args)}): {ast.get_docstring(skill)}")
-        for name, (note, _) in self.met.items():
-            self.say(f"It has met the {name}: {note}")
+        for name, known in self.names.met.items() if self.names else ():
+            grips = known.get("grips", [])
+            self.say(f"It has met the {name}: {known['note']} " + f"It held on to it {sum(g[-1] for g in grips)} of {len(grips)} times." * bool(grips))
         return self.answer("look")
 
     def changed(self):
@@ -604,8 +604,9 @@ class Robot:
             except Upset as why:
                 todo = self.replan(why, lambda: self.grip(name, at, then))
             except Refused:
-                self.names.bad.append((a + b) / 2)
+                self.learn(False)
                 raise
+        self.learn(True)
         self.say(f"take: holding the {name} where it is about {wide:.0f} mm wide")
         return spot
 
@@ -623,6 +624,9 @@ class Robot:
                 break
             except Upset as why:
                 spot = self.replan(why, lambda: self.names.spot(where, name, at, turn))
+            except Refused:  # it lost it on the way
+                self.learn(False)
+                raise
         self.say(f"put: let go of it {where} the {name}" + f", turned by {by} deg" * bool(by) + ", but it came down on something early" * bool(tip > up + 8))
 
     def find(self, name):
@@ -682,10 +686,14 @@ class Robot:
         self.say(f"keep: it knows {skill.__name__} from now on")
 
     def about(self, name, note, size=None):
-        self.met[name] = note, size
-        self.names.sizes |= {name: size} if size else {}
-        self.things.write_text(json.dumps(self.met, indent=1), "utf-8")
+        known = self.names.met.setdefault(name, {})
+        known.update(note=note, size=size or known.get("size"))
+        self.things.write_text(json.dumps(self.names.met), "utf-8")
         self.say(f"about: it remembers the {name}")
+
+    def learn(self, held):
+        self.names.learn(held)
+        self.things.write_text(json.dumps(self.names.met), "utf-8")
 
     def outline(self, name, at=None, wrist=False):
         thing = self.names.close(self.wrist(), self.carried(), name, self.hands.tip()[:2]) if wrist else self.fresh().find(name, at)
