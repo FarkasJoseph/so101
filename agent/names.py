@@ -160,8 +160,10 @@ class Names(Sight):
         try:
             return *grip, then and self.spot(*then, turn=turn)
         except Refused as no:
-            if turn is None and self.took.lean != FURTHER:
-                raise
+            if self.took.lean != FURTHER:
+                if turn is None:
+                    raise
+                self.spot(*then)  # raises as well, if it doesn't fit there whichever way it is turned
             place, goals = self.room(100), self.turns(turn)
             for by in sorted(TURNS, key=lambda by: min(abs(by - goal) for goal in goals)):
                 try:

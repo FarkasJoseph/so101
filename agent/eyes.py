@@ -67,6 +67,11 @@ def colour(im):
     return (lab[..., 1:] - 128) * 100 / (lab[..., :1] + 30)
 
 
+def unlike(before, now):
+    """Which pixels have another colour than before, or are a lot brighter or darker: a white thing on a grey desk."""
+    return (np.linalg.norm(colour(before) - colour(now), axis=2) > CHANGED) | (cv2.absdiff(cv2.blur(before, (9, 9)), cv2.blur(now, (9, 9))).max(2) > 35)
+
+
 def changes(before, now, where):
     """The pixels around which the desk has another colour than before, only `where` that is 1."""
     off = np.uint8(np.linalg.norm(colour(before[::2, ::2]) - colour(now[::2, ::2]), axis=2) > CHANGED) * where[::2, ::2]

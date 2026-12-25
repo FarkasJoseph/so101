@@ -208,7 +208,7 @@ class Sight:
 
     def looks(self, mask):
         """What is there, by its looks: how much of it has which colour, and how large it is (mm2)."""
-        lab = cv2.cvtColor(cv2.remap(self.im, self.map, None, cv2.INTER_LINEAR), cv2.COLOR_BGR2LAB)[mask]
+        lab = np.clip(cv2.cvtColor(cv2.remap(self.im, self.map, None, cv2.INTER_LINEAR), cv2.COLOR_BGR2LAB)[mask], (0, 64, 64), (255, 191, 191))  # a bright orange is beyond that
         share = np.histogramdd(lab, bins=(3, 8, 8), range=((0, 256), (64, 192), (64, 192)))[0].ravel() / mask.sum()
         return dict(colours={int(i): round(share[i], 3) for i in np.flatnonzero(share > .01)}, area=int(mask.sum()))
 

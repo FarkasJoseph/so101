@@ -448,8 +448,8 @@ class Robot:
         if self.wrist:
             world |= dict(demo=self.demo, miss=self.miss)
         if self.names:
-            world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, practice=self.practice, keep=self.keep, about=self.about,
-                          back=self.back, moved=self.moved, changed=self.news, give=self.give, outline=self.outline, reach=self.reach, feel=self.feel, stroke=self.stroke, twist=self.twist, sink=self.sink,
+            world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, practice=self.practice, keep=self.keep, about=self.about, back=self.back, moved=self.moved,
+                          changed=self.news, give=self.give, outline=self.outline, reach=self.reach, feel=self.feel, stroke=self.stroke, twist=self.twist, sink=self.sink,
                           jaws=self.jaws, snap=self.snap)
             for f in self.moves.glob("*.py"):
                 exec(compile(f.read_text("utf-8"), f.name, "exec"), world)
@@ -620,6 +620,7 @@ class Robot:
                     self.memory.sees(self.names)
                 return self.names
             if i == 0:
+                self.memory.did = None
                 self.say("There is a hand in the arm's reach: it waits until that is gone")
             self.wait(.3)
         raise Refused("there is still a hand in the arm's reach")
@@ -689,7 +690,7 @@ class Robot:
                 self.learn(False)
                 raise
         self.near = self.pixel(*to)
-        self.memory.puts(self.names.landed(to, by), by)
+        self.memory.puts(self.names.landed(to, by))
         self.say(f"put: let go of it {where} the {name}" + f", turned by {by:.0f} deg" * bool(by) + ", but it came down on something early" * bool(tip > up + 8))
 
     def find(self, name):
