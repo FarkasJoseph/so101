@@ -39,7 +39,7 @@ def noughts(mine, yours, board="piece of paper", start=False):
     def lay(p, to):
         "Moves its piece from one pixel to the other. Returns whether that worked: somebody may get in the way."
         try:
-            move(mine, "at", tuple(to), at=p)
+            move(mine, "at", tuple(int(v) for v in to), at=p)
             return True
         except Exception as no:
             print(no)
@@ -54,8 +54,10 @@ def noughts(mine, yours, board="piece of paper", start=False):
             changed(2)  # that doesn't see everything: a silver coin on white paper has the paper's colour. So it looks again anyway
             waited += 1
         elif spare:
-            waited = 0 if lay(spare[0], pixel(*cells[value(b, mine)[1]])) else waited + 30
+            waited = 0 if any(lay(p, pixel(*cells[value(b, mine)[1]])) for p in spare) else waited + 30
         else:
             return print(f"I have no {mine} left")
-    for _ in homes:  # clears its own away, each time one that it can get at
-        any(lay(p, room(40, *mm(homes[0]))) for p in read()[1].values())
+    else:
+        print("I give up: nobody moves, or I can't")
+    while any(lay(p, room(40, *mm(homes[0]))) for p in read()[1].values()):  # clears its own away, each time one that it can get at
+        pass

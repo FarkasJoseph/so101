@@ -1,6 +1,6 @@
 def mirror(*names, minutes=5):
     "Copies what the person builds on the arm's left: lays the same things on its right, as in a mirror, and follows whenever they add, move or take away one. names: what they build with, like \"red brick\", \"blue brick\". There has to be a spare one for each on the arm's right."
-    laid = {}  # {where it has laid one: the pixel it took that from}
+    came = {}  # {where it has laid one: where that came from}
 
     def near(p, places):
         "The nearest of those places, if that is within 2 cm."
@@ -8,31 +8,29 @@ def mirror(*names, minutes=5):
         return q if q is not None and np.hypot(*np.subtract(p, q)) < 20 else None
 
     def wrong(name):
-        "The first thing of that name that isn't as the mirror wants it: (its pixel, where it should be, its direction there)."
+        "What would put it right, the best first: which one to take, where to lay it, and its direction there."
         seen = {tuple(mm(p, 6)): p for p in find(name)}
         want = {(x, -y): p for (x, y), p in seen.items() if y > 10 and 0 < pixel(x, -y)[1] < 700}  # what the camera can see there
-        mine = [at for at in seen if at[1] < -10]
-        free = [at for at in mine if not near(at, want)]
-        gone = [at for at in free if near(at, laid)]  # its copies of what isn't there any more
-        for w in want:
-            if free and not near(w, mine):
-                one = (gone or free)[0]
-                laid[w] = laid.pop(near(one, laid), seen[one])
-                return seen[one], pixel(*w), -outline(name, at=want[w])["turn"]
-        if gone:
-            return seen[gone[0]], laid.pop(near(gone[0], laid)), None
-    idle = missed = 0
-    while idle < 30 * minutes:
-        name, todo = next(((name, todo) for name in names if (todo := wrong(name))), (None, None))
-        if todo and missed < 3:
-            at, to, turn = todo
+        mine = sorted([at for at in seen if at[1] < -10 and not near(at, want)], key=lambda at: not near(at, came))  # first its copies of what isn't there any more
+        for to, theirs in want.items():
+            if mine and not near(to, seen):
+                turn = -outline(name, at=theirs)["turn"]
+                yield from [(at, to, way) for at in mine for way in (turn, None)]  # the wrist can't turn everywhere: then only the place counts
+        yield from [(at, came[near(at, came)], None) for at in mine if near(at, came)]  # back to where it came from
+
+    left = 60 * minutes
+    while left > 0:
+        at = None
+        for name, (at, to, turn) in ((name, todo) for name in names for todo in wrong(name)):
             try:
-                take(name, at=at)
-                put("at", tuple(to), turn=turn)
-                missed = 0
-            except Exception as no:  # what it still holds then, the next take() sees to
+                take(name, at=tuple(pixel(*at, 6)))
+                put("at", tuple(int(v) for v in pixel(*to)), turn=turn)
+                origin = came.pop(near(at, came), at)
+                if to != origin:
+                    came[to] = origin
+                break
+            except Exception as no:
                 print(no)
-                missed += 1
         else:
-            missed = 0 if changed(2) else missed
-            idle += 1
+            changed(rest := 20 if at else 2)  # nothing to do, or nothing that works until somebody changes something
+            left -= rest
