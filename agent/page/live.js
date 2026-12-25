@@ -111,8 +111,8 @@ document.onmousedown = e => { if (e.target.closest("button, summary")) e.prevent
 const box = $("#box textarea"), PLAINER = [[/[\u2018\u2019\u201a\u2032]/g, "'"], [/[\u201c\u201d\u201e\u2033]/g, '"'], [/[\u2010-\u2015\u2212]/g, "-"], [/\u2026/g, "..."], [/\u00a0/g, " "], [/\r\n?/g, "\n"]];
 const types = () => !!last?.state?.typing && (!last.state.names || $("#type").checked);
 let sendable = true;
-function turn() {  // the order that is at work, or was last
-  const all = [...shown.values()].filter(e => e.how && e.t.kind === "order");
+function turn() {  // what is at work, or was last
+  const all = [...shown.values()].filter(e => e.how);
   return (all.findLast(e => !e.t.ended) ?? all.at(-1))?.t;
 }
 function boxed({ state: s, status: [which], busy, awake, asks }) {
@@ -159,7 +159,7 @@ $("#send").onclick = send;
 
 // --- the conversation, and how it goes about each order: who gives what to whom, and what the code does with it ---
 
-const shown = new Map();  // id → { t: what live.py said last, li: the conversation's line, what that is made of, how: the call stack }
+const shown = new Map();  // id → { t: what live.py said last, li: the conversation's line, what that is made of, how: its log }
 const BOTH = [$("#talk"), $("#how")];  // these follow what is new: see settle()
 const attach = ({ at, how }) => PHONE.matches ? at.after(how) : $("#how").append(how);
 PHONE.onchange = () => shown.forEach(e => e.how && attach(e));
