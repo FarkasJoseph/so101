@@ -239,6 +239,18 @@ webcam's picture are only for you: the arm doesn't use them.
 
 Claude can say on it what it is thinking: `curl -d "The h was off, so I try again" localhost:8020/note`.
 
+## What it remembers
+
+With `--names` the arm has a memory. It is in three places on this PC, all of which you can read:
+
+- `things.json` has what it knows about a thing: how it looks, its sides, which grips held, and what Claude found out about it.
+- `moves/` has how something is done: what Claude worked out once and kept, and what you have shown it.
+- `desk.jsonl` has what lay where and when, and who moved it: a line for each time.
+
+So you can say `undo that`, `put the scissors back`, `back to how it was ten minutes ago` or `put everything back where it was`, and ask
+`where was the eraser before?` or `what did you move?`. It knows that of all that it has had between its jaws once, also when it was
+you who moved it since. What it mustn't mix up on the way is in `memory.py`.
+
 ## Keeping a program
 
 A program can find things itself, with `look()` and OpenCV. Then it doesn't need Claude any more. Ask for one that works
@@ -257,6 +269,7 @@ It sorted the cubes at 40 desks out of 40 that it had never seen, in about 46 s 
 
 - `server.py` is what you start: the tools Claude gets.
 - `hands.py` has the moves, `eyes.py` the camera's maths and calibration, and `typist.py` the typing.
+- `memory.py` keeps the diary of the desk, and puts things back.
 - `policy.py` runs the small model.
 - `live.py` is the arm's page and `page/` what that is made of. `tell.py` goes between it and the server, and
   `overlay.py` finds the keyboard in the webcam's picture.

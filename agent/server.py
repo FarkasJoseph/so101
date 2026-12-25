@@ -36,7 +36,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE.parent / "labs"), str(HERE.parent / "
 import arm  # noqa: E402
 import eyes  # noqa: E402
 import skills.gripper  # noqa: E402
-from hands import SPEED, Bumped, Hands, Refused, Stopped, along, alongside, turned  # noqa: E402
+from hands import SPEED, Bumped, Hands, Refused, Stopped, alongside, turned  # noqa: E402
 from kinematics import Kinematics  # noqa: E402
 from sim_arm import SimClock  # noqa: E402
 from table import HEIGHT, WIDTH, Table  # noqa: E402
@@ -125,7 +125,11 @@ give(name)               Hold it out to somebody on the arm's left, and let go w
 practice(name)           For a thing that is new: take it again and again until it knows which grips hold
 keep(f)                  Keep a function of this program, for all later ones: the look tool lists them. For what may be asked for again: write it with
                          names as its parameters and one line that says what it does, call it, and keep it once it has worked
-notes                    A dict that later programs find again as you left it: where things were at the start, say, or how far a long job has got
+back(name=None, minutes=None)  Put back all that the last order has moved, or that thing where it lay before it was last moved, or with minutes everything as it
+                         lay so long ago. "everything": as it all lay before the first order. It knows that of whatever it has had between its jaws, also when
+                         people have moved it since: memory.py keeps a diary of the desk
+moved(name=None)         Says who has moved a thing last, when, and where it lay before. Without a name: what has been moved in the last hour
+notes                    A dict that later programs find again as you left it: how far a long job has got, say
 about(name, note, size=None, word=None)  Remember a thing: in a sentence what one has to mind with it, its three sides in mm if you know them, and another
                          word for it if find() doesn't know it by its name. "keychain" may work where "compass" does not"""
 
@@ -304,6 +308,9 @@ class Robot:
             self.typist = Typist(self.hands, bus, self.log / "keyboard.json", self.interrupt)
         self.calls, self.last, self.snaps = 0, self.camera(), []
         self.things = (self.log if self.sim else HERE) / "things.json"
+        if self.names:
+            from memory import Memory
+            self.memory = Memory(self.things.with_name("desk.jsonl"))
         if self.names and self.eye:
             self.names.met = json.loads(self.things.read_text("utf-8")) if self.things.exists() else {}
             self.names.look(self.last, self.eye)  # the first look takes seconds
@@ -403,6 +410,8 @@ class Robot:
 
     def run(self, program, names=False):
         self.program = program  # for the live page
+        if self.names:
+            self.memory.begins(program)
         self.safely(lambda: self.follow(program, names))
         return self.answer("run", program)
 
@@ -440,7 +449,7 @@ class Robot:
             world |= dict(demo=self.demo, miss=self.miss)
         if self.names:
             world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, practice=self.practice, keep=self.keep, about=self.about,
-                          changed=self.news, give=self.give, outline=self.outline, reach=self.reach, feel=self.feel, stroke=self.stroke, twist=self.twist, sink=self.sink,
+                          back=self.back, moved=self.moved, changed=self.news, give=self.give, outline=self.outline, reach=self.reach, feel=self.feel, stroke=self.stroke, twist=self.twist, sink=self.sink,
                           jaws=self.jaws, snap=self.snap)
             for f in self.moves.glob("*.py"):
                 exec(compile(f.read_text("utf-8"), f.name, "exec"), world)
@@ -512,6 +521,7 @@ class Robot:
         if self.names and self.eye:
             try:
                 self.names.glance(self.camera(), self.eye)
+                self.names.hand or self.memory.sees(self.names)
             except Exception as e:  # the camera, or a full graphics card: the next program says so too
                 print(f"Can't look ahead: {e}")
 
@@ -606,6 +616,8 @@ class Robot:
                 raise Refused("it is too dark to see the desk")
             self.names.look(self.last, self.eye)
             if self.sim or not self.names.hand:
+                if fold:
+                    self.memory.sees(self.names)
                 return self.names
             if i == 0:
                 self.say("There is a hand in the arm's reach: it waits until that is gone")
@@ -677,6 +689,7 @@ class Robot:
                 self.learn(False)
                 raise
         self.near = self.pixel(*to)
+        self.memory.puts(self.names.landed(to, by), by)
         self.say(f"put: let go of it {where} the {name}" + f", turned by {by:.0f} deg" * bool(by) + ", but it came down on something early" * bool(tip > up + 8))
 
     def find(self, name):
@@ -776,6 +789,12 @@ class Robot:
             self.say(f"{no}. Trying again")
             self.move(name, where, other, turn, at)
 
+    def back(self, what=None, minutes=None):
+        self.memory.back(self, what, minutes)
+
+    def moved(self, what=None):
+        self.say(self.memory.tells(self.fresh(), what))
+
     def practice(self, name):
         """Takes it and puts it elsewhere, each time turned another way, until that has worked three times in a row. So it finds out which grips hold."""
         for turn in (0, 60, 120, 30, 90, 150):
@@ -810,14 +829,12 @@ class Robot:
 
     def learn(self, held):
         self.names.learn(held)
+        self.memory.takes(self.names, held)
         self.things.write_text(json.dumps(self.names.met), "utf-8")
 
     def outline(self, name, at=None, wrist=False):
         thing = self.names.close(self.wrist(), self.carried(), name, self.hands.tip()[:2]) if wrist else self.fresh().find(name, at)
-        turn, same = thing.way()
-        long, wide = np.ptp((np.argwhere(thing.foot) @ np.c_[along(turn), along(turn + 90)]), axis=0) + 1
-        x, y, long, wide, high, turn = (round(float(v)) for v in (*thing.at, long, wide, thing.high, turn))
-        return dict(x=x, y=y, long=long, wide=wide, high=high, turn=turn, same=same)
+        return thing.outline()
 
     def reach(self, x, y, z, tilt=0, roll=-90):
         self.aim("go there", self.pixel(x, y, z))
@@ -1026,6 +1043,11 @@ def serve(robot, pool):
         @mcp.tool(description=NAMES)
         async def run_by_name(program: str):
             return await on_arm(robot.run_fresh, program, True)
+
+        @mcp.tool()
+        async def order(words: str):
+            """For the quick half, before it does anything: what the person has said. All programs from then on are for that, so back() can undo them together."""
+            robot.memory.asked(words)
 
     @mcp.tool()
     async def stop():

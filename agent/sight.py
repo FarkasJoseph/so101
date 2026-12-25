@@ -13,7 +13,7 @@ import torch
 from transformers import AutoModel, AutoModelForDepthEstimation, AutoProcessor
 
 from eyes import REACH, changes, level
-from hands import Refused
+from hands import Refused, along
 
 SAM, DEPTH = "vil-uob/sam3-litetext-s0", "depth-anything/Depth-Anything-V2-Small-hf"
 SURE, HARDLY = .5, .2  # of 1: how sure it has to be of a thing that was asked for, and of one that is only in the way
@@ -68,6 +68,12 @@ class Thing:
         skew = ((p @ sides[:, 1]) ** 3).mean() / long ** 1.5
         x, y = sides[:, 1] * (-1 if skew < 0 else 1)
         return np.degrees(np.arctan2(y, x)), 360 if abs(skew) > .15 else 180  # .5 for scissors, .7 for a compass on a key ring, and up to .05 for an eraser
+
+    def outline(self):
+        """How it lies, in numbers: see server.py's outline()."""
+        turn, same = self.way()
+        long, wide = np.ptp(np.argwhere(self.foot) @ np.c_[along(turn), along(turn + 90)], axis=0) + 1
+        return {k: round(float(v)) for k, v in dict(x=self.at[0], y=self.at[1], long=long, wide=wide, high=self.high, turn=turn, same=same).items()}
 
     def misfit(self, sides):
         """How far its foot is from what it would be, for a thing with those three sides (mm) that is as tall as this one."""
@@ -208,7 +214,7 @@ class Sight:
 
     def like(self, name, mask):
         """How much what is there looks like that thing, if it has met it (0 to 1)."""
-        was, now = self.met.get(name, {}).get("looks"), self.looks(mask)
+        was, now = getattr(name, "looks", None) or self.met.get(name, {}).get("looks"), self.looks(mask)
         return was and min(1, 1.5 * min(now["area"] / was["area"], was["area"] / now["area"])) * sum(min(v, now["colours"].get(int(i), 0)) for i, v in was["colours"].items()) or 0
 
     def recognised(self, name):
@@ -221,6 +227,7 @@ class Sight:
         found, sides = [], self.size(name)
         best = max([s for s, m in self.all(name)], default=0)
         masks = [m for s, m in self.all(name) if s > max(SURE, best - .25)] or self.recognised(name)  # not what it is much less sure of
+        masks += self.recognised(name) * hasattr(name, "spot")  # memory.py knows how that very one looks
         if len(masks) > 1:  # not what is more like another thing that it has met
             masks = [m for m in masks if max([self.like(other, m) for other in self.met if other != name], default=0) < max(.3, self.like(name, m))]
         if len(masks) == 1 and best > .7:
@@ -247,6 +254,11 @@ class Sight:
             x, y = self.eye.place(name, HIGH)
             return Thing(np.hypot(self.x - x, self.y - y) < 10, 0, self.eye.at)
         found = self.things(name)
+        if hasattr(name, "spot"):  # one that memory.py follows: that very one, so only where it has to be
+            found = [] if name.spot is None else [t for t in found if (t.seen & grow(name.spot, WRONG)).sum() > .5 * t.seen.sum()]
+            if not found:
+                raise Refused(f"the {name} isn't where it was last")
+            return min(found, key=lambda t: np.linalg.norm(t.at - np.argwhere(name.spot).mean(0) + BASE))
         if not found:
             raise Refused(f"I can't see any {name} within reach")
         if len(found) > 1 and at is None:
