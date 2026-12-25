@@ -35,12 +35,19 @@ def grow(mask, mm):
     return cv2.dilate(np.uint8(mask), np.ones((2 * mm + 1, 2 * mm + 1), np.uint8)) > 0
 
 
+def solid(mask):
+    """Without specks: a few pixels far away would stretch its outline over half the desk."""
+    _, parts, sizes, _ = cv2.connectedComponentsWithStats(np.uint8(mask))
+    areas = sizes[1:, cv2.CC_STAT_AREA]
+    return np.isin(parts, 1 + np.flatnonzero(areas > .1 * max(areas, default=0)))
+
+
 class Thing:
     """Something on the desk."""
 
     def __init__(self, seen, high, camera, sure=False):
         """seen: its outline on the map, as the camera sees it. high: how tall it is (mm), and whether that is sure. camera: where that is (mm)."""
-        self.seen, (x, y) = seen, camera[:2] + BASE
+        self.seen, (x, y) = (seen := solid(seen)), camera[:2] + BASE
 
         def foot(high):
             """What it stands on, if it is that tall: its top seems further from the camera than that."""
