@@ -39,7 +39,7 @@ def lies(x, y, where, there, give=0):
     if way == "on":
         hull = cv2.convexHull(np.argwhere(there.foot)[:, ::-1])  # a thing on it may hide its middle
         top = cv2.fillConvexPoly(np.zeros(SHAPE, np.uint8), hull, 1)
-        so = (grow(top, max(0, int(there.high / 5))) if give else ~grow(1 - top, int(np.sqrt(there.foot.sum()) / 5)))[cell(x, y)]  # up there it sees worse
+        so = (grow(top, max(0, int(there.high / 5))) if give else ~grow(1 - top, ROOM))[cell(x, y)]  # up there it sees worse
     elif way == "at":
         so = far < 15 + give
     elif way == "next to":
@@ -191,15 +191,17 @@ class Names(Sight):
             self.around(thing)
             if not np.isfinite(lies(self.x, self.y, where, there)[self.inside & (np.hypot(self.x, self.y) > RANGE[0][0])]).any():
                 raise Refused(f"everything {where} the {name} is out of the arm's reach")
-        lying = [m for s, m in self.all(*ANY) if s > SURE and (m & there.seen).sum() < .5 * (m | there.seen).sum()  # and not the paper itself
+        flat = [there.seen] + [m for s, m in self.all(*PAPER) if s > SURE]
+        lying = [m for s, m in self.all(*ANY) if s > SURE and all((m & p).sum() < .5 * (m | p).sum() for p in flat)  # and not the paper itself
                  and (where != "on" or np.percentile(self.high[m], 80) > there.high - 10)]
         free &= ~np.any([np.zeros(SHAPE, bool), *lying], 0) | grow(thing.seen, ROOM)
         (c, s), x, y = along(jaws), self.x - grip[0], self.y - grip[1]
-        fingers = (np.abs(c * x + s * y) < wide / 2 + BESIDE) & (np.abs(c * y - s * x) < TIP / 2) & (up < 20)  # or they stay up there
+        less = ROOM * (where == "on")  # paper is small: there it makes do with less room around it
+        fingers = (np.abs(c * x + s * y) < wide / 2 + BESIDE - less) & (np.abs(c * y - s * x) < TIP / 2) & (up < 20)  # or they stay up there
         ahead = np.degrees(np.arctan2(grip[1], grip[0]))
         why, places = f"there is no free place for it {where} the {name}", []
         for by in turns or self.turns(turn):
-            shape = moved(grow(thing.foot, GAP) | fingers, by, grip, np.array([160, 0]))
+            shape = moved(grow(thing.foot, GAP - less) | fingers, by, grip, np.array([160, 0]))
             x, y, w, h = cv2.boundingRect(np.uint8(shape))
             hits = cv2.filter2D(np.float32(~(free & self.inside)), -1, np.float32(shape[y:y + h, x:x + w]), anchor=(int(BASE[1] - x), int(160 + BASE[0] - y)))
             fits = np.argwhere(hits < .5) - BASE

@@ -562,14 +562,15 @@ class Hands:
         """Turns what it holds on the spot, or goes back round what it has just let go of. The wrist's axis goes past the middle between the fingers, so the
         whole arm moves along. Returns how far it got (deg)."""
         q, held = self.at(), self.holding()
-        beside = (held.wide if held else self.wide or self.width()) / 2 + FINGER
-        middle, pitch, was, rows = self.kin.fk(q)[0] + beside * self.turn()[:, 0], self.kin.pitch(q), q[4], []
-        beside += 0 if held else 3  # the finger that stays still touches what it let go of
-        for roll in np.linspace(was, was + deg, max(2, round(abs(deg) / 5) + 1)):
+        wide = held.wide if held else self.wide or self.width()
+        middle, pitch, was = self.kin.fk(q)[0] + (wide / 2 + FINGER) * self.turn()[:, 0], self.kin.pitch(q), q[4]
+        clear = 0 if held else np.clip((self.width() - wide) / 2, 0, 8)  # the finger that stays still touches what it let go of, and would drag it back
+        rows, rolls = [], np.linspace(was, was + deg, max(2, round(abs(deg) / 5) + 1))
+        for roll, away in [*((roll, clear) for roll in rolls), (rolls[-1], min(clear, 1))]:
             q = np.r_[q[:4], roll]
             for _ in range(3):
                 self.kin.fk(q)
-                q, off = self.kin.ik(middle - beside * self.turn()[:, 0], pitch, q)
+                q, off = self.kin.ik(middle - (wide / 2 + FINGER + away) * self.turn()[:, 0], pitch, q)
             if off > 2 or not self.kin.lo[4] <= roll <= self.kin.hi[4] or self.hits(q):
                 raise Refused(f"it can only turn from {self.kin.lo[4] - was:.0f} to {self.kin.hi[4] - was:.0f} deg from here, and less where it is out of reach or would hit itself")
             rows.append(q)

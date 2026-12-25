@@ -145,7 +145,7 @@ twist(deg)               Turn what it holds on the spot, anticlockwise from abov
                          From roll -109 it can do 145 at a time, so a whole turn takes jaws(80), twist(-145), jaws(0), twist(145) again. Returns
                          how far it got: less if that is stuck. Something tall: go in over it from 5 cm higher, then feel() down around it
 jaws(mm)                 Open or shut them that far, up to 95. 0 takes hold of what is between them. Returns how wide that is, and 0 is nothing. From 60
-                         on, the finger that moves ends higher up than the other: by 1 cm at 65, 2 at 80
+                         on, the finger that moves ends higher up than the other: by 1 cm at 65, 2 at 80. So take something that wide that much lower
 snap(wrist=False)        One more picture for you, of right now: from the desk's camera, or from the one on the wrist. At most four in a program
 mm(pixel, high=0, wrist=False)  Which place a pixel shows, `high` over the desk. wrist: a pixel of the last snap(wrist=True)"""
 
