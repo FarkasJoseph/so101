@@ -208,16 +208,16 @@ class Hands:
             raise no
         return min(ways, key=lambda w: abs(w[0][0, 4] - free))
 
-    def down(self, middle, turn, away, z, exact=False, lean=0):
-        """either() for a way down: over the desk, just above z and at z, with the fixed jaw `away` mm from the middle of a thing. lean: how far the gripper is
+    def down(self, middle, turn, away, z, exact=False, lean=0, low=LOW):
+        """either() for a way down: over the desk, `low` above z and at z, with the fixed jaw `away` mm from the middle of a thing. lean: how far the gripper is
         tilted (deg), for what stands. Then the jaws close level with the desk, across the way there, and turn doesn't count."""
         if lean:
-            rows = np.array([self.pose(middle, h, lean, -90, 2 * (away - FINGER)) for h in (OVER + z, z + LOW, z)])
+            rows = np.array([self.pose(middle, h, lean, -90, 2 * (away - FINGER)) for h in (OVER + z, z + low, z)])
             return rows, self.jaws(rows[2])
 
         def tips(t, over=OVER):
             x, y = np.asarray(middle, float) - away * along(t)
-            return (x, y, over + z), (x, y, z + LOW), (x, y, z - PRESS)  # what it holds that far up hangs lower
+            return (x, y, over + z), (x, y, z + low), (x, y, z - PRESS)  # what it holds that far up hangs lower
         try:
             return self.either(tips, turn, exact=exact)
         except Refused:  # near its base it can't get that high over a stack
@@ -356,7 +356,8 @@ class Hands:
         if not blocked:
             blocked = yield from self.settle(rows[1], 3)
         if not blocked:
-            blocked = yield from self.go(rows[2], .4, BLOCKED - 3, keep=True)  # or it wouldn't notice thin things
+            fall = self.kin.fk(rows[1])[0][2] - self.kin.fk(rows[2])[0][2]
+            blocked = yield from self.go(rows[2], max(.4, fall / DOWN), BLOCKED - 3, keep=True)  # or it wouldn't notice thin things
         x, y, z = self.tip()
         return z - self.high(x, y), blocked
 
@@ -416,10 +417,10 @@ class Hands:
 
     # --- the skills ---
 
-    def pick(self, a, b, high=0, lift=True, closer=None, lean=0, stay=False):
+    def pick(self, a, b, high=0, lift=True, closer=None, lean=0, stay=False, top=0):
         """high: how far over the desk to take it, for the top one of a stack. lift=False: only take hold of it, for a handle. closer(): asked over the
-        thing, how far it is from where it was thought to be. lean: see down(). stay: leave the way up to the next move, that flows on from it then. Returns
-        how wide the thing in the jaws is (mm)."""
+        thing, how far it is from where it was thought to be. lean: see down(). stay: leave the way up to the next move, that flows on from it then. top: how
+        high the thing reaches over the desk. Returns how wide the thing in the jaws is (mm)."""
         a, b = np.asarray(a, float), np.asarray(b, float)
         wide = np.linalg.norm(b - a)
         if self.holding():
@@ -427,8 +428,9 @@ class Hands:
         if wide > WIDEST:
             raise Refused(f"those points are {wide:.0f} mm apart, and the jaws only fit around {WIDEST}")
         middle, away, up = (a + b) / 2, wide / 2 + NEAR + FINGER, high and high + PRESS + 4  # clear of what is under it: the finger that closes swings 2 mm lower
-        rows, turn = self.down(middle, np.degrees(np.arctan2(*(b - a)[::-1])), away, up, lean=lean)
-        again = closer and (lambda: self.down(middle + closer(), turn, away, up, True, lean)[0])
+        low = max(LOW, top + 3 - up)  # it corrects itself before the fingers are down beside the thing
+        rows, turn = self.down(middle, np.degrees(np.arctan2(*(b - a)[::-1])), away, up, lean=lean, low=low)
+        again = closer and (lambda: self.down(middle + closer(), turn, away, up, True, lean, low)[0])
         yield from self.rise()  # the jaws mustn't move with the last thing still between them
         height, blocked = yield from alongside(self.lower(rows, again), self.jaw(wide + NEAR + FAR))  # they are open long before it is down
         if not blocked:

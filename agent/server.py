@@ -603,7 +603,7 @@ class Robot:
         if on + high > 95:
             raise Refused(f"that is {on + high:.0f} mm tall. The arm comes in 80 mm over the desk, so it would knock it over")
         self.aim("pick" if lift else "grab", a, b)
-        wide = self.hands.run(self.hands.pick(self.mm(a, on + high / 2), self.mm(b, on + high / 2), on, lift))
+        wide = self.hands.run(self.hands.pick(self.mm(a, on + high / 2), self.mm(b, on + high / 2), on, lift, top=on + high))
         self.say(f"pick: holding something about {wide:.0f} mm wide")
         return round(wide)
 
@@ -690,7 +690,7 @@ class Robot:
             self.aim(f"take the {name}", self.pixel(*a), self.pixel(*b), shapes=[(name, self.names.line(thing.seen))])
             closer = self.sits and thing.high > TALL and (lambda: self.names.closer(self.wrist(), self.carried(), name, thing))
             try:
-                wide = self.hands.run(alongside(self.hands.pick(a, b, up, closer=None if self.names.took.lean else closer, lean=self.names.took.lean, stay=then is not None), self.mind(name, thing, up)))
+                wide = self.hands.run(alongside(self.hands.pick(a, b, up, closer=None if self.names.took.lean else closer, lean=self.names.took.lean, stay=then is not None, top=thing.high), self.mind(name, thing, up)))
                 break
             except Upset as why:
                 todo = self.replan(why, lambda: self.names.plan(name, at, then, turn))
