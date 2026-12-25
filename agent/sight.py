@@ -44,10 +44,12 @@ class Thing:
 
 
 class Sight:
-    def __init__(self):
+    def __init__(self, sim=None):
+        """sim: a simulated desk, table.py's. Its plain pictures mean nothing to the depth network, but it knows how near things are."""
+        self.sim = sim
         self.words = AutoProcessor.from_pretrained(SAM)
         self.sam = AutoModel.from_pretrained(SAM, dtype=torch.float16).to("cuda").eval()
-        self.depth = AutoModelForDepthEstimation.from_pretrained(DEPTH, dtype=torch.float16).to("cuda").eval()
+        self.depth = sim or AutoModelForDepthEstimation.from_pretrained(DEPTH, dtype=torch.float16).to("cuda").eval()
         self.x, self.y = np.mgrid[:SHAPE[0], :SHAPE[1]] - BASE[:, None, None]
         self.inside = (np.hypot(self.x, self.y) < 330) & (self.x > 0)
         self.im, self.before = None, None  # the picture that it knows all about, and the one from a second ago
@@ -62,9 +64,11 @@ class Sight:
         self.map, self.ahead = np.float32(eye.pixel(places)).reshape(*SHAPE, 2), ((places - eye.at) @ eye.R[:, 2]).reshape(SHAPE)
         with torch.inference_mode():
             self.seen = self.sam.get_vision_features(self.words(images=im[..., ::-1].copy(), return_tensors="pt").pixel_values.to("cuda", torch.float16))
-        self.bare = self.cover(DESK, SURE) & ~self.cover(ANY, HARDLY)
+        self.bare = cv2.morphologyEx(np.uint8(self.cover(DESK, SURE) & ~self.cover(ANY, HARDLY)), cv2.MORPH_CLOSE, np.ones((3, 3))) > 0  # without specks
         self.paper, self.hand = self.cover(PAPER, SURE), (self.cover(HAND, SURE) & self.inside).any()
         self.high = self.heights(self.near(im))
+        own = grow(self.cover(ITSELF, SURE), 12)
+        self.shown = [(f"{np.percentile(self.high[m], 80):.0f} mm", self.line(m)) for s, m in self.all(*ANY) if (m & own).mean() < .5 * m.mean()]  # for the page
         return True
 
     def glance(self, im, eye):
@@ -93,6 +97,11 @@ class Sight:
         found = [Thing(m, LOW * np.percentile(self.high[m], 80), self.eye.at) for s, m in self.all(name) if s > SURE]
         return [t for t in found if self.inside[cell(*t.at)]]
 
+    def line(self, mask):
+        """That outline in pixels, for the page."""
+        edge = max(cv2.findContours(np.uint8(mask), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea)
+        return [self.map[j, i] for i, j in cv2.approxPolyDP(edge, 1.5, True)[:, 0]]
+
     def pixel(self, thing):
         """The one in its middle."""
         return tuple(int(v) for v in self.eye.pixel([*thing.at, level(self.eye.desk, *thing.at) + HIGH]))
@@ -111,15 +120,20 @@ class Sight:
 
     def near(self, im):
         """How near things look to the depth network, in units of its own, for each place of the map."""
+        if self.sim:
+            return cv2.remap(self.sim.near(), self.map, None, cv2.INTER_NEAREST)
         rgb = (cv2.resize(im, (924, 518))[..., ::-1] / 255 - [.485, .456, .406]) / [.229, .224, .225]
         with torch.inference_mode():
             near = self.depth(torch.tensor(rgb.transpose(2, 0, 1)[None]).to("cuda", torch.float16)).predicted_depth[0].float().cpu().numpy()
         return cv2.remap(cv2.resize(near, im.shape[1::-1]), self.map, None, cv2.INTER_LINEAR)
 
     def heights(self, near):
-        """How high what the camera sees there is (mm over the desk). The bare desk tells how to read the network, which also takes it for a little bent."""
+        """How high what the camera sees there is (mm over the desk). The bare desk tells how to read the network, which also takes it for a little bent.
+        If the network doesn't even see how that slopes away, it hasn't understood the picture, and everything counts as flat."""
         desk, x, y = self.bare & self.inside, self.x / 300, self.y / 300
-        high = READS * self.eye.at[2] * (1 - 1 / self.ahead / np.polyval(np.polyfit(near[desk], 1 / self.ahead[desk], 1), near))
+        if np.corrcoef(near[desk], 1 / self.ahead[desk])[0, 1] < .7:
+            return np.zeros(SHAPE)
+        high = (1 if self.sim else READS) * self.eye.at[2] * (1 - 1 / self.ahead / np.polyval(np.polyfit(near[desk], 1 / self.ahead[desk], 1), near))
         bend = np.stack([x ** 0, x, y, x * x, x * y, y * y], -1)
         return high - bend @ np.linalg.lstsq(bend[desk][::7], high[desk][::7], rcond=None)[0]
 

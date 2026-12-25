@@ -25,27 +25,28 @@ def moved(mask, turn, at, to):
     return cv2.warpAffine(np.uint8(mask), np.float32([[c, s, v - c * y - s * x], [-s, c, u + s * y - c * x]]), SHAPE[::-1], flags=cv2.INTER_NEAREST) > 0
 
 
-def lies(x, y, where, there, give=30):
-    """How far (mm) a thing with its middle at (x, y) is from that other one, if it lies `where` from it. Otherwise inf. give: deg."""
+def lies(x, y, where, there, give=0):
+    """How far (mm) a thing with its middle at (x, y) is from that other one, if it lies `where` from it. Otherwise inf. give: how many deg and mm it may
+    be off."""
     u, v = np.subtract(x, there.at[0]), np.subtract(y, there.at[1])
     far, way = np.hypot(u, v), where.removeprefix("far ")
     if way == "on":
         hull = cv2.convexHull(np.argwhere(there.foot)[:, ::-1])  # a thing on it may hide its middle
         so = cv2.fillConvexPoly(np.zeros(SHAPE, np.uint8), hull, 1)[cell(x, y)] > 0
     elif way == "at":
-        so = far < 25
+        so = far < 15 + give
     elif way == "next to":
         so = far < 60 + 2 * np.sqrt(there.foot.sum())
     elif way in WAYS:
-        so = np.abs(turned(np.degrees(np.arctan2(v, u)) - WAYS[way])) < give
+        so = np.abs(turned(np.degrees(np.arctan2(v, u)) - WAYS[way])) < 30 + give
     else:
         raise Refused(f"it doesn't know {where!r}, only on, next to, {', '.join(WAYS)}, far left of and so on, and at a pixel")
-    return np.where(so & (far > FAR * (way != where)), far, np.inf)
+    return np.where(so & (far > (FAR - give) * (way != where)), far, np.inf)
 
 
 class Names(Sight):
-    def __init__(self, hands):
-        super().__init__()
+    def __init__(self, hands, sim=None):
+        super().__init__(sim)
         self.hands, self.took = hands, None
         self.bad, self.was = [], {}  # where the jaws missed, until something changes, and where things were that others were put on
 
@@ -109,7 +110,7 @@ class Names(Sight):
         thing, grip, jaws, wide, up, over, bare = self.took
         there = self.find(name, at)
         if where == "on":
-            up, free = up + max(0, there.high), bare | grow(there.seen, ROOM)
+            up, free = up + max(0, there.high), bare | grow(there.seen | self.paper, ROOM)
             self.around(thing, there)
             self.was[name] = there
         else:
@@ -139,8 +140,12 @@ class Names(Sight):
                     why = f"{no}, for a place {where} the {name}"
         raise Refused(why)
 
+    def landed(self, to, turn):
+        """Where what was taken will lie then, for the page."""
+        return moved(self.took.thing.foot, turn, self.took.at, np.asarray(to))
+
     def so(self, name, where, other):
         """Does it lie there?"""
         thing = self.find(name)
         hidden = where == "on" and isinstance(other, str) and not self.things(other) and self.was.get(other)  # by what lies on it
-        return bool(np.isfinite(lies(*thing.at, where, hidden or self.find(other), give=45)))
+        return bool(np.isfinite(lies(*thing.at, where, hidden or self.find(other), give=15)))

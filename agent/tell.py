@@ -52,7 +52,7 @@ def at_line(thread):
 def layout(robot):
     """What hardly ever changes."""
     t, kin = robot.typist, robot.hands.kin
-    return dict(real=not robot.sim, blind=robot.blind, camera=None if robot.sim else robot.args.camera, port=robot.args.port, url=robot.sim and robot.page.view.url,
+    return dict(real=not robot.sim, blind=robot.blind, names=bool(robot.names), camera=None if robot.sim else robot.args.camera, port=robot.args.port, url=robot.sim and robot.page.view.url,
                 program=robot.program[:20000], offsets=kin.offsets, origin=kin.origin, keys=KEYS, signs=SHIFTED, at=t and t.at)
 
 
@@ -66,6 +66,8 @@ def state(robot, heard, thread):
                            sticky=bool(t.keyboard.sticky()))
     if not robot.blind:
         s["points"] = [[*p, *(robot.eye.place(p) if robot.eye else ())] for p in page.aimed[1]]
+    if robot.names and robot.names.im is not None:
+        s["shapes"] = page.shapes or robot.names.shown * (not busy)
     return s
 
 

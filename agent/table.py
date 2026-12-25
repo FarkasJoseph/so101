@@ -184,6 +184,14 @@ class Table(SimBus):
         self.eye.update_scene(self.d, camera)
         return self.eye.render()[..., ::-1]
 
+    def near(self):
+        """1 / how far away (mm) everything in the desk camera's picture is."""
+        self.eye.enable_depth_rendering()
+        self.eye.update_scene(self.d, "eye")
+        far = self.eye.render()
+        self.eye.disable_depth_rendering()
+        return .001 / np.maximum(far, .001)
+
     def disconnect(self, disable_torque=False):
         self.eye.close()  # on the thread that made it, or Python crashes on its way out
 

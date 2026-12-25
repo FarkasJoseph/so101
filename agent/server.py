@@ -177,7 +177,7 @@ class Page:
     """What live.py's page asks and shows: tell.py takes it there. In simulation there is also labs/view.py's, with the things on the desk."""
 
     def __init__(self, kin, sim):
-        self.offer, self.aimed = None, None
+        self.offer, self.aimed, self.shapes = None, None, []
         if sim:
             from view import View
             self.view = View(kin)
@@ -199,9 +199,9 @@ class Page:
         self.hand = self.view.server.scene.add_transform_controls("/hand", scale=.1, line_width=4, disable_rotations=True, depth_test=False, position=bus.gripper())
         bus.pull(lambda: self.hand.position)
 
-    def aim(self, picture, points):
-        """The picture, and the points in it that the next move is about."""
-        self.aimed = picture, points
+    def aim(self, picture, points, shapes=()):
+        """The picture, and the points in it that the next move is about. shapes: [(label, outline)]."""
+        self.aimed, self.shapes = (picture, points), shapes
 
 
 class Robot:
@@ -248,7 +248,7 @@ class Robot:
         self.names = None
         if args.names:
             from names import Names
-            self.names = Names(self.hands)
+            self.names = Names(self.hands, bus if self.sim else None)
         self.log = Path(args.log or HERE / "logs" / time.strftime("%Y-%m-%d_%H%M%S"))
         self.log.mkdir(parents=True, exist_ok=True)
         self.typist, self.program = None, ""
@@ -468,13 +468,13 @@ class Robot:
         if C >= HOT:
             raise Refused(f"the {hot} servo is at {C} C: give it a few minutes")
 
-    def aim(self, move, *points):
+    def aim(self, move, *points, shapes=()):
         """Shows on the page what it is going for, and with --ask waits until somebody lets it."""
         if not self.eye:
             raise Refused("the camera isn't calibrated yet: calibrate() first")
         self.hands.held or self.cool()  # what it holds comes down first
         if self.page:
-            self.page.aim(self.last, points)
+            self.page.aim(self.last, points, shapes)
         if self.args.ask:
             self.click(f"Let it {move}")
 
@@ -524,7 +524,7 @@ class Robot:
         self.hold(name, *self.fresh().grip(name, at))
 
     def hold(self, name, a, b, up):
-        self.aim(f"take the {name}", self.pixel(*a), self.pixel(*b))
+        self.aim(f"take the {name}", self.pixel(*a), self.pixel(*b), shapes=[(name, self.names.line(self.names.took.thing.seen))])
         try:
             wide = self.hands.run(self.hands.pick(a, b, up))
         except Refused:
@@ -538,7 +538,7 @@ class Robot:
         self.lay(where, name, *self.names.spot(where, name, at, turn))
 
     def lay(self, where, name, to, up, turn):
-        self.aim(f"put it {where} the {name}", self.pixel(*to))
+        self.aim(f"put it {where} the {name}", self.pixel(*to), shapes=[("", self.names.line(self.names.landed(to, turn)))])
         self.hands.run(self.hands.place(to, up, turn))
         self.say(f"put: let go of it {where} the {name}" + f", turned by {turn} deg" * bool(turn))
 
@@ -713,6 +713,12 @@ def serve(robot, pool):
         @mcp.tool(description=NAMES)
         async def run_by_name(program: str):
             return await on_arm(robot.run_fresh, program, True)
+
+    @mcp.tool()
+    async def stop():
+        """Stops the arm at once, like its Stop button: for a person who says so while it moves."""
+        robot.stop()
+        return STOPPED
 
     if not robot.sim and not robot.blind:
         @mcp.tool()

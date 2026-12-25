@@ -134,6 +134,21 @@ button { font: inherit; border: 0; cursor: pointer; touch-action: manipulation; 
 #moves p.now { color: var(--is); padding-top: .4em; }
 #moves b { font-weight: 400; color: var(--ink); }
 
+/* an order, and the three layers that see to it */
+#ask { flex: none; padding: 14px 18px; }
+#ask input { width: 100%; font: inherit; font-size: clamp(20px, 1.6vw, 38px); padding: 8px 12px; color: var(--ink); background: #54dcff0d; border: 1px solid #54dcff55; outline: 0; }
+#ask input:focus { border-color: var(--is); background: #54dcff1c; }
+#ask input::placeholder { color: var(--mid); }
+#ask li { display: grid; grid-template-columns: auto 8.5em 1fr auto; gap: 0 12px; align-items: center; margin-top: 10px; min-height: 3.1em; opacity: .4; }
+#ask li.now, #ask li.done { opacity: 1; }
+#ask b { width: 1.7em; line-height: 1.7em; text-align: center; font-size: 1.35em; font-weight: 600; border: 2px solid var(--dim); border-radius: 50%; }
+#ask .done b { color: var(--is); border-color: var(--is); }
+#ask .now b { color: #01131a; background: var(--to); border-color: var(--to); box-shadow: 0 0 18px var(--to); }
+#ask small { font-size: .85em; line-height: 1.25; color: var(--mid); }
+#ask p { font: .85em/1.35 "Cascadia Mono", Consolas, monospace; white-space: pre-line; overflow-wrap: anywhere; max-height: 4.05em; overflow: hidden; }
+#ask i { font-style: normal; font-variant-numeric: tabular-nums; color: var(--mid); }
+#ask .now i { visibility: hidden; }
+
 /* what happened: the newest at the top */
 #story { flex: 1; padding: 14px 0 0; }
 #story ol { height: 100%; overflow: auto; padding: 0 18px 14px; scrollbar-width: none; font-size: clamp(16px, 1vw, 22px); }

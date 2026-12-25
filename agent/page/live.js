@@ -33,8 +33,20 @@ async function picture(data) {
   busy[i] = false;
 }
 
-function aims(g) {  // the points the next move is about, in the robot's own picture
-  const k = g.canvas.width / 1280, points = (last?.state?.points ?? []).map(([x, y, ...where]) => [k * x, k * y, ...where]);
+function aims(g) {  // what it sees and the points the next move is about, in the robot's own picture
+  const k = g.canvas.width / 1280, moving = last?.state?.points?.length;
+  g.font = `${30 * k}px Bahnschrift`, g.lineJoin = "round";
+  for (const [label, edge] of last?.state?.shapes ?? []) {
+    const [x, y] = [0, 1].map(i => k * Math.min(...edge.map(p => p[i]))), text = [label, x, Math.max(y - 9 * k, 26 * k)];
+    g.beginPath();
+    for (const p of edge) g.lineTo(k * p[0], k * p[1]);
+    g.closePath();
+    g.strokeStyle = moving ? "#ffb547" : "#54dcff", g.fillStyle = moving ? "#ffb54738" : "#54dcff30", g.lineWidth = 3 * k;
+    g.fill(), g.stroke();
+    g.fillStyle = g.strokeStyle, g.strokeStyle = "#03090f", g.lineWidth = 7 * k;
+    g.strokeText(...text), g.fillText(...text);
+  }
+  const points = (last?.state?.points ?? []).map(([x, y, ...where]) => [k * x, k * y, ...where]);
   const close = points.length === 2 && Math.hypot(points[0][0] - points[1][0], points[0][1] - points[1][1]) < 200 * k;  // two sides of one thing
   g.strokeStyle = g.fillStyle = "#ffb547", g.lineWidth = 4 * k, g.font = `${44 * k}px Bahnschrift`;
   g.beginPath();
@@ -42,6 +54,7 @@ function aims(g) {  // the points the next move is about, in the robot's own pic
   g.stroke();
   for (const [x, y] of points) g.beginPath(), g.arc(x, y, 10 * k, 0, 7), g.stroke();
   g.strokeStyle = "#03090f", g.lineWidth = 10 * k, g.lineJoin = "round";
+  if (last?.state?.shapes?.length) return;  // those have their names
   for (const [x, y, ahead, left] of close ? [points[0].map((v, i) => (v + points[1][i]) / 2)] : points) {
     if (ahead === undefined) continue;
     const text = [`${ahead.toFixed(0)} mm, ${Math.abs(left).toFixed(0)} ${left > 0 ? "left" : "right"}`, Math.min(x + 36 * k, 960 * k), Math.max(y - 28 * k, 40 * k)];
@@ -224,9 +237,35 @@ function map(m) {
   if (over) tip.setAttribute("cx", over[0]), tip.setAttribute("cy", over[1]), tip.setAttribute("r", .16 + Math.max(0, Math.min(1, over[2] / 80)));
 }
 
+// --- an order for quick.py's three layers ---
+
+const order = $("#ask input"), layers = Object.fromEntries([...document.querySelectorAll("#ask li")].map(li => [$("b", li).textContent, li]));
+let doing_it = false;
+order.onfocus = () => line.send(JSON.stringify({ order: "" }));  // gets them ready
+order.onkeydown = e => {
+  if (e.key !== "Enter" || e.isComposing || e.repeat) return;
+  if (doing_it) line.send(JSON.stringify("stop"));  // whatever they say, they want something else
+  if (doing_it || !order.value.trim()) return;
+  line.send(JSON.stringify({ order: order.value }));
+  order.value = "", order.placeholder = "";
+  if (last.state.typing) order.blur();  // what the arm types must not get in here
+};
+function ask({ state: s, quick: q }) {
+  $("#ask").hidden = !s?.names;
+  if (!s?.names) return;
+  doing_it = !!q?.busy;
+  const say = !q ? "tell it what to do" : q.ask ? `“${q.ask}”` : q.ready ? "tell it what to do" : "waking up ...";
+  if (order.placeholder !== say) order.placeholder = say;
+  for (const [layer, li] of Object.entries(layers)) {
+    const [text, seconds] = q?.layers[layer] ?? ["", null];
+    li.className = q?.at === +layer ? "now" : text ? "done" : "";
+    put($("p", li), text), put($("i", li), seconds === null ? "" : `${seconds.toFixed(1)} s`);
+  }
+}
+
 // --- the program, and what happened ---
 
-const WORDS = /("""[^]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(#.*)|\b(write|pick|place|push|grab|drop|watch|again|wait|look|mm|pixel|policy|print)(?=\()/g;
+const WORDS = /("""[^]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(#.*)|\b(write|pick|place|push|grab|drop|watch|again|wait|look|mm|pixel|policy|print|move|take|put|find|lies|keep)(?=\()/g;
 let shown = "";
 function program({ program: code, line }) {
   code = code.trimEnd();
@@ -307,6 +346,7 @@ function connect() {
     if (m.events) return events(m.events, m.run);
     last = m, heard = performance.now();
     header(m);
+    ask(m);
     text(m);
     map(m);
     overlay(m);

@@ -6,7 +6,8 @@ itself. On its own it can run before and after that too.
     curl -o now.jpg localhost:8020/high.jpg       the newest picture of a webcam, high or low: only one program at a time can open those
 
 What it shows comes from tell.py, inside the server, and Stop and the green button go back there. A text to type goes to the server's own
-tool `run`, like a program of Claude's. The pictures go to nobody but this computer.
+tool `run`, like a program of Claude's, and an order goes to quick.py's three layers. The pictures go to nobody but this computer, except that Claude
+gets the high camera's when it is woken.
 """
 import argparse
 import asyncio
@@ -20,6 +21,7 @@ import threading
 import time
 from itertools import count
 from pathlib import Path
+from queue import Queue
 from urllib.parse import urlsplit
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # or numpy sets 700 MB aside
@@ -165,6 +167,7 @@ class Story:
         self.line.bind(("127.0.0.1", TOLD))
         self.line.settimeout(.5)
         self.spots = []  # where the tip landed, in keys
+        self.orders, self.quick = Queue(), None  # quick.py's part of the page: None until somebody clicks into its box
         self.begin()
 
     def begin(self):
@@ -204,6 +207,32 @@ class Story:
         self.sending = True  # repr() makes a string of it, whatever is in it: never code
         threading.Thread(target=lambda: asyncio.run(self.run(f"write({text!r}{', moved=True' * bool(moved)})")), daemon=True).start()
 
+    def order(self, text):
+        """What somebody wants, for quick.py. An empty one gets that ready: it takes some seconds."""
+        if not self.quick:
+            self.quick = dict(ready=False, busy=False, ask="", at=None, layers={})
+            threading.Thread(target=lambda: asyncio.run(self.think()), daemon=True).start()
+        if text and not self.quick["busy"]:
+            self.quick |= dict(busy=True, ask=text, layers={}, at=None)
+            self.orders.put(text)
+
+    async def think(self):
+        from quick import layers
+
+        def tell(layer, text, seconds):
+            self.quick["at"] = layer
+            if text:
+                self.quick["layers"][layer] = [text if layer else text.splitlines()[-1], round(seconds, 1)]
+        try:
+            async with layers(self.layout["port"], tell) as (do, _):
+                self.quick["ready"] = True
+                while True:
+                    await do(await asyncio.to_thread(self.orders.get))
+                    self.quick |= dict(busy=False, at=None)
+        except (Exception, SystemExit) as e:  # the server has gone, or claude has
+            self.add("state", f"the quick layers have ended: {e}")
+        self.orders, self.quick = Queue(), None
+
     async def run(self, program):
         import httpx2
         from mcp.client import Client
@@ -235,7 +264,7 @@ class Story:
                 self.add("state", dict(off="the server has gone", lost="arm disconnected", stopped="somebody stopped it")[status[0]])
             self.status = status
             down = self.down if time.monotonic() - self.pressed_at < .3 else []
-            self.message = json.dumps(dict(status=status, down=down, right=self.right, state=self.was, spots=self.spots[-80:], sending=self.sending, key=status[0] == "typing" and wanted(self.was["typing"])))
+            self.message = json.dumps(dict(status=status, down=down, right=self.right, state=self.was, spots=self.spots[-80:], sending=self.sending, quick=self.quick, key=status[0] == "typing" and wanted(self.was["typing"])))
             self.n += 1
 
     def hear(self, sender, s):
@@ -351,6 +380,8 @@ def site(webcams, story):
             what = await ws.receive_json()
             if what == "stop":
                 threading.Thread(target=story.stop).start()  # goes on when the page is closed right after it
+            elif "order" in what:
+                story.order(what["order"].strip()[:1000])
             elif "write" in what:
                 story.write(what["write"], what["moved"])
             else:
