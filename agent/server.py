@@ -273,7 +273,8 @@ class Robot:
         elif self.sim and "keyboard" in bus.at:
             self.typist = Typist(self.hands, bus, self.log / "keyboard.json", self.interrupt)
         self.calls, self.last, self.snaps = 0, self.camera(), []
-        self.met = json.loads((self.moves / "things.json").read_text("utf-8")) if (self.moves / "things.json").exists() else {}  # {name: (note, its sides)}
+        self.things = (self.log if self.sim else HERE) / "things.json"
+        self.met = json.loads(self.things.read_text("utf-8")) if self.things.exists() else {}  # {name: (note, its sides)}
         if self.names and self.eye:
             self.names.sizes = {name: sides for name, (_, sides) in self.met.items() if sides}
             self.names.look(self.last, self.eye)  # the first look takes seconds
@@ -644,8 +645,7 @@ class Robot:
     def about(self, name, note, size=None):
         self.met[name] = note, size
         self.names.sizes |= {name: size} if size else {}
-        self.moves.mkdir(exist_ok=True)
-        (self.moves / "things.json").write_text(json.dumps(self.met, indent=1), "utf-8")
+        self.things.write_text(json.dumps(self.met, indent=1), "utf-8")
         self.say(f"about: it remembers the {name}")
 
     def outline(self, name, at=None):
