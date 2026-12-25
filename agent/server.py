@@ -691,6 +691,7 @@ class Robot:
             if i == 0:
                 self.memory.did = None
                 self.say("There is a hand in the arm's reach: it waits until that is gone")
+            self.wait(.3)
             self.calm()
         raise Refused("there is still a hand in the arm's reach")
 
