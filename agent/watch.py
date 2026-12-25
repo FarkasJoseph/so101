@@ -247,22 +247,27 @@ class Watch:
         self.awake()
         return self.quiet < (30 if self.hand else 6)
 
+    def thing(self, name):
+        """What it follows under that name. A place can be a pixel too, and there is nothing to follow there."""
+        return self.things.get(name) if isinstance(name, str) else None
+
     def upset(self, name):
         """What speaks against going on to that thing, if anything does."""
         self.awake()
         if self.hand:
             return "there is a hand in the arm's reach"
-        thing = self.things.get(name)
+        thing = self.thing(name)
         if thing and thing.left >= SURE:
             return f"the {name} " + ("has moved" if thing.signs >= SURE else "isn't where it lay")
 
     def sees(self, name):
         """Is all of that thing in sight now, wherever it lies?"""
-        return name in self.things and self.things[name].whole >= SURE
+        thing = self.thing(name)
+        return thing is not None and thing.whole >= SURE
 
     def untouched(self, name):
         """Does that thing lie as at the last look, and all else that is in sight, with no hand near it?"""
-        return not self.hand and self.sees(name) and not self.things[name].left and not cv2.morphologyEx(np.uint8(self.changed), cv2.MORPH_OPEN, ones(5)).any()  # cables are thinner
+        return not self.hand and self.sees(name) and not self.thing(name).left and not cv2.morphologyEx(np.uint8(self.changed), cv2.MORPH_OPEN, ones(5)).any()  # cables are thinner
 
     def run(self, camera):
         """For a thread of its own: every picture of that webcam, as soon as it is there."""
