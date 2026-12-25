@@ -55,6 +55,11 @@ def apart(a, b):
     return x * x + y * y > CHANGED ** 2
 
 
+def unlike(a, b, where):
+    """The same without specks, and only there."""
+    return cv2.morphologyEx(np.uint8(where & apart(a, b)), cv2.MORPH_OPEN, ones(3)) > 0
+
+
 class Arm:
     """Where the arm is in the camera's picture, by its joint angles."""
 
@@ -110,14 +115,14 @@ class Track:
             self.whole = before + 1
         if same and lay.sum() > .3 * self.size:
             self.at, self.seen, self.left, self.signs = self.first, when, 0, 0
-        if self.left < SURE and (same or not lay.any()):
+        if self.left < SURE and (same or not lay.any()):  # it lies there, or is covered
             return self.outline
         k = kinds(colours)
         like = cv2.morphologyEx(np.uint8(self.like[k] & open & (changed | self.outline)), cv2.MORPH_CLOSE, ones(3))
         n, labels, stats, middles = cv2.connectedComponentsWithStats(like)
         big = 1 + stats[1:, 4].argmax() if n > 1 else 0
         self.patch = (labels == big) & (big > 0)
-        rest = lay & ~self.patch
+        rest = lay & ~self.patch  # it can have moved by less than its own length
         if rest.sum() > .25 * self.size:
             self.left = self.left + 1 if self.bare[k[rest]].mean() > .6 else 0
         if not self.left:  # something covers it
@@ -148,8 +153,8 @@ class Watch:
         pixels = eye.pixel(np.c_[x.ravel(), y.ravel(), level(eye.desk, x.ravel(), y.ravel()) + HIGH]).reshape(*GRID, 2)
         self.eye, self.map = eye, np.float32((pixels + .5) * SMALL[0] / eye.size[0] - .5)
         self.view = (pixels > 0).all(2) & (pixels < eye.size).all(2) & (np.hypot(x, y) < REACH) & (x > 0)
-        self.was, self.last = np.zeros((2, *GRID, 3), np.float32)
-        self.known, self.changed, self.before = np.zeros((3, *GRID), bool)
+        self.was, self.last, self.before = np.zeros((3, *GRID, 3), np.float32)  # as at the last look, in the last picture, and in the last one in which something moved
+        self.known, self.changed = np.zeros((2, *GRID), bool)
         self.calm = np.zeros(GRID, np.uint8)  # for how many pictures a cell has looked the same
 
     def open(self, rows):
@@ -194,10 +199,10 @@ class Watch:
             calm = cv2.erode(self.calm, ones(GRAIN))  # a moving cable has to be gone from all around
             new = ~self.known & (calm > 5)  # what the arm hid until now
             self.was[new], self.known, self.last = now[new], self.known | new, now
-            self.changed = cv2.morphologyEx(np.uint8(open & self.known & apart(now, self.was)), cv2.MORPH_OPEN, ones(3)) > 0
+            self.changed = unlike(now, self.was, open & self.known)
             self.quiet += 1
-            if (self.changed ^ self.before).sum() > 30:
-                self.before, self.quiet = self.changed, 0
+            if unlike(now, self.before, open).sum() > 30:
+                self.before, self.quiet = now, 0
             mine, theirs = np.zeros((2, *GRID), np.uint8)
             for thing in self.things.values():
                 mine |= thing.step(now, self.changed, open, self.when)
@@ -207,8 +212,10 @@ class Watch:
             hard = cv2.dilate(np.uint8(np.maximum(abs(now[..., 2]), abs(self.was[..., 2])) > HARD), ones(7)) > 0
             self.strange = self.large(free & np.where(plain, self.changed, ~grain) & ~hard, clear)
             self.hand_in.append(self.strange.any())
-            still = np.uint8(free & (grain & ~self.changed | (calm > 25) & ~self.strange & (theirs == 0)))
-            cv2.accumulateWeighted(now, self.was, .1, still)  # the light changes slowly, and cables come to lie elsewhere
+            fits = grain & ~self.changed
+            cv2.accumulateWeighted(now, self.was, .1, np.uint8(free & fits))  # the light changes slowly
+            new = free & ~fits & (calm > 25) & ~self.strange & (theirs == 0)  # and cables come to lie elsewhere
+            self.was[new] = now[new]
 
     def grain(self, now, seen):
         """Where the desk shows the same grain as at the last look: a shadow doesn't hide it, but a hand does, whatever its colour. And where it had none."""
@@ -228,10 +235,18 @@ class Watch:
         """Is there one in the arm's reach?"""
         return sum(self.hand_in) >= SURE
 
-    def upset(self, name):
-        """What speaks against going on to that thing, if anything does."""
+    def awake(self):
         if self.hands.clock.perf_counter() - self.when > 1:
             raise Refused("it gets no pictures of the desk any more")
+
+    def busy(self):
+        """Is somebody at work on the desk? What looks like a hand but hasn't moved for a second is for sight.py to judge."""
+        self.awake()
+        return self.quiet < (30 if self.hand else 6)
+
+    def upset(self, name):
+        """What speaks against going on to that thing, if anything does."""
+        self.awake()
         if self.hand:
             return "there is a hand in the arm's reach"
         thing = self.things.get(name)
@@ -241,6 +256,10 @@ class Watch:
     def sees(self, name):
         """Is all of that thing in sight now, wherever it lies?"""
         return name in self.things and self.things[name].whole >= SURE
+
+    def untouched(self, name):
+        """Does that thing lie as at the last look, and all else that is in sight, with no hand near it?"""
+        return not self.hand and self.sees(name) and not self.things[name].left and not cv2.morphologyEx(np.uint8(self.changed), cv2.MORPH_OPEN, ones(5)).any()  # cables are thinner
 
     def run(self, camera):
         """For a thread of its own: every picture of that webcam, as soon as it is there."""
