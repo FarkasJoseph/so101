@@ -49,14 +49,14 @@ aside { grid-area: 1 / 2 / 3 / 3; }
 
 /* the conversation: the newest is next to the box */
 #talk { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; padding: 8px 4px; font-size: clamp(16px, 1.85dvh, 18px); }
-:is(#talk, #how) { position: relative; mask: linear-gradient(transparent, #000 16px calc(100% - 8px), transparent); }
+:is(#talk, #how) { position: relative; overflow-anchor: none; /* settle() sees to that */ mask: linear-gradient(transparent, #000 16px calc(100% - 8px), transparent); }
 #talk > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 20px; align-items: baseline; padding: 7px 0; }
 #talk::before { content: ""; flex: 1; }
 #talk p { max-width: 96ch; overflow-wrap: anywhere; white-space: pre-line; }
 #talk .order > p:first-child { color: var(--mid); }
 #talk .order > p:first-child::before { content: "› "; color: var(--dim); }
 #talk .waits { opacity: .75; }
-:is(.ready, .stopped):has(#need:not([hidden])) #talk li:last-child > p > span { display: none; }  /* what the last answer asks for stands right below it, with a button */
+:is(.ready, .stopped, .you):has(#need:not([hidden])) #talk li:last-child > p > span { display: none; }  /* what the last answer asks for stands right below it, with a button */
 #talk b { font-weight: 400; color: var(--mid); }  /* who says that */
 #talk i { font-style: normal; color: var(--now); }
 #talk small { font-size: 15px; color: var(--dim); }
@@ -136,7 +136,8 @@ body { --is: var(--now); }
 .how .short details:not([open]) summary { margin-left: -14px; padding-left: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .how .short details:not([open]) summary::before { left: 0; }
 .how .thought { color: var(--dim); }
-.how .line { font: 13px/1.55 Consolas, ui-monospace, monospace; color: var(--dim) !important; }
+.how .line { display: inline; margin-left: 8px; font: 13px/1.55 Consolas, ui-monospace, monospace; color: var(--dim) !important; }
+.how details + .line { display: block; margin: 0; }
 .how > ol > .step { grid-template-columns: minmax(0, 1fr) auto; margin-left: 142px; padding-left: 12px; border-left: 1px solid var(--line); color: var(--ink); }
 .step b { display: none; }
 .how .step div { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }  /* the line below it has all that was said */

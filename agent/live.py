@@ -54,7 +54,8 @@ MOVES = "about|again|feel|give|jaws|job|keep|move|pick|place|policy|practice|pus
 NUMBERS = [  # what a program of Claude's prints, for somebody who doesn't think in pixels
     (r"np\.float64\((.*?)\)", r"\1"),
     (r"-?\d+\.\d\d+", lambda m: f"{float(m[0]):.0f}"),
-    (r"\{'x': (-?\d+), 'y': (-?)(\d+), 'long': (\d+), 'wide': (\d+), 'high': (\d+)[^}]*\}", lambda m: f"{m[1]} mm ahead of the arm, {m[3]} mm to its {'right' if m[2] else 'left'}, {m[4]} x {m[5]} mm, {m[6]} mm tall"),
+    (r"\{'x': (-?\d+), 'y': (-?)(\d+), 'long': (\d+), 'wide': (\d+), 'high': (-?\d+)[^}]*\}",
+     lambda m: f"{m[1]} mm ahead of the arm, {m[3]} mm to its {'right' if m[2] else 'left'}, {m[4]} x {m[5]} mm, {m[6]} mm tall"),
     (r"(at|away from) the \(\d+, \d+\)", r"\1 the marked place"),
     (r"^(.*?):? ?\[\]$", lambda m: f"no {m[1]}" if m[1] else "not found"),
     (r"^\{\}$", ""),
@@ -76,13 +77,14 @@ SHORT = [  # what server.py and typist.py say, as short as the page wants it. No
     (r"let go of it .*?(, turned|, but|$)", r"let go of it\1"),
     (r"holding the .* where", "holding it where"),
 ]
+ELSE = "It goes on below, with what you said next."
 SAYS = [  # and what the last line of a program comes to, for somebody who asked for it in words
     (r"(take|put|sink|jaws|stroke|twist|pick|place|push|The desk now):(?!.*(nothing|early|stuck)).*", "Done"),  # only if that went well
-    (r"The program ended there, because somebody wants.*", "It goes on below, with what you said next"),
+    (r"The program ended there, because somebody wants.*", ELSE),
     (r"(Line \d+: )?(.*)\. The (program ended there|next program first).*", r"\2"),
     (rf"({MOVES}): ", ""),
 ]
-WRONG = re.compile("Trying again|Another way|Something else first|until something changes|ended there(?!, because somebody wants)|Somebody stopped|next program first|nothing between|nobody took|was stuck|Lost the arm")
+WRONG = re.compile("Trying again|Another way|until something changes|ended there(?!, because somebody wants)|Somebody stopped|next program first|nothing between|nobody took|was stuck|Lost the arm")
 NEWS = {  # what quick.py puts in front of an order: how it begins, and what that is
     "(That ended with": "how the last program ended", "(Opus took": "Opus's last answer", "(The arm also knows": "the learnt moves", "(Things that": "the names of the things it has met",
     "(The person asked": "what Haiku ran before and how that ended"}
@@ -230,12 +232,12 @@ def plain(program, moves):
             facts = [CALLS["move"].format(*map(thing, fact.elts)) if len(getattr(fact, "elts", ())) > 2 else "see to something" for fact in call.args]
             return " and ".join(facts or ["put down what it still holds"]) + "".join(f", and keep it so for {ast.unparse(k.value)} min" for k in call.keywords if k.arg == "keep")
         if call.func.id in moves:
-            does = moves[call.func.id].split("\n")[0].split(". ")[0].rstrip(".")
+            does = re.split(r"(?<=[\w)])\.(?: |$)|\n", moves[call.func.id])[0]
             return ast.get_source_segment(program, call) + f": {does[:1].lower()}{does[1:]}" * bool(does)
         return CALLS[call.func.id].format(*map(thing, call.args), *["something"] * 3)
     calls = [n for step in steps if not isinstance(step, ast.FunctionDef) for n in ast.walk(step) if isinstance(n, ast.Call) and getattr(n.func, "id", "") in {"job", *moves, *CALLS}]
     said = [*dict.fromkeys(map(words, sorted(calls, key=lambda n: (n.lineno, n.col_offset))))]
-    return ("; " if any(": " in words for words in said) else ", ").join(said[:4] + ["and more"] * (len(said) > 4)) or "only work something out"
+    return ("; then " if any(": " in words for words in said) else ", then ").join(said[:4]) + ", and more" * (len(said) > 4) or "only work something out"
 
 
 def gist(got):
@@ -324,11 +326,14 @@ class Story:
         from quick import CHANGES, LATER
         said = await self.into(entry["text"], functools.partial(self.tell, entry=entry))
         with self.lock:
+            now = time.time()
             if said == LATER:
                 entry["parts"].clear()
-                self.orders.put(entry)
+                self.orders.put(self.touch(entry))
             elif said != CHANGES:
-                entry |= dict(began=time.time(), ended=time.time(), answer=said)
+                for p in entry["parts"]:
+                    p |= dict(text=said, ended=now)
+                entry |= dict(began=now, ended=now, answer=said, by=len(entry["parts"]))  # Haiku has read it, unless it was a stop
                 self.touch(entry)
 
     def drop(self, id):
@@ -352,31 +357,42 @@ class Story:
             now, entry = time.time(), entry or self.turn
             parts = entry["parts"]
             self.moves |= dict(re.findall(r"knows (?:this move: )?(\w+)\(.*?\): (.*?)\)?$", got or text, re.M))
-            if layer and not text and not program:
+            if not layer:
+                return self.came(entry, text, pictures) if text else self.touch(entry)
+            if not text and not program:
                 if parts:
                     parts[-1]["over"] = parts[-1]["over"] or now
-                    if layer == 2 and got:  # Haiku hands it that
-                        parts[-1]["gives"] = [gist(got) + ". No picture", got]
-                parts.append(part(layer, got=got and not parts and [gist(got), got]))
-            elif layer:
-                if not parts or parts[-1]["ended"] and (layer == 2 or parts[-1]["came"] or not program):  # or it is Haiku's once more, as it runs
+                if parts and layer == 2 and got:  # from Haiku
+                    parts[-1]["gives"] = [gist(got) + ". No picture", got]
+                parts.append(part(layer, got=[gist(got), got] if got and not parts else None))
+            else:
+                if not parts or parts[-1]["ended"] and not (layer == 1 and program and not parts[-1]["came"]):  # that is Haiku's once more, just as it runs
                     parts.append(part(layer))
                 parts[-1] |= dict(text=text, thinks=thinks, code=program, says=program and plain(program, self.moves), ended=now)
                 if program and entry is not self.turn:
+                    if self.next:  # somebody has changed his mind before that began
+                        self.next |= dict(ended=now, answer=ELSE)
+                        self.touch(self.next)
                     entry["began"], self.next = now, entry
-            elif text:  # Opus may have called several at once: they come back in turn
-                p = next(p for p in parts if p["code"] and not p["came"])
-                for n in (ids := [next(self.ids) for _ in pictures]):
-                    self.seen[n] = pictures[ids.index(n)]
-                last = [line for said in text.splitlines() if (line := re.sub(r"^Line \d+: ", "", short(said))) and not line.startswith(("This is a simulation", "The desk now"))][-1:]
-                p |= dict(came=["what the arm has learnt so far" if re.search("^It (knows|has met) ", text, re.M) else re.sub("^for next time.*", "kept for next time", "".join(last), flags=re.S), text, ids, bool(WRONG.search(text.splitlines()[-1]))], over=now)
-                entry["answer"] = outcome(text, p["facts"], self.was and self.was.get("holds"))
-                if self.next:  # the arm goes over to what somebody has said in the middle of this
-                    self.next["answer"] = entry["answer"]
-                    self.end()
-                    self.turn, self.next = self.next, None
-                    return self.touch(self.turn)
             self.touch(entry)
+
+    def came(self, entry, text, pictures):
+        """What came back from a program, to whoever wrote it. Opus may have called several at once: then they come back in turn."""
+        p, ids = next(p for p in entry["parts"] if p["code"] and not p["came"]), [next(self.ids) for _ in pictures]
+        self.seen = dict([*self.seen.items(), *zip(ids, pictures)][-200:])
+        lines = [re.sub(r"^Line \d+: ", "", short(line)) for line in text.splitlines() if not line.startswith(("This is a simulation", "The desk now"))]
+        last = ([""] + [line for line in lines if line])[-1]
+        if re.search("^It (knows|has met) ", text, re.M):
+            brief = "what the arm has learnt so far"
+        else:
+            brief = "that this is kept for next time" if last.startswith("for next time") else last and f"“{last}”"
+        p |= dict(came=[brief, text, ids, bool(WRONG.search(text.splitlines()[-1]))], over=time.time())
+        entry["answer"] = outcome(text, p["facts"], self.was and self.was.get("holds"))
+        self.touch(entry)
+        if self.next:  # the arm goes over to that now
+            self.end()
+            self.turn, self.next = self.next, None
+            self.turn["answer"] = entry["answer"]  # if it was stopped, that is all that comes of it
 
     def end(self, answer=""):
         """Done with that order. What a layer said last is the answer, unless a program's outcome came after it."""
@@ -387,7 +403,7 @@ class Story:
             for p in turn["parts"]:
                 p["over"] = p["over"] or time.time()
             last = turn["parts"][-1]["text"] if turn["parts"] else ""
-            turn["by"] = turn["parts"][-1]["layer"] if last else 0  # whose words these are
+            turn["by"] = turn["parts"][-1]["layer"] if last and not answer else 0  # whose words these are
             turn["answer"], turn["ended"] = answer or last or turn["answer"], time.time()
             self.asks = (re.search(r"\bPlease\b.*", turn["answer"], re.S) or [""])[0]
             self.touch(turn)
@@ -409,6 +425,8 @@ class Story:
             why = f"That didn't work, because the arm's server or Claude has gone: {str(e) or type(e).__name__}"
             if self.turn:
                 self.end(why)
+            self.orders.put(self.next)
+            self.next = None
             while not self.orders.empty():  # nobody expects these any more by the time that it is awake again
                 if (order := self.orders.get()) and self.start(order):
                     self.end(why)
@@ -552,7 +570,7 @@ class Story:
             return "typing", "typing", "", ""
         if what.startswith("watch"):
             return you(sentence(last)) if last.endswith("until something changes") else ("moving", "watching", "", "")
-        return "moving", "moving" if time.monotonic() - self.moved < 1 else "looking" if what == "look" else "holding still", "", ""
+        return "moving", "moving" if time.monotonic() - self.moved < 1 else "looking" if what.endswith("look") else "holding still", "", ""
 
     def see(self, s):
         """What is new in s, against the one before it."""

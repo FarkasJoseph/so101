@@ -621,7 +621,7 @@ class Robot:
 
     def fresh(self, fold=True):
         """names.py, once it has seen the desk as it is now, without anybody's hand in the arm's reach. fold: with the arm out of the way."""
-        self.begin("look")
+        self.begin("fold away and look" if fold and np.abs(self.hands.at() - self.hands.home).max() > 1 else "look")
         if not self.eye:
             raise Refused("the camera isn't calibrated yet: calibrate() first")
         for i in range(100):

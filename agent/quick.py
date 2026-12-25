@@ -80,7 +80,7 @@ keep(gather)
 
 Use the run tool, and pixels, only where that can't work.
 
-The person reads all that you say, as it is, so no Markdown. They read it on the arm's page, right beside its picture, its buttons and the box that they type in. Say left and right as the picture shows them. Before each program say in one short sentence what you have found and what you do about it, and at the end what came of it all. If the person has to do something now, say that last, in a sentence that begins with "Please"."""
+The person reads all that you say, as it is, so no Markdown. They read it on the arm's page, right beside its picture, its buttons and the box that they type in. Say left and right as the picture shows them. Before each program say in one short sentence what you have found and what you do about it, and at the end, in one short sentence too, what came of it. If the person has to do something now, say that last, in a sentence that begins with "Please"."""
 
 
 class Gone(Exception):
