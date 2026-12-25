@@ -35,11 +35,22 @@ class Thing:
     """Something on the desk."""
 
     def __init__(self, seen, high, camera):
-        """seen: its outline on the map, as the camera sees it. high: how tall it is (mm). camera: where that is (mm)."""
-        self.seen, self.high = seen, high
-        (x, y), s = camera[:2] + BASE, (camera[2] - HIGH) / (camera[2] - max(HIGH, high))  # its top seems that much further from the camera than its foot
-        top = cv2.warpAffine(np.uint8(seen), np.float32([[s, 0, (1 - s) * y], [0, s, (1 - s) * x]]), SHAPE[::-1], flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP) > 0
-        self.foot = seen & top if (seen & top).sum() > 60 else seen  # what it stands on
+        """seen: its outline on the map, as the camera sees it. high: about how tall it is (mm). camera: where that is (mm)."""
+        self.seen, (x, y) = seen, camera[:2] + BASE
+
+        def foot(high):
+            """What it stands on, if it is that tall: its top seems further from the camera than that."""
+            s = (camera[2] - HIGH) / (camera[2] - max(HIGH, high))
+            both = seen & (cv2.warpAffine(np.uint8(seen), np.float32([[s, 0, (1 - s) * y], [0, s, (1 - s) * x]]), SHAPE[::-1], flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP) > 0)
+            return both if both.sum() > 60 else seen
+
+        def long(high):
+            """How much deeper than wide that is, for the camera."""
+            p = np.argwhere(foot(high)) - (x, y)
+            out = p.mean(0) / np.linalg.norm(p.mean(0))
+            return abs(np.ptp(p @ out) - np.ptp(p @ (-out[1], out[0])))
+        self.high = min(high * np.linspace(1, 1.5, 11), key=long) if high > FLAT else high  # most tall things have a foot that is about as deep as wide
+        self.foot = foot(self.high)
         self.at = np.argwhere(self.foot).mean(0) - BASE  # the middle of that (mm)
 
 
