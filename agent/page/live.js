@@ -195,7 +195,7 @@ function rows(t) {  // the lines of the log: [class, who to whom, from, to, the 
       const bad = p.steps.map(([, , note]) => +/^Line (\d+): /m.exec(note)?.[1]).find(n => n);
       all.push(["program", t.kind === "order" ? `${who} to the code` : "from elsewhere", p.layer && p.began, p.ended, program, again + p.says, p.code.trimEnd(), bad]);
     } else if (!p.ended) all.push(["", who, p.began, 0, String, thinking(t, p)]);
-    else if (p.gives) all.push(["", `${who} to Opus`, p.began, p.ended, full, `${last}: ${p.gives[0]}`, p.gives[1]]);
+    else if (p.gives) all.push(["", `${who} to Opus`, p.began, p.ended, String, last], ["", "", 0, 0, full, `Opus gets ${p.gives[0]}`, p.gives[1]]);
     else if (p.thinks) all.push(["short thought", who, p.began, p.ended, full, `thought: ${last}`, last]);
     else all.push([p.text === t.answer ? "" : "words", `${who} to you`, p.began, p.ended, String, p.text === t.answer ? "the answer" : last]);
     if (p.facts.length) all.push(["step facts", "", 0, 0, facts, p.facts]);
@@ -280,7 +280,7 @@ function tick({ now, state: s, awake }) {  // the clocks, what waits, who is at 
     li.className = busy ? "now" : "", put($("time", li), spent[i] > .05 ? `${secs(spent[i])} in all` : "");
     put($("p", li), !p ? t && i ? "not needed so far" : ""
       : !i ? busy ? doing(p.steps.at(-1)?.[1] || "start") : p.came?.[0] ? `said ${p.came[0]}` : ""
-      : busy ? thinking(t, p).replace("how to do that", `“${t.text}”`) : p.code ? `asked the code: ${p.says}` : p.gives ? "handed it to Opus" : p.text);
+      : busy ? thinking(t, p).replace("how to do that", `“${t.text}”`) : p.code ? `asked the code: ${p.says}` : p.gives ? p.text.replace("hands it over", "handed it to Opus") : p.text);
   });
   const line = s?.line && [...document.querySelectorAll(".line")].findLast(el => el.code === s.program.trimEnd());
   if (line === at.line && s?.line === at.n) return;

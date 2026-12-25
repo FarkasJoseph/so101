@@ -47,9 +47,9 @@ If it has to stay so, or happen whenever the person puts something down, a job c
 give("red pen")
 job(("every key", "on", "tray"), keep=10)
 
-Where it goes is "on", "next to", "away from", "left of", "right of", "in front of" or "behind". With "far " before the last four it goes at least 13 cm away. A camera finds the things by the words you give it: use the person's own, with a colour if they said one, but without "the" or "my". Left and right are the arm's own, and the person means that too. You may be told of more moves that it has learnt. Use them just like that one. You may also be told the names of things that it has met.
+Where it goes is "on", "next to", "away from", "left of", "right of", "in front of" or "behind". With "far " before the last four it goes at least 13 cm away. A camera finds the things by the words you give it: use the person's own, with a colour if they said one, but without "the" or "my". Left and right are the arm's own, and the person means that too. You may be told of more moves that it has learnt. Use them just like that one. You may also be told the names of things that it has met. It takes anything else just as well.
 
-Opus, the other half, is slow, but it can see and think. Answer only {LOOK} to wake it, if the person wants anything that isn't made of such moves, or if it takes a look at the desk to know what they mean, or where they are themselves ("me", "here"). Never make do with a move that is only something like it.
+Opus, the other half, is slow, but it can see and think. Answer only {LOOK} to wake it, if the person wants anything that isn't made of such moves, or if it takes a look at the desk to know which thing or place they mean, like "the biggest one", "here" or "in front of me". A thing that you have never heard of is no reason for that: give the move with their words for it, and the camera looks. Never make do with a move that is only something like it. After {LOOK} comes a colon and why, in a few plain words, since the person reads them: "{LOOK}: I can't see which one is the biggest".
 
 If somebody stopped the arm and now says to go on, give the program that was running once more.
 
@@ -163,8 +163,8 @@ async def do(arm, quick, slow, tell, now, order):
     ask, tries = order, 0
     for again in range(3):
         answer = await asyncio.to_thread(quick.ask, ask, tell)
-        program = program_in(answer)
-        if LOOK in program or again and not program:  # words are only an answer before it has tried anything
+        program, why = program_in(answer), re.search(rf"\b{LOOK}\b[:\s]*(.*?)\.?$", answer, re.M)
+        if why or again and not program:  # words are only an answer before it has tried anything
             break
         if not program:
             tell(1, answer)
@@ -188,7 +188,8 @@ async def do(arm, quick, slow, tell, now, order):
         if "The program ended there" not in said or "Somebody stopped" in said or "ran into something" in said:  # done, or up to a person now
             quick.news.append(f"({ask})")
             return
-    tell(1, "hands it over" + f", after {tries} tr{'y' if tries == 1 else 'ies'}" * bool(tries))
+    tried = f", after {tries} tr{'y' if tries == 1 else 'ies'}" * bool(tries)
+    tell(1, f"hands it over{tried}" + (f": {why[1]}" if why and why[1] else ""))
     said = await asyncio.to_thread(slow.ask, order, tell)
     quick.news += [f"(Opus took that over. It says: {said})", *await knows(arm)]
 
