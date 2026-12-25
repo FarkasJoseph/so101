@@ -156,17 +156,17 @@ class Hands:
             if off > 2 or self.kin.pitch(q) < 60:
                 raise Refused(f"out of reach: that is {np.hypot(x, y) / 10:.0f} cm from the middle of its base, and it works from about 11 to 33 cm")
             if not self.kin.lo[4] <= q[4] <= self.kin.hi[4]:
-                raise Refused("the wrist can't turn that far")
+                raise Refused(f"the wrist can't turn that far: it would be at {q[4]:.0f} deg, and it goes from {self.kin.lo[4]:.0f} to {self.kin.hi[4]:.0f}")
             rows.append(q)
         if min(self.kin.clearance(r)[0] for r in rows) < 3:
             raise Refused("the arm would hit itself")
         return np.array(rows)
 
-    def either(self, tips, turn, free=-50):
-        """line() with the jaws along turn or the other way round, whichever leaves the wrist nearer to `free` (deg): around -50 a camera on
-        it stays clear of the shoulder. And which way that was. tips(t): where the tip goes if it is t."""
+    def either(self, tips, turn, free=-50, exact=False):
+        """line() with the jaws along turn or, unless `exact`, the other way round, whichever leaves the wrist nearer to `free` (deg): around -50 a
+        camera on it stays clear of the shoulder. And which way that was. tips(t): where the tip goes if it is t."""
         ways = []
-        for t in (turn, turn + 180):
+        for t in (turn,) if exact else (turn, turn + 180):
             try:
                 ways.append((self.line(tips(t), t), t))
             except Refused as why:
@@ -175,12 +175,12 @@ class Hands:
             raise no
         return min(ways, key=lambda w: abs(w[0][0, 4] - free))
 
-    def down(self, middle, turn, away, z):
+    def down(self, middle, turn, away, z, exact=False):
         """either() for a way down: over the desk, just above z and at z, with the fixed jaw `away` mm from the middle of a thing."""
         def tips(t):
             x, y = np.asarray(middle, float) - away * along(t)
             return (x, y, OVER), (x, y, z + LOW), (x, y, z - PRESS)
-        return self.either(tips, turn)
+        return self.either(tips, turn, exact=exact)
 
     def goals(self, q):
         """What to ask of the servos to have the arm at q, against its own weight and friction."""
@@ -343,13 +343,13 @@ class Hands:
             turn += np.degrees(np.arctan2(to[1], to[0]) - np.arctan2(middle[1], middle[0]))  # the wrist as it is
             yield from self.go(self.down(to, turn, FINGER, 0)[0][0])
 
-    def place(self, at, high=0, turn=0):
-        """high: how far over the desk to let go, for putting it on top of something. turn: how far to turn it (deg). Returns how
-        far over the desk the tip was when it let go (mm)."""
+    def place(self, at, high=0, turn=None):
+        """high: how far over the desk to let go, for putting it on top of something. turn: how far to turn it (deg). Without that it comes
+        down as it was or half way round, whichever suits the wrist. Returns how far over the desk the tip was when it let go (mm)."""
         if not self.holding():
             raise Refused("it isn't holding anything")
         wide, was = self.held[:2]
-        rows, turn = self.down(at, was + turn, wide / 2 + FINGER, high)
+        rows, turn = self.down(at, was + (turn or 0), wide / 2 + FINGER, high, turn is not None)
         height, _ = yield from self.lower(rows)
         lost = not self.holding()
         yield from self.jaw(wide + 8)

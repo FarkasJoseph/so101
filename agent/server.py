@@ -55,9 +55,12 @@ pick(a, b, high, on=0)   Take hold of a thing, straight down. a and b are the pi
                          opposite sides of it, halfway up. They close along the line from a to b and open to 5 cm, so go across
                          its narrow way. high: how tall it is in mm. on: how high the thing it stands on is (0: the desk).
                          Good guesses will do. Returns how wide it is in mm
-place(at, on=0, turn=0)  Put it down with its middle at pixel `at`, on something `on` mm high. at: the spot itself, not
-                         the top of the thing once it stands there. turn: deg anticlockwise, seen from above. The fingers are too
-                         thick to go down into a small box with it: give the height of its rim for `on`, and it drops in
+place(at, on=0, turn=None)  Put it down with its middle at pixel `at`, on something `on` mm high. at: the spot itself, not
+                         the top of the thing once it stands there. turn: exactly how far to turn it, deg anticlockwise, seen from
+                         above. The wrist can't do half a turn in one go: put it down on the way and take it again. The further to
+                         the arm's left, the more it can still turn anticlockwise. Without `turn` a thing comes down as it was,
+                         or half a turn round if that suits the wrist. The fingers are too thick to go down into a small box with
+                         it: give the height of its rim for `on`, and it drops in
 push(a, b)               Shut the jaws and slide them over the desk from pixel a to pixel b
 grab(a, b, high, on=0)   Take hold like pick, but stay there: for a handle or a lever. The end of the program lets go of it
 drop()                   Let go right where it is, and go straight up
@@ -466,7 +469,7 @@ class Robot:
         self.say(f"pick: holding something about {wide:.0f} mm wide")
         return round(wide)
 
-    def place(self, at, on=0, turn=0):
+    def place(self, at, on=0, turn=None):
         self.aim("place", at)
         tip = self.hands.run(self.hands.place(self.mm(at, on), on, turn))
         early = ", because it came down on something early" if tip - on > 8 else ""
