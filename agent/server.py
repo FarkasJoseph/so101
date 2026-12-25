@@ -636,6 +636,8 @@ class Robot:
         if not self.eye:
             raise Refused("the camera isn't calibrated yet: calibrate() first")
         self.hands.held or self.cool()  # what it holds comes down first
+        if self.names:
+            self.memory.did = self.memory.acted = self.memory.order  # so what pick() moves counts as well
         if self.page:
             self.page.aim(self.last, points, shapes)
         if self.args.ask:
@@ -731,6 +733,7 @@ class Robot:
         """After an Upset: goes on at once if a hand has only passed by. Otherwise it gets out of the way, but only as far as it has to, looks again and goes on."""
         self.say(f"It stopped on the way, because {why}")
         self.calm()
+        self.memory.did = None  # what else has moved since, somebody did
         if self.names.watch.untouched(name):
             return plan()
         self.home(seen=name)
@@ -1028,6 +1031,8 @@ class Robot:
             self.hands.run(alongside(self.hands.reach(there), self.mind(None, None, -np.inf)))
         except Upset:  # their hand is there already: then right where it is
             pass
+        if not self.hands.holding():
+            raise Refused(f"it lost the {name} on the way there")
         self.say(f"give: somebody can pull at the {name} now")
         if not self.hands.run(self.hands.tug(60)):
             self.put("at", self.room(100))

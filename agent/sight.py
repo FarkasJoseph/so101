@@ -234,9 +234,12 @@ class Sight:
         return was and min(1, 1.5 * min(now["area"] / was["area"], was["area"] / now["area"])) * sum(min(v, now["colours"].get(int(i), 0)) for i, v in was["colours"].items()) or 0
 
     def recognised(self, name):
-        """The outline of a thing that it has met, recognised by its looks alone: words don't always work."""
+        """The outline of a thing that it has met, recognised by its looks alone: words don't always work. If called() has found one that does, that decides."""
+        one = hasattr(name, "spot")  # memory.py knows how that very one looks
+        if self.met.get(name, {}).get("word") and not one:
+            return []
         like = sorted([(self.like(name, m), m) for s, m in self.all(*ANY)], key=lambda t: -t[0])[:2]
-        return [m for same, m in like[:1] if same > .3 and (len(like) < 2 or same > 1.6 * like[1][0])]
+        return [m for same, m in like[:1] if same > (.3 if one else .5) and (len(like) < 2 or same > 1.6 * like[1][0])]
 
     def there(self):
         """All that lies there, for somebody who can't see it: [(the names it goes by, its size, colour and pixel in words)]."""

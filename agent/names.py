@@ -101,7 +101,7 @@ class Names(Sight):
                     lean = LEAN if thing.high > STANDS else FURTHER if np.hypot(*where) > FAR_OUT else 0
                     if abs(turned(2 * (jaws - np.degrees(np.arctan2(*where[::-1])) - 90))) > 30 or not self.can(*where, jaws, lean):  # then the jaws close across the way there
                         lean = 0
-                    if len(ends) == 3 and (lean or any(self.can(*(where - away * along(j)), j) for j in (jaws, jaws + 180))):
+                    if len(ends) == 3 and (b - a < 42 or thing.high > 10 and np.ptp(ends, axis=0).max() < 6) and (lean or any(self.can(*(where - away * along(j)), j) for j in (jaws, jaws + 180))):
                         out.append((np.hypot(*off) + (b - a) / 2 + 2 * np.ptp(ends, axis=0).sum() - lean, where, jaws, b - a, lean))
         return out
 
@@ -147,8 +147,12 @@ class Names(Sight):
         good = [(off - self.luck(name, on := self.on(thing, where, jaws)), where, jaws, *rest, on) for off, where, jaws, *rest in self.grips(thing, bare | self.paper)]
         if not good:
             wide, most = min(cv2.minAreaRect(np.argwhere(thing.foot).astype(np.float32))[1]), WIDEST - 2 * ROOM
-            why = ("something lies too close to it, so there is no room for a finger on each side" if self.grips(thing, np.ones(SHAPE, bool)) else
-                   f"it is {wide:.0f} mm wide, and the jaws only fit around {most}" if wide > most else self.hands.beyond(*thing.at))
+            all_free = np.ones(SHAPE, bool)
+            why = "something lies too close to it, so there is no room for a finger on each side"
+            if not self.grips(thing, all_free):
+                self.low = all_free  # around() makes it anew before each plan
+                why = ("something tall stands too near to it, and the arm would run into that" if self.grips(thing, all_free) else
+                       f"it is {wide:.0f} mm wide, and the jaws only fit around {most}" if wide > most else self.hands.beyond(*thing.at))
         for _, where, jaws, wide, lean, on in sorted(good, key=lambda g: g[0])[:12]:
             up = max(0, thing.high / 2 - 5 if lean == LEAN else thing.high - PALM)
             try:

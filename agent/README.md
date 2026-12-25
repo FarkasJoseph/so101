@@ -36,7 +36,7 @@ has them all.
 | `put every pen on the tray, and keep it like that` | does it, and for ten minutes more puts right whatever you change |
 | `hand me the scissors` | holds them out to its left. Pull a little, and it lets go |
 | `undo that`, `put everything back as it was ten minutes ago`, `where was the eraser before?` | goes by its diary of the desk, which has all that it has ever held, also when it was you who moved it since |
-| `put the blue case on the note` | if the camera has no word for a thing, its colour is enough. From then on that is its name |
+| `put the blue case on the note` | if the camera has no word for a thing, Opus points it out in the picture. From then on that is its name |
 | `find out how to hold the compass` | takes something new again and again until it knows which grips hold |
 | `stand the glue stick up`, `unscrew the candle's lid` | moves that Opus has worked out before |
 | `let's play noughts and crosses`, `draw a Christmas tree` | games that lie ready in `moves/`. There are dominoes too, and it can copy what you build |

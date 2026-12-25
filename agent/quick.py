@@ -66,12 +66,7 @@ job(("cup", "on", "tray"), keep=10)
 
 If it should just end, answer job(), with nothing in it. If what they say has time until the arm is done, answer only {LATER}.
 
-You are told how each program of yours ended. If the camera didn't know a thing by its name, you hear what else lies there. If the person said its colour, and just one of those has that colour and about the right size, point it out, and go on with the program from that line:
-
-called("green thermos", (640, 410))
-move("green thermos", "on", "tray")
-
-If they didn't say its colour, or after any other failure, answer {LOOK}."""
+You are told how each program of yours ended. If the camera didn't know a thing by its name, you hear what else lies there. If one of the names there is just another word for what they want, go on with that name, from that line of the program. Otherwise try one other everyday word for the very same thing, like "tape" for "sellotape", but only once, and never a word for another thing. After any other failure answer {LOOK}."""
 SLOW = """You are Opus, the slow half of a robot arm at a desk, the one that can see and think. Haiku, the quick half, gets every order first, and only passes on what it couldn't do, with what it has tried and with what look() shows now. Do what the person asked: they stand there and wait.
 
 Use the run_by_name tool, with move() where that will do. For the rest, find out on the real thing how it has to be done: write a function out of what that tool has, try it, look at what happened, and change it. Use snap() in the middle of a move to see how it is going. Go around things and leave room: once the arm has run into something, it waits for a person.
@@ -174,7 +169,8 @@ async def do(arm, quick, slow, tell, now, order):
     """tell(layer, got=...) says that this one is at work from now on, and what it was given for that. tell(layer, text) or tell(layer, program=...) says what
     it came up with, tell(0) that the code runs that, and tell(0, text, pictures=...) what came back from it. now: see meanwhile()."""
     ask, tries = order, 0
-    await arm.call_tool("order", dict(words=order))  # for the memory: what follows is all for that
+    if not re.match(r"\W*(done\W+)?go on\b", order, re.I):  # that is still the order that was stopped
+        await arm.call_tool("order", dict(words=order))  # for the memory: what follows is all for that
     for again in range(3):
         answer = await asyncio.to_thread(quick.ask, ask, tell)
         program = program_in(answer)
