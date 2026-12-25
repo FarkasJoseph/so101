@@ -1179,6 +1179,11 @@ def serve(robot, pool):
             """For the quick half, before it does anything: what the person has said. All programs from then on are for that, so back() can undo them together."""
             robot.memory.asked(words)
 
+        @mcp.tool()
+        async def moved(name: str | None = None):
+            """For the quick half: what moved() says in a program, but while another one runs. LATER if it would have to look for that first."""
+            return robot.memory.tells(robot.names, name) if not name or name in robot.memory.known.values() else "LATER"
+
     @mcp.tool()
     async def stop():
         """Stops the arm at once, like its Stop button: for a person who says so while it moves."""

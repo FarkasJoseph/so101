@@ -223,6 +223,8 @@ async def meanwhile(arm, quick, now, text, tell):
         return LATER
     if not program:
         return answer
+    if ask := re.fullmatch(r'moved\((?:"(.*)")?\)', program):  # the arm can go on while it answers that
+        return (await arm.call_tool("moved", dict(name=ask[1]))).content[0].text
     if resumed(program) == resumed(now.runs):  # "thanks"
         return "It is at that."
     now.next, now.words = program, text
