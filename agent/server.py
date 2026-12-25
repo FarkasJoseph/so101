@@ -14,6 +14,7 @@ import ast
 import asyncio
 import contextlib
 import ctypes
+import functools
 import json
 import os
 import socket
@@ -467,6 +468,7 @@ class Robot:
                           jaws=self.jaws, snap=self.snap)
             for f in self.moves.glob("*.py"):
                 exec(compile(f.read_text("utf-8"), f.name, "exec"), world)
+                world[f.stem] = self.kept(world[f.stem])
         if self.typist:
             world["write"] = self.write
         notes = self.things.with_name("notes.json")
@@ -804,10 +806,10 @@ class Robot:
             aside |= {i} if away else set()
             single = callable(name) or self.names.one(name) == name
             if single and not away:  # it was moved for that, but nobody has looked yet: for the live page that is None
-                self.facts = [[fact, None if n == i else so] for n, (fact, so) in enumerate(self.facts)]
+                self.facts = [[fact, None if n == i else so] for n, (fact, so) in enumerate(self.facts, len(facts) - len(self.facts))]
             if tries[i] > (3 if single else 12):
                 raise Refused(f"job: that doesn't stay so: {facts[i]}")
-        self.say(f"job: all {len(facts)} are so, in one picture")
+        self.say(f"job: all {len(facts)} are so{' already' * (not any(tries))}, in one picture")
 
     def wrong(self, facts, just=None):
         """[(which fact isn't so, the pixel of what lies wrong, or None if it can't tell)], from home. just: the one that it has seen to a moment ago. Then the arm
@@ -815,10 +817,12 @@ class Robot:
         if just is None:
             wrong = [(i, at) for i, f in enumerate(facts) for at in ([None] * (not f[0]()) if callable(f[0]) else self.fresh().wrong(*f))]
             says = ["a check of its own" if callable(f[0]) else f"{f[0]} {f[1]} the {f[2]}" if isinstance(f[2], str) else f"{f[0]} in its place" for f in facts]
-            was, self.facts = dict(self.facts), [[fact, i not in dict(wrong)] for i, fact in enumerate(says)]  # the live page ticks them off
-            for fact, so in self.facts:
-                if was.get(fact) and not so:
-                    self.say(f"job: not so any more: {fact}. It puts that right")
+            was, now = dict(self.facts), [[fact, i not in dict(wrong)] for i, fact in enumerate(says)]
+            same = "a check of", *(f"{f[0]} " for f in facts)
+            self.facts = [f for f in self.facts if not f[0].startswith(same)] + now  # the live page ticks them off, after what the program has seen to before
+            for fact, so in now:
+                if not so and was.get(fact, False) is not False:  # None: moved since the last look
+                    self.say(f"job: not so any more: {fact}. It puts that right" if was[fact] else f"job: not so yet: {fact}. Trying again")
             return wrong
         names = self.fresh(fold=False)
         return [(i, at) for i, f in enumerate(facts) if i != just and not callable(f[0]) for at in names.wrong(*f) if at is not None and not names.hides(f[0], at) and not names.hides(f[2])]
@@ -848,6 +852,16 @@ class Robot:
             if held[-3:] == [True] * 3:
                 return self.say(f"practice: it can handle the {name} now. It has held {sum(held)} of {len(held)} times")
         raise Refused(f"practice: it can't handle the {name} yet, it has held {sum(held)} of {len(held)} times")
+
+    def kept(self, skill):
+        """A move from an earlier program. For the live page it is a fact once it is through. Nobody has checked that, unless it looks at the desk at its end."""
+        @functools.wraps(skill)
+        def run(*args, **kwargs):
+            facts, got = self.facts, skill(*args, **kwargs)
+            named = ", ".join(repr(a) for a in args if isinstance(a, str))
+            self.facts = facts + [[f"{skill.__name__}({named})", True if {"look", "watch"} & {*self.steps[-1][1].split()} else None]]
+            return got
+        return run
 
     def keep(self, skill):
         source = {n.name: ast.get_source_segment(self.program, n) for n in ast.parse(self.program).body if isinstance(n, ast.FunctionDef)}
@@ -898,9 +912,12 @@ class Robot:
             self.say("jaws: there is nothing between them")
             return 0
         x, y, z = self.hands.grasp(arm.read_arm(self.bus))[0]
-        if self.names.by_hand(x, y, held.turn, held.wide, z - self.hands.high(x, y)):
+        what, so_far = "something", ""
+        if name := self.names.by_hand(x, y, held.turn, held.wide, z - self.hands.high(x, y)):
             self.learn(True)
-        self.say(f"jaws: holding something about {held.wide:.0f} mm wide")
+            grips = [grip[-1] for grip in self.names.met[name]["grips"]]
+            what, so_far = f"the {name} where it is", f". It has held {sum(grips)} of {len(grips)} times so far"
+        self.say(f"jaws: holding {what} about {held.wide:.0f} mm wide{so_far}")
         return round(held.wide)
 
     def feel(self, x, y, z, tilt=0, roll=-90):

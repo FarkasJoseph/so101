@@ -70,17 +70,21 @@ SHORT = [  # what server.py and typist.py say, as short as the page wants it. No
     (r"about: it remembers the (.*?): (.*)", r"for next time, to Opus: about the \1: \2"),
     (r"take: holding the .* where it is (about \d+ mm wide). It has held (.*) times so far",
      r"holding it where it is \1. The code remembers this grip: \2 have held so far"),
+    (r"jaws: (.*) It has held (.*) times so far", r"\1 The code remembers this grip: \2 have held so far"),
+    (r"feel: nothing was in its way", "it got there without touching anything"),
+    (r"job: all \d+ are so already.*", "checked in a new picture, all right already: nothing left to move"),
+    (r"job: all \d+ are so.*", "checked in a new picture, all right"),
+    (r"move: in a new picture (.*) lies ", r"checked in a new picture: \1 lies "),
     (r"(.*)\. The (program ended there|next program first).*", r"\1"),
     (r"(Line \d+: )?(RuntimeError|ValueError)\('(.*)'\)", r"\1\3"),
     (rf"(Line \d+: )?({MOVES}): ", r"\1"),
-    (r"in a new picture (.*) lies ", r"right: \1 lies "),
-    (r"all \d+ are so", "all so"),
     (r"let go of it .*?(, turned|, but|$)", r"let go of it\1"),
-    (r"holding the .* where", "holding it where"),
 ]
 ELSE = "It goes on below, with what you said next."
-SAYS = [  # and what the last line of a program comes to, for somebody who asked for it in words
-    (r"(take|put|sink|jaws|stroke|twist|pick|place|push|The desk now):(?!.*(nothing|early|stuck)).*", "Done"),  # only if that went well
+SAYS = [  # and what the last line of a program comes to, for somebody who asked for it in words. Nothing if that only tells of one step, and went well
+    (r"(take|put|sink|jaws|feel|stroke|twist|pick|place|push|move|job):(?!.*(nothing|early|stuck|stopped)).*|feel: nothing.*", ""),
+    (r"The desk now:.*", "Done"),
+    (r"The watching ended there.*", "It has stopped watching over that, because you want something else"),
     (r"The program ended there, because somebody wants.*", ELSE),
     (r"(Line \d+: )?(.*)\. The (program ended there|next program first).*", r"\2"),
     (rf"({MOVES}): ", ""),
@@ -200,20 +204,25 @@ def short(line, by=SHORT):
 
 
 def sentence(line):
-    return line[:1].upper() + line[1:] + "." * (line[-1:].isalnum())
+    return line[:1].upper() + line[1:] + "." * (line[-1:].isalnum() or line[-1:] == ")")
 
 
 def outcome(said, facts, holds):
-    """What a program came to, as an answer: its last line, or where all that it has moved is now. holds: whether the arm still has something in its jaws."""
-    lines = said.splitlines()
+    """What a program came to, as an answer: all that it has seen to, whether that was checked, and how it ended. holds: whether the arm still has something in its jaws."""
+    lines = [line for line in said.splitlines() if not line.startswith(("There is a hand", "It stopped on the way"))] or ["The desk now:"]
+    moved = {m[1]: short(f"{m[1]} {m[2]}") for m in re.finditer("^move: in a new picture the (.*?) lies (.*)", said, re.M)}
+    so, unsure = [*moved.values(), *(fact for fact, so in facts if so and "its own" not in fact)], [fact for fact, so in facts if so is None]
+    done, end, all_so = "Done, and checked in a new picture", short(lines[-1], SAYS), lines[-1].startswith("job: all ")
+    if all_so and not re.search("^(take|put|jaws): ", said, re.M):
+        done = "That was so already, so nothing has moved"
     if lines[-1].startswith("Somebody stopped the arm"):
         took = re.findall("^(?:take|pick|jaws): holding (the .*?|something) (?:where|about)", said, re.M)
-        return f"Stopped, with {(took or ['something'])[-1] if holds else 'nothing'} in its jaws."
-    if lines[-1].startswith("job: all "):
-        so = ", ".join(fact for fact, _ in facts)
-        return "Done, and checked in a new picture" + f": {so}" * bool(so and "its own" not in so) + "."
-    moved = {m[1]: line for line in lines if (m := re.match("move: in a new picture the (.*?) lies ", line))}.values()
-    return " ".join(sentence(short(line, SAYS)) for line in (moved if lines[-1] in moved else lines[-1:]))
+        end = f"Stopped, with {(took or ['something'])[-1] if holds else 'nothing'} in its jaws"
+    unchecked = "It did all the steps, but nobody has checked whether that worked"
+    parts = [unsure and f"{unchecked}: {', '.join(unsure)}", so and f"{done}: {', '.join(so)}", end]
+    if not any(parts):
+        parts = [done if all_so else unchecked]
+    return " ".join(sentence(part) for part in parts if part)
 
 
 def plain(program, moves):

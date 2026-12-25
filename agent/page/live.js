@@ -180,7 +180,7 @@ function back(last, text, pictures) {  // what came back from a program: a pictu
 const thinking = (t, p) => t.parts.some(q => q.layer === p.layer && q.came) ? "thinks about what came back"
   : p.layer === 1 ? "turns that into moves" : "works out how to do that";
 const step = (what, note) => [what, make("small", { textContent: note })];
-const facts = all => all.map(([fact, so]) => make("span", { className: so ? "so" : "" }, `${so ? "✓" : so === null ? "◐" : "○"} ${fact}`, so === null ? make("small", { textContent: "moved, not checked yet" }) : ""));
+const facts = all => all.map(([fact, so]) => make("span", { className: so ? "so" : "" }, `${so ? "✓" : so === null ? "◐" : "○"} ${fact}`, so === null ? make("small", { textContent: "done, not checked yet" }) : ""));
 function program(says, text, bad) {  // in words, and then the line that it is at, or ended at: see tick()
   const long = text.includes("\n"), rest = !long ? says.includes(text) ? "" : text : bad ? text.split("\n")[bad - 1].trim() : "";
   return [long ? more(says, code(text, bad)) : says, make("div", { className: long && bad ? "line no" : "line", textContent: rest, code: text, rest })];
@@ -197,13 +197,12 @@ function rows(t) {  // the lines of the log: [class, who to whom, from, to, the 
     } else if (!p.ended) all.push(["", who, p.began, 0, String, thinking(t, p)]);
     else if (p.gives) all.push(["", `${who} to Opus`, p.began, p.ended, String, last], ["", "", 0, 0, full, `Opus gets ${p.gives[0]}`, p.gives[1]]);
     else if (p.thinks) all.push(["short thought", who, p.began, p.ended, full, `thought: ${last}`, last]);
-    else all.push([p.text === t.answer ? "" : "words", `${who} to you`, p.began, p.ended, String, p.text === t.answer ? "the answer" : last]);
-    if (p.facts.length) all.push(["step facts", "", 0, 0, facts, p.facts]);
+    else all.push([p.text === t.answer ? "" : "words", `${who} to you`, p.began, p.ended, String, p.text === t.answer ? `the answer${PHONE.matches ? "" : ", on the left"}` : last]);
     const kept = [];
     for (let i = 0, n; i < p.steps.length; i += n) {
       const [from, what] = p.steps[i];
       for (n = 1; p.steps[i + n]?.[1] === what;) n++;  // the same again and again is one line
-      const same = p.steps.slice(i, i + n), said = same.flatMap(([, , note]) => note.replace(/^Line \d+: /gm, "").split("\n")).filter(note => note);
+      const same = p.steps.slice(i, i + n), said = [...new Set(same.flatMap(([, , note]) => note.replace(/^Line \d+: |\.$/gm, "").split("\n")))].filter(note => note);
       kept.push(...said.filter(note => note.startsWith("for next time")));
       const none = said.filter(note => note.startsWith("no ")), notes = said.filter(note => !kept.includes(note) && !(none.length > 3 && none.includes(note)));
       if (none.length > 3) notes.push(`${none.length} other names not found`);
@@ -211,6 +210,7 @@ function rows(t) {  // the lines of the log: [class, who to whom, from, to, the 
         notes.join(notes.some(note => note.length > 40) ? "\n" : ", ")]);
     }
     if (p.then && !p.over) all.push(["step then", "", 0, 0, String, `next: ${p.then}`]);
+    if (p.facts.length) all.push(["step facts", "", 0, 0, facts, p.facts]);
     for (const { kind, text } of p.rows) all.push([`step ${kind}`, "", 0, 0, String, text]);
     for (const [, to, what] of kept.map(note => /^for next time, to (\w+): ([^]*)/.exec(note)))
       all.push(["words", `${who} to ${to === who ? "itself" : to}`, 0, 0, String, `for next time: ${what}`]);
