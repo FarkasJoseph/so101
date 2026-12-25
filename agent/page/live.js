@@ -1,78 +1,58 @@
-// Puts what live.py sends on the page, and sends back which button was pressed.
+// Puts what live.py sends on the page, and sends back what somebody types and presses.
 import { Twin } from "./twin.js";
 
-const $ = (what, where = document) => where.querySelector(what), CALM = matchMedia("(prefers-reduced-motion: reduce)");
-const JOINTS = { shoulder_pan: ["base", 110], shoulder_lift: ["shoulder", 100], elbow_flex: ["elbow", 97], wrist_flex: ["tilt", 95], wrist_roll: ["turn", 160], gripper: ["jaws", 110] };  // and how far each goes to either side, deg
+const $ = (what, where = document) => where.querySelector(what), PHONE = matchMedia("(max-width: 900px), (max-aspect-ratio: 1)");  // as in live.css
+const JOINTS = { shoulder_pan: "base", shoulder_lift: "shoulder", elbow_flex: "elbow", wrist_flex: "tilt", wrist_roll: "turn", gripper: "jaws" };
 const NAMES = { " ": "space", "\b": "⌫", "\n": "↵", "\t": "⇥", shift: "⇧" }, name = key => NAMES[key] ?? key.toUpperCase();
 const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 const make = (tag, props = {}, ...inside) => { const el = Object.assign(document.createElement(tag), props); el.append(...inside); return el; };
 const svg = (tag, props, ...inside) => { const el = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(props)) el.setAttribute(k, v); el.append(...inside); return el; };
-let turned = 0;
-const twin = new Twin($("#twin"), name, deg => {  // the rings turn as much as the arm moves
-  if (CALM.matches) return;
-  turned += deg;
-  $("#ticks").style.transform = `rotate(${turned / 3}deg)`, $("#coil").style.transform = `rotate(${-turned / 2}deg)`;
-});
+const NOW = "#f0b04f", NO = "#ff8273";  // as in live.css
+const secs = s => s < 59.5 ? `${s.toFixed(s < 9.95 ? 1 : 0)} s` : `${Math.floor((s + .5) / 60)}:${`${Math.floor((s + .5) % 60)}`.padStart(2, 0)} min`;
 let last = null, line = null;
+const tell = what => line.send(JSON.stringify(what));
 
 // --- the pictures ---
 
-const canvases = [$("#high canvas"), $("#low canvas"), $("#sees canvas")], busy = [];
-let own = 2, wristAt = -1e4;  // where the robot's own picture goes: in place of a webcam that it uses itself. The wrist's goes to the right
+const twin = new Twin($("#twin div"), name), places = [$("#high"), $("#low")], busy = [];
+const own = [-1e4, -1e4], robots = place => performance.now() - own[place] < 2000;  // the robot's own pictures, from the desk and from its wrist, go before the webcams'
+let webcams = [{}, {}];
 async function picture(data) {
-  const i = new Uint8Array(data, 0, 1)[0], canvas = canvases[i === 3 ? 1 : i === 2 ? own : i], wrist = performance.now() - wristAt < 2000;
-  if (i === 3) wristAt = performance.now(), put($("#low i"), "");
-  if (busy[i] || document.hidden || i === 1 && wrist) return;
+  const i = new Uint8Array(data, 0, 1)[0], place = i > 1 ? i - 2 : i === 0 && webcams[1].lent ? 1 : i;
+  if (i > 1) own[place] = performance.now();
+  if (busy[i] || document.hidden || i < 2 && robots(place)) return;
   busy[i] = true;
   try {
-    const im = await createImageBitmap(new Blob([new Uint8Array(data, 1)], { type: "image/jpeg" }));
-    canvas.getContext("2d", { willReadFrequently: true }).drawImage(im, 0, 0, canvas.width, canvas.height);  // drawn by the CPU: 300 MB less than by the GPU
+    const im = await createImageBitmap(new Blob([new Uint8Array(data, 1)], { type: "image/jpeg" })), g = $("canvas", places[place]).getContext("2d", { willReadFrequently: true });
+    g.drawImage(im, 0, 0, 1280, 720);  // drawn by the CPU: 300 MB less than by the GPU
     im.close();
-    if (i === 2) aims(canvas.getContext("2d"));
+    if (i === 2) aims(g);
   } catch { /* half a picture: the next one is on its way */ }
   busy[i] = false;
 }
 
-function aims(g) {  // what it sees and the points the next move is about, in the robot's own picture
-  const k = g.canvas.width / 1280, moving = last?.state?.points?.length;
-  g.font = `${30 * k}px Bahnschrift`, g.lineJoin = "round";
-  for (const [label, edge] of last?.state?.shapes ?? []) {
-    const [x, y] = [0, 1].map(i => k * Math.min(...edge.map(p => p[i]))), text = [label, x, Math.max(y - 9 * k, 26 * k)];
+function aims(g) {  // what it sees, and the points that the next move is about
+  const { shapes = [], points = [] } = last?.state ?? {}, k = 1280 / (g.canvas.clientWidth || 1280), color = points.length ? NOW : "#fff";
+  const stroke = wide => { g.strokeStyle = "#0009", g.lineWidth = (wide + 2.5) * k, g.stroke(), g.strokeStyle = color, g.lineWidth = wide * k, g.stroke(); };  // dark around it, or it would get lost on wood
+  g.font = `600 ${13 * k}px "Segoe UI", system-ui, sans-serif`, g.lineJoin = "round";
+  for (const [label, edge] of shapes) {
+    const [x, y] = [0, 1].map(i => Math.min(...edge.map(p => p[i]))), text = [label, x, Math.max(y - 7 * k, 14 * k)];
     g.beginPath();
-    for (const p of edge) g.lineTo(k * p[0], k * p[1]);
+    for (const p of edge) g.lineTo(...p);
     g.closePath();
-    g.strokeStyle = moving ? "#ffb547" : "#54dcff", g.fillStyle = moving ? "#ffb54738" : "#54dcff30", g.lineWidth = 3 * k;
-    g.fill(), g.stroke();
-    g.fillStyle = g.strokeStyle, g.strokeStyle = "#03090f", g.lineWidth = 7 * k;
-    g.strokeText(...text), g.fillText(...text);
+    stroke(1.5);
+    if (points.length) g.fillStyle = `${NOW}30`, g.fill();
+    g.strokeStyle = "#000b", g.lineWidth = 4 * k, g.strokeText(...text), g.fillStyle = color, g.fillText(...text);
   }
-  const points = (last?.state?.points ?? []).map(([x, y, ...where]) => [k * x, k * y, ...where]);
-  const close = points.length === 2 && Math.hypot(points[0][0] - points[1][0], points[0][1] - points[1][1]) < 200 * k;  // two sides of one thing
-  g.strokeStyle = g.fillStyle = "#ffb547", g.lineWidth = 4 * k, g.font = `${44 * k}px Bahnschrift`;
   g.beginPath();
-  points.forEach(([x, y]) => g.lineTo(x, y));
-  g.stroke();
-  for (const [x, y] of points) g.beginPath(), g.arc(x, y, 10 * k, 0, 7), g.stroke();
-  g.strokeStyle = "#03090f", g.lineWidth = 10 * k, g.lineJoin = "round";
-  if (last?.state?.shapes?.length) return;  // those have their names
-  for (const [x, y, ahead, left] of close ? [points[0].map((v, i) => (v + points[1][i]) / 2)] : points) {
-    if (ahead === undefined) continue;
-    const text = [`${ahead.toFixed(0)} mm, ${Math.abs(left).toFixed(0)} ${left > 0 ? "left" : "right"}`, Math.min(x + 36 * k, 960 * k), Math.max(y - 28 * k, 40 * k)];
-    g.strokeText(...text), g.fillText(...text);
-  }
+  for (const [x, y] of points) g.lineTo(x, y);
+  for (const [x, y] of points) g.moveTo(x + 6 * k, y), g.arc(x, y, 6 * k, 0, 7);
+  stroke(2);
 }
 
-let outline = null, drawn = "";
-function webcams(all) {
-  const now = all.findIndex(w => w.lent), was = own;
-  own = now < 0 ? 2 : now;
-  if (own !== was && own < 2) canvases[own].getContext("2d").clearRect(0, 0, 1280, 720);
-  ["#high", "#low"].forEach((id, i) => put($(`${id} i`), i === own || i && performance.now() - wristAt < 2000 ? "" : all[i].wrong));
-  outline = own ? all[0].keys : null;
-}
-
-function overlay({ state: s, key, down, right }) {  // overlay.py found the keyboard in the picture: this draws the keys there
-  const g = $("#high .over").getContext("2d"), H = outline, sum = JSON.stringify([H, !!s?.typing, key, down, right]);
+let drawn = "";
+function outlines({ state: s, key, down, right }) {  // overlay.py found the keyboard in the webcam's picture: this draws the keys there
+  const g = $("#high .over").getContext("2d"), H = robots(0) ? null : webcams[0].keys, sum = JSON.stringify([H, !!s?.typing, key, down, right]);
   if (sum === drawn) return;
   drawn = sum;
   g.clearRect(0, 0, 1280, 720);
@@ -83,153 +63,206 @@ function overlay({ state: s, key, down, right }) {  // overlay.py found the keyb
     g.beginPath();
     for (const p of [[a, y - .43], [b, y - .43], [b, y + .43], [a, y + .43]]) g.lineTo(...at(...p));
     g.closePath();
-    const [fill, line] = down.includes(k) ? right ? ["#54dcffb0", "#54dcff"] : ["#ff4b45b0", "#ff4b45"] : k === key ? ["#ffb54770", "#ffb547"] : [null, "#54dcff90"];
+    const [fill, line] = down.includes(k) ? right ? ["#ffffffb0", "#fff"] : [`${NO}b0`, NO] : k === key ? [`${NOW}70`, NOW] : [null, "#ffffff80"];
     g.strokeStyle = line, g.lineWidth = fill ? 4 : 1.5;
     if (fill) g.fillStyle = fill, g.fill();
     g.stroke();
   }
 }
 
-// --- the state ---
+if (PHONE.matches) $("#twin").open = false;
+$("#twin button").onclick = e => put(e.target, $("#twin").classList.toggle("large") ? "smaller" : "larger");
 
-function header({ status: [which, word, todo], state: s }) {
+// --- the state, and what it needs from somebody ---
+
+let pressed = 0, needed = "", since = 0;
+function header({ status: [which, word, todo, order], state: s }) {
   if (which === "stopped") pressed = 0;
   const waited = performance.now() - pressed, deaf = pressed && waited > 1200 && waited < 8000;  // nobody has said that it stopped
   document.body.className = which + (s && !s.real ? " sim" : "") + (deaf ? " deaf" : "");
-  put($("#ring strong"), word.toUpperCase());
   document.title = `${word} · the arm, live`;
-  put($("#todo p"), todo);
-  const offer = JSON.stringify(which === "you" && s.button || null);
-  if (offer !== offered) {
-    offered = offer, since = performance.now();
-    $("#go").hidden = offer === "null", $("#go").disabled = false;
-    put($("#go"), JSON.parse(offer)?.[1] ?? "");
-  }
-  $("#desk").hidden = !s?.url;
-  if (s?.url) $("#desk").href = s.url, put($("#desk"), `the simulated desk, with your mouse as a hand: ${s.url.replace("http://", "")}`);
+  put($("#state strong"), word);
+  $("#state a").hidden = !s?.url;
+  if (s?.url) $("#state a").href = s.url;
+  const offer = which === "you" && s.button, sum = JSON.stringify([offer, todo, order]), go = $("#go");
+  if (sum === needed) return;
+  needed = sum, since = performance.now();
+  $("#need").hidden = !offer && !todo;
+  put($("#need p"), todo);
+  go.hidden = !offer && !order, go.disabled = false, go.className = offer ? "moves" : "";
+  go.what = offer ? { go: offer } : { order };
+  put(go, offer ? offer[1] : order.replace(/^./, c => c.toUpperCase()));
 }
 
 // Only for the mouse, and never in focus: the arm itself presses Enter and the space bar
-let pressed = 0, offered = "null", since = 0;
-$("#stop").onpointerdown = () => { line.send(JSON.stringify("stop")); pressed = performance.now(); };
-$("#go").onclick = () => {
+$("#stop").onpointerdown = () => { tell("stop"); pressed = performance.now(); };
+$("#go").onclick = ({ target }) => {
   if (performance.now() - since < 400) return;  // that was meant for the one before
-  line.send(JSON.stringify({ go: JSON.parse(offered) }));
-  $("#go").disabled = true;
-  setTimeout(() => { $("#go").disabled = false; }, 1000);
+  tell(target.what);
+  target.disabled = true;
+  setTimeout(() => { target.disabled = false; }, 1000);
 };
-for (const id of ["#stop", "#go"]) $(id).onmousedown = e => e.preventDefault();
+document.onmousedown = e => { if (e.target.closest("button, summary")) e.preventDefault(); };
 
-const dials = Object.entries(JOINTS).map(([joint, [label, far]]) => {  // each points where its joint does. The amber tick is the goal
-  const ring = (r, from, deg, props) => svg("circle", { r, pathLength: 360, "stroke-dasharray": `${deg} 360`, transform: `rotate(${from - 90})`, ...props });
-  const is = ring(41, 0, 0, { "stroke-width": 6 }), goal = svg("path", { d: "M0-50V-35", class: "goal", "stroke-width": 2.5, visibility: "hidden" });
-  const ticks = [...Array(Math.floor(far / 10) * 2 + 1).keys()].map(i => svg("path", { d: "M0-49V-46", transform: `rotate(${10 * (i - Math.floor(far / 10))})` }));
-  const box = make("div", {}, svg("svg", { viewBox: "-50 -50 100 100" }, svg("g", { class: "rail" }, ring(41, -far, 2 * far, { "stroke-width": 6, opacity: .4 }), ring(35, -far, 2 * far, {}), ...ticks), is, goal), make("p", {}, make("b", { textContent: "–" }), make("span", { textContent: label })));
-  $("#joints").append(box);
-  return { joint, box, is, goal };
-});
-function joints(heard) {
-  for (const { joint, box, is, goal } of dials) {
-    const jaws = joint === "gripper", [at, to] = [heard.Present_Position, heard.Goal_Position].map(all => all?.[joint] === undefined ? null : Math.round(10 * all[joint]) / 10), hot = heard.Present_Temperature?.[joint] ?? 0;
-    const sum = `${at} ${to} ${hot}`, deg = v => jaws ? 2.2 * v - 110 : v, from = jaws ? -110 : Math.min(at, 0);
-    if (at === null || box.sum === sum) continue;
-    box.sum = sum;
-    is.setAttribute("stroke-dasharray", `${jaws ? 2.2 * at : Math.abs(at)} 360`), is.setAttribute("transform", `rotate(${from - 90})`);
-    if (to !== null) goal.setAttribute("transform", `rotate(${deg(to)})`), goal.setAttribute("visibility", "visible");
-    box.classList.toggle("hot", hot >= 50);
-    put($("b", box), hot >= 50 ? `${hot}°C` : jaws ? `${at.toFixed(0)}%` : `${at.toFixed(0)}°`);
+// --- the box: an order for quick.py's three layers, or a text to type ---
+
+const box = $("#box textarea"), PLAINER = [[/[\u2018\u2019\u201a\u2032]/g, "'"], [/[\u201c\u201d\u201e\u2033]/g, '"'], [/[\u2010-\u2015\u2212]/g, "-"], [/\u2026/g, "..."], [/\u00a0/g, " "], [/\r\n?/g, "\n"]];
+const types = () => !!last?.state?.typing && (!last.state.names || $("#type").checked);
+let sendable = true;
+function boxed({ state: s, status: [which], busy, awake }) {
+  const off = which === "off" || !s, mute = !off && !s.names && !s.typing, shut = !off && !!s.typing && (s.busy || busy);  // what the arm types must not get in here
+  const at_it = shut && s.steps[1].some(([, what]) => what === "type"), hot = Object.entries(s?.heard.Present_Temperature ?? {}).filter(([, C]) => C >= 50);
+  if ($("#line").hidden === at_it) {
+    if (!at_it && s?.typing?.there === box.value) box.value = "";  // that one is done
+    $("#line").hidden = !at_it, $("#box").hidden = at_it;
   }
+  box.disabled = off || mute || shut;
+  $("#keys").hidden = off || !s.typing || shut;
+  $("#type").parentNode.hidden = $("#layers").hidden = !off && !s.names, $("#moved").parentNode.hidden = !types();
+  const say = off ? "the arm's server isn't running" : mute ? "start the server with --names to tell it here what to do" : types() ? "what the arm should type"
+    : awake === false ? "it is waking up: some seconds. You can write already" : busy ? "what next? It waits its turn" : `tell it what to do${PHONE.matches ? "" : ", like: put the eraser on the note"}`;
+  if (box.placeholder !== say) box.placeholder = say;
+  sendable = true, $("#state span").className = "";
+  put($("#state span"), !off && types() ? compose(s.typing) : hot.map(([joint, C]) => `${JOINTS[joint]} ${C} °C`).join(", "));
+}
+function compose({ signs, sticky }) {
+  const text = box.value, can = new Set([...Object.keys(signs), ...Object.values(signs), " ", "\n"]);
+  const odd = [...new Set(text)].filter(c => !can.has(c)), shifts = [...text].filter(c => c in signs).length;
+  sendable = !!text.trim() && !odd.length;
+  $("#state span").className = odd.length ? "no" : "";
+  return odd.length ? `it can't type ${odd.map(c => c === "\t" ? "Tab" : c).join("  ")}` : text && `about ${secs(Math.round(1.3 * (text.length + shifts)))}` + (shifts && !sticky ? ". Needs Sticky Keys: press Shift five times" : "");
+}
+function send() {
+  if (last) boxed(last);
+  if (box.disabled || !sendable || !box.value.trim()) return;
+  if (types()) tell({ write: box.value, moved: $("#moved").checked }), $("#moved").checked = false;
+  else tell({ order: box.value }), box.value = "";
+  if (last.state.typing || PHONE.matches) box.blur();  // the arrow key that starts the arm must not be meant for the box, and a phone's keyboard hides the rest
+}
+box.onfocus = () => { if (last?.state?.names) tell({ order: "" }); };  // gets the layers ready
+box.oninput = () => {
+  const plain = text => PLAINER.reduce((text, [odd, plain]) => text.replace(odd, plain), text), at = box.selectionStart, text = box.value;
+  if (types() && plain(text) !== text) box.value = plain(text), box.selectionStart = box.selectionEnd = plain(text.slice(0, at)).length;
+};
+box.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) e.preventDefault(), e.repeat || send(); };
+$("#send").onclick = send;
+
+// --- the conversation, and how it goes about each order: a call stack that fills up ---
+
+const shown = new Map();  // id → { t: what live.py said last, li: the conversation's line, how: the call stack }
+const doing = what => what.replace(/^(\w+?)e?\b/, (_, verb) => `${verb}${/^(put|grab)$/.test(verb) ? verb.at(-1) : ""}ing`);  // "take the pen" would sound like an order to whoever reads it
+const lasting = (from, to) => { const el = make("time"); if (from && to) put(el, secs(to - from)); else if (from) el.dataset.from = from; return el; };  // tick() goes on with those that aren't over
+function row(kind, who, from, to, ...inside) {
+  return make("li", { className: kind + (from && !to ? " now" : "") }, make("b", { textContent: who ?? "" }), make("div", {}, ...inside), lasting(from, to));
+}
+function rows(t) {
+  const all = [];
+  for (const p of t.parts) {
+    if (p.code) all.push(row("", p.layer, p.layer && p.began, p.ended, code(p)));
+    else if (!p.ended) all.push(row("", p.layer, p.began, 0, "thinks"));
+    else if (p.text !== t.answer) all.push(row("words", p.layer, p.began, p.ended, p.text.replace(/\n+/g, "\n")));
+    if (p.facts.length) all.push(row("step facts", 0, 0, 0, ...p.facts.map(([fact, so]) => make("span", { className: so ? "so" : "", textContent: `${so ? "✓" : "○"} ${fact}` }))));
+    p.steps.forEach(([from, what, note, wrong], i) => all.push(row(`step${wrong ? " no" : ""}`, i || p.facts.length ? "" : 0, from, p.steps[i + 1]?.[0] ?? p.over, what, make("small", { textContent: note.replace(/^Line \d+: /gm, "") }))));
+    for (const { kind, text } of p.rows) all.push(row(`step ${kind}`, "", 0, 0, text));
+  }
+  return all;
+}
+function entry(t) {
+  const e = shown.get(t.id) ?? { li: make("li") }, { li } = e, p = t.parts.at(-1), text = t.text || p?.code.split("\n")[0];
+  shown.set(t.id, Object.assign(e, { t }));
+  if (t.kind === "dropped") return li.remove();
+  if (p && !e.how) {
+    for (const { how } of shown.values()) if (how) how.open = false;  // the earlier ones fold up
+    e.how = make("details", { className: "how", open: true });
+  }
+  e.how?.replaceChildren(make("summary", {}, make("span", { textContent: text }), lasting(t.began, t.ended)), make("ol", {}, ...rows(t)));
+  const time = make("time", { textContent: t.at });
+  li.className = t.kind;
+  li.replaceChildren(make("p", { textContent: text }), time);
+  if (t.kind === "order" && !t.began) {
+    li.className = "order waits";
+    time.replaceChildren(last?.awake ? "waits its turn" : "it is waking up", make("button", { textContent: "×", title: "never mind", tabIndex: -1, onclick: () => tell({ drop: t.id }) }));
+  } else if (t.kind === "order") {
+    const now = !p ? "" : p.ended ? doing(p.steps.at(-1)?.[1] || "start") : `${["", "Haiku", "Opus"][p.layer]} is thinking`;
+    li.append(t.ended ? make("p", { textContent: t.answer }) : make("p", { className: "doing", textContent: now }), lasting(t.began, t.ended));
+  }
+  if (!li.parentNode) $("#talk").append(li);
+  if (e.how && PHONE.matches) time.after(e.how);
+  else if (e.how && !e.how.parentNode) $("#how").append(e.how);
+}
+PHONE.onchange = () => shown.forEach(({ t, how }) => { how?.remove(); entry(t); });
+
+const layers = [...document.querySelectorAll("#layers li")];
+let at_line = null;
+function tick({ now, state: s }) {  // the clocks, and the line that a program is at
+  for (const el of document.querySelectorAll("time[data-from]")) put(el, secs(Math.max(0, now - el.dataset.from)));
+  const t = [...shown.values()].findLast(e => e.how && e.t.kind === "order")?.t, p = t && !t.ended && t.parts.at(-1), spent = [0, 0, 0];
+  for (const p of t?.parts ?? []) {
+    if (p.layer) spent[p.layer] += (p.ended ?? now) - p.began;
+    if (p.code && p.ended) spent[0] += (p.over ?? now) - p.ended;
+  }
+  layers.forEach((li, i) => { li.className = p && i === (p.ended ? 0 : p.layer) ? "now" : "", put($("time", li), spent[i] ? secs(spent[i]) : ""); });
+  const code = s?.line && [...document.querySelectorAll(".code")].at(-1), li = code && code.children[1] && code.children[s.line - 1];
+  if (li === at_line) return;
+  at_line?.classList.remove("at"), li?.classList.add("at");
+  if (li) code.scrollTop = li.offsetTop - code.clientHeight / 2;
+  at_line = li;
+}
+
+const TINT = /("""[^]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(#.*)|\b\w+(?=\()/g;
+function code(p) {
+  const text = p.code.trimEnd(), lines = [[]], bad = p.steps.map(([, , note]) => +/^Line (\d+): /m.exec(note)?.[1]).find(n => n), parts = [];
+  let from = 0;
+  for (const m of text.matchAll(TINT)) parts.push([null, text.slice(from, m.index)], [m[1] ? "q" : m[2] ? "i" : "em", m[0]]), from = m.index + m[0].length;
+  for (const [tag, piece] of [...parts, [null, text.slice(from)]]) piece.split("\n").forEach((piece, i) => {
+    if (i) lines.push([]);
+    if (piece) lines.at(-1).push(tag ? make(tag, { textContent: piece }) : piece);
+  });
+  return make("ol", { className: "code" }, ...lines.map((inside, i) => make("li", { className: i + 1 === bad ? "bad" : "" }, make("div", {}, ...inside))));
+}
+
+const ends = [$("#talk"), $("#how")];  // both stay at their end, unless somebody has scrolled up
+for (const el of ends) new ResizeObserver(() => { el.scrollTop = el.scrollHeight; }).observe(el);
+function conversation(news) {
+  const at_end = ends.filter(el => el.scrollHeight - el.scrollTop - el.clientHeight < 40);
+  news.forEach(entry);
+  for (const [id, { li, how }] of [...shown].slice(0, -60)) li.remove(), how?.remove(), shown.delete(id);  // live.py keeps as many
+  if (last) tick(last);
+  for (const el of at_end) el.scrollTop = el.scrollHeight;
 }
 
 // --- typing ---
 
-function text(m) {
-  const t = m.state?.typing, asked = t?.text ?? "", there = t?.there ?? "", signs = c => c.replaceAll("\n", "↵\n").replaceAll("\t", "⇥");
+function text({ state: s, key }) {
+  const { text: asked = "", there = "" } = s?.typing ?? {}, signs = c => c.replaceAll("\n", "↵\n").replaceAll("\t", "⇥");
   let good = 0;
   while (good < there.length && there[good] === asked[good]) good++;
-  const rest = asked.slice(good), wrong = there.slice(good), on = m.key;
-  const line = $("#line"), sum = JSON.stringify([asked, there, !!on]);
-  put($("#count"), on ? `${good} / ${asked.length}` : "");
-  $("#done").setAttribute("stroke-dasharray", `${on ? 100 * good / asked.length : 0} 100`);
+  const rest = asked.slice(good), line = $("#line"), sum = JSON.stringify([asked, there, !!key]);
   if (line.dataset.sum === sum) return;
   line.dataset.sum = sum;
-  line.replaceChildren(make("b", { textContent: signs(asked.slice(0, good)) }), make("s", { textContent: signs(wrong) }),
-    make(on ? "u" : "span", { textContent: signs(rest.slice(0, 1)) }), signs(rest.slice(1)));
+  line.replaceChildren(make("b", { textContent: signs(asked.slice(0, good)) }), make("s", { textContent: signs(there.slice(good)) }), make(key ? "u" : "span", { textContent: signs(rest.slice(0, 1)) }), signs(rest.slice(1)));
   line.scrollTop = line.children[2].offsetTop - line.offsetTop - line.clientHeight / 2;
 }
 
-// a text of one's own for the arm. The box is only there while the arm does nothing, so what the arm presses can't get into it or send it
-const box = $("#box"), draft = $("#box textarea"), PLAINER = [[/[\u2018\u2019\u201a\u2032]/g, "'"], [/[\u201c\u201d\u201e\u2033]/g, '"'], [/[\u2010-\u2015\u2212]/g, "-"], [/\u2026/g, "..."], [/\u00a0/g, " "], [/\r\n?/g, "\n"]];
-const plainer = text => PLAINER.reduce((text, [odd, plain]) => text.replace(odd, plain), text);
-let sendable = false, sentAt = -1e4;
-function compose() {
-  const { signs, sticky } = last.state.typing, text = draft.value, can = new Set([...Object.keys(signs), ...Object.values(signs), " ", "\n"]);
-  const odd = [...new Set(text)].filter(c => !can.has(c)), shifts = [...text].filter(c => c in signs).length, seconds = Math.round(1.3 * (text.length + shifts));
-  sendable = !!text.trim() && !odd.length && text.length <= 1000;
-  $("#box button").disabled = !sendable;
-  $("#box p").className = odd.length || text.length > 1000 ? "no" : "";
-  put($("#box p"), odd.length ? `it can't type ${odd.map(c => c === "\t" ? "Tab" : c).join("  ")}` : text.length > 1000 ? `${text.length} characters: 1000 is the most`
-    : text && `about ${seconds < 60 ? "" : `${Math.floor(seconds / 60)} min `}${seconds % 60} s` + (shifts && !sticky ? ". Needs Sticky Keys: press Shift five times" : ""));
-}
-function boxed(m) {
-  const t = m.state?.typing, on = !!t && ["ready", "stopped", "bumped"].includes(m.status[0]) && !m.sending && performance.now() - sentAt > 1000;
-  if (on === box.hidden) {
-    if (on && t.there === draft.value) draft.value = "";  // that one is done
-    box.hidden = !on, $("#line").hidden = on;
-  }
-  if (on) compose();
-  return on;
-}
-function send() {
-  compose();
-  if (box.hidden || !sendable) return;
-  line.send(JSON.stringify({ write: draft.value, moved: $("#box input").checked }));
-  sentAt = performance.now(), $("#box input").checked = false, draft.blur(), box.hidden = true, $("#line").hidden = false;  // the arrow key that starts the arm must not be meant for the box
-}
-draft.oninput = () => {
-  const at = draft.selectionStart, text = draft.value;
-  if (plainer(text) !== text) draft.value = plainer(text), draft.selectionStart = draft.selectionEnd = plainer(text.slice(0, at)).length;
-  compose();
-};
-draft.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) e.preventDefault(), e.repeat || send(); };
-$("#box button").onclick = send;
-
-let caps = null, keys = null, hit = "[]";
+let caps = null, sum = "";
 const spots = svg("g", {}), tip = svg("circle", { id: "tip", r: .2 });
-function pulse(key, right) {
-  const [x, y, wide] = last.state.typing.keys[key], el = make("b", { className: right ? "" : "miss" }), pc = (v, all) => `${100 * v / all}%`;
-  Object.assign(el.style, { left: pc(x - wide / 2 + .7, 15.4), top: pc(y + .15, 5.2), width: pc(wide, 15.4), height: pc(.9, 5.2) });
-  $("#map div").append(el);
-  el.animate(right ? [{ opacity: 1 }, { opacity: 0, transform: "scale(2.2)" }] : [1, .2, 1, .2, 1, 0].map(opacity => ({ opacity, transform: "scale(1.25)" })), right ? 500 : 900).onfinish = () => el.remove();
-}
-
 function map(m) {
   const s = m.state, t = s?.typing;
-  $("#text").hidden = !boxed(m) && (!t || !t.text && !s.blind);
   $("#map").hidden = !t || !t.text && !s.blind;
-  $("#sees").hidden = !s || s.blind || own !== 2 || !s.real && !s.points?.length && !$("#map").hidden;
   if (!t) return;
   if (!caps) {
-    caps = {};
-    for (const [key, [x, y, wide]] of Object.entries(t.keys)) {
-      caps[key] = svg("rect", { x: x - wide / 2 + .05, y: y - .45, width: wide - .1, height: .9, rx: .12 });
-      caps[key].classList.toggle("side", ["\b", "\t", "\n", "shift"].includes(key));
-    }
+    caps = Object.fromEntries(Object.entries(t.keys).map(([key, [x, y, wide]]) => [key, svg("rect", { x: x - wide / 2 + .05, y: y - .45, width: wide - .1, height: .9, rx: .12 })]));
     $("#map svg").append(...Object.values(caps), spots, ...Object.entries(t.keys).map(([key, [x, y]]) => svg("text", { x, y }, name(key))), tip);
   }
-  const got = new Set(m.state.said.flatMap(s => s.match(/^write: got (the space bar|.)/)?.[1].replace("the space bar", " ").toLowerCase() ?? [])), learning = !t.map;
-  if (hit !== JSON.stringify(m.down)) {
-    hit = JSON.stringify(m.down);
-    if (!CALM.matches) m.down.forEach(key => pulse(key, m.right));
-  }
+  const got = new Set(s.said.flatMap(s => s.match(/^write: got (the space bar|.)/)?.[1].replace("the space bar", " ").toLowerCase() ?? [])), learning = !t.map;
   for (const [key, cap] of Object.entries(caps)) {
     cap.classList.toggle("to", key === m.key || learning && got.has(key));
     cap.classList.toggle("hit", m.down.includes(key) && m.right);
     cap.classList.toggle("miss", m.down.includes(key) && !m.right);
     cap.classList.toggle("show", learning && "1-z/ ".includes(key));
   }
-  if (keys !== JSON.stringify(m.spots)) {
-    keys = JSON.stringify(m.spots);
+  if (sum !== JSON.stringify(m.spots)) {
+    sum = JSON.stringify(m.spots);
     spots.replaceChildren(...m.spots.map(([cx, cy, right], i, all) => svg("circle", { cx, cy, r: .1, class: right ? "" : "no", opacity: .35 + .65 * i / all.length })));
   }
   const over = !learning && twin.over;
@@ -237,129 +270,59 @@ function map(m) {
   if (over) tip.setAttribute("cx", over[0]), tip.setAttribute("cy", over[1]), tip.setAttribute("r", .16 + Math.max(0, Math.min(1, over[2] / 80)));
 }
 
-// --- an order for quick.py's three layers ---
+// --- details: the joints, and what was really sent to the servos: tell.py overhears it ---
 
-const order = $("#ask input"), layers = Object.fromEntries([...document.querySelectorAll("#ask li")].map(li => [$("b", li).textContent, li]));
-let doing_it = false;
-order.onfocus = () => line.send(JSON.stringify({ order: "" }));  // gets them ready
-order.onkeydown = e => {
-  if (e.key !== "Enter" || e.isComposing || e.repeat) return;
-  if (doing_it) line.send(JSON.stringify("stop"));  // whatever they say, they want something else
-  if (doing_it || !order.value.trim()) return;
-  line.send(JSON.stringify({ order: order.value }));
-  order.value = "", order.placeholder = "";
-  if (last.state.typing) order.blur();  // what the arm types must not get in here
-};
-function ask({ state: s, quick: q }) {
-  $("#ask").hidden = !s?.names;
-  if (!s?.names) return;
-  doing_it = !!q?.busy;
-  const say = !q ? "tell it what to do" : q.ask ? `“${q.ask}”` : q.ready ? "tell it what to do" : "waking up ...";
-  if (order.placeholder !== say) order.placeholder = say;
-  for (const [layer, li] of Object.entries(layers)) {
-    const [text, seconds] = q?.layers[layer] ?? ["", null];
-    li.className = q?.at === +layer ? "now" : text ? "done" : "";
-    put($("p", li), text), put($("i", li), seconds === null ? "" : `${seconds.toFixed(1)} s`);
-  }
-}
-
-// --- the program, and what happened ---
-
-const WORDS = /("""[^]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(#.*)|\b(write|pick|place|push|grab|drop|watch|again|wait|look|mm|pixel|policy|print|move|take|put|find|lies|keep)(?=\()/g;
-let shown = "";
-function program({ program: code, line }) {
-  code = code.trimEnd();
-  $("#program").hidden = !code;
-  const list = $("#program ol");
-  if (code !== shown) {
-    shown = code;
-    let from = 0;
-    const parts = [];
-    for (const m of code.matchAll(WORDS)) {
-      parts.push([null, code.slice(from, m.index)], [m[1] ? "q" : m[2] ? "i" : "em", m[0]]);
-      from = m.index + m[0].length;
-    }
-    const lines = [[]];
-    for (const [tag, text] of [...parts, [null, code.slice(from)]]) text.split("\n").forEach((piece, i) => {
-      if (i) lines.push([]);
-      if (piece) lines.at(-1).push(tag ? make(tag, { textContent: piece }) : piece);
-    });
-    list.replaceChildren(...lines.map(inside => make("li", {}, make("div", {}, ...inside))));
-  }
-  const now = line && list.children[line - 1];
-  if (now === list.now) return;
-  list.now?.classList.remove("now");
-  now?.classList.add("now");
-  now?.scrollIntoView({ block: "nearest" });
-  list.now = now;
-}
-
-// what was really sent to the servos: tell.py overhears it. A line for each tenth of a second or so in which that changed
-const FIVE = Object.entries(JOINTS).slice(0, 5), moves = $("#moves div"), WORD = { " ": "space", "\b": "Backspace", "\n": "Enter", "\t": "Tab", shift: "Shift" };
-let sent = [], lineAt = 0, was = null, doing = "";
-function commands({ status: [which], state: s, key }) {
-  const goals = FIVE.map(([joint]) => s.heard.Goal_Position?.[joint] ?? NaN), now = performance.now(), last = s.said.at(-1) ?? "";
-  if (now - lineAt < 120 || !goals.some((v, i) => !(Math.abs(v - sent[i]) < .1)) || goals.some(isNaN)) return;
+const dials = Object.entries(JOINTS).map(([joint, label]) => { const el = make("div", {}, label, make("b"), make("small")); $("#joints").append(el); return [joint, el]; });
+const FIVE = Object.entries(JOINTS).slice(0, 5), moves = $("#moves"), WORD = { " ": "space", "\b": "Backspace", "\n": "Enter", "\t": "Tab", shift: "Shift" };
+let sent = [], lineAt = 0, was = null, about = "";
+function details({ status: [which], state: s, key }) {
+  const { Present_Position: is, Goal_Position: to, Present_Temperature: warm } = s.heard, unit = joint => joint === "gripper" ? "%" : "°";
+  for (const [joint, el] of dials) put($("b", el), `${is?.[joint]?.toFixed(0) ?? "–"}${unit(joint)}`), put($("small", el), [to?.[joint] !== undefined && `to ${to[joint].toFixed(0)}${unit(joint)}`, warm && `${warm[joint]} °C`].filter(Boolean).join(", "));
+  const goals = FIVE.map(([joint]) => to?.[joint] ?? NaN), now = performance.now();
+  if (now - lineAt < 120 || !goals.some((v, i) => !(Math.abs(v - sent[i]) < .1)) || goals.some(isNaN)) return;  // a line for each tenth of a second or so in which that changed
   const at = which === "typing" && twin.tipAt(goals), [aside, up] = at && was ? [Math.hypot(at[0] - was[0], at[1] - was[1]), at[2] - was[2]] : [1, 0];
   was = at;
   const under = at && Object.entries(s.typing.keys).find(([, [x, y, wide]]) => Math.abs(at[0] - x) < wide / 2 && Math.abs(at[1] - y) < .5)?.[0], call = k => WORD[k] ?? k.toUpperCase();
-  const what = at && key ? aside > .2 ? `to ${call(key)}` : up > 1 ? "up" : up < -1 && under ? `down on ${call(under)}` : doing
-    : which === "you" ? "giving way to your hand" : /show it where/.test(last) ? "forward, to where you can take it" : !last || /characters are there|et go of it now/.test(last) ? "to its parking pose" : "on its way";
-  if (what !== doing) moves.append(make("p", { className: "now", textContent: doing = what }));
+  const what = at && key ? aside > .2 ? `to ${call(key)}` : up > 1 ? "up" : up < -1 && under ? `down on ${call(under)}` : about : s.steps[1].at(-1)?.[1] ?? "";
+  if (what !== about) moves.append(make("p", { className: "now", textContent: about = what }));
   const d = new Date(), time = `${d.toTimeString().slice(0, 8)}.${Math.floor(d.getMilliseconds() / 100)}`;
-  moves.append(make("p", {}, time, ...FIVE.flatMap(([, [label]], i) => [` ${label}`, make("b", { textContent: goals[i].toFixed(1).padStart(6) })])));
-  while (moves.children.length > 60) moves.firstChild.remove();
+  moves.append(make("p", {}, time, ...FIVE.flatMap(([, label], i) => [` ${label}`, make("b", { textContent: goals[i].toFixed(1).padStart(6) })])));
+  while (moves.children.length > 30) moves.firstChild.remove();
   sent = goals, lineAt = now;
-}
-
-const story = new Map();
-let run = null;
-function events(news, now) {
-  if (now !== run) {  // another program
-    run = now, doing = "";
-    story.clear(), $("#story ol").replaceChildren(), moves.replaceChildren();
-  }
-  for (const e of news) {
-    if (!story.has(e.id)) {
-      story.set(e.id, make("li", { className: e.kind, title: e.at }, make("b"), make("span")));
-      $("#story ol").prepend(story.get(e.id));
-    }
-    const [head, rest] = story.get(e.id).children, cut = e.kind === "wrong" ? (e.text + " · ").indexOf(" · ") : 0;
-    put(head, e.text.slice(0, cut)), put(rest, e.text.slice(cut));
-  }
 }
 
 // --- the line to live.py ---
 
 let heard = 0;
-function lost() { header({ status: ["off", "offline", ""], state: last?.state }); }
+function lost() { const m = { status: ["off", "offline", "", ""], state: last?.state }; header(m), boxed(m); }
 setInterval(() => { if (performance.now() - heard > 1500) lost(); }, 500);  // live.py says something twice a second at least
+
+function missing() {  // what is said in a picture's place
+  webcams.forEach(({ wrong = "" }, i) => {
+    put($("i", places[i]), !wrong || robots(i) || i && webcams[1].lent && !webcams[0].wrong ? "" : `this camera ${wrong}`);
+    if (i) places[i].hidden = wrong === "isn't used" && !robots(i);
+  });
+}
 
 function connect() {
   line = new WebSocket(`ws://${location.host}/feed`);
   line.binaryType = "arraybuffer";
-  line.onopen = () => { run = null; };
+  line.onopen = () => { shown.clear(), $("#talk").replaceChildren(), $("#how").replaceChildren(); };
   line.onmessage = ({ data }) => {
     if (typeof data !== "string") return picture(data);
     const m = JSON.parse(data);
-    if (m.webcams) return webcams(m.webcams);
-    if (m.events) return events(m.events, m.run);
+    if (m.webcams) return webcams = m.webcams, missing();
+    if (m.talk) return conversation(m.talk);
     last = m, heard = performance.now();
-    header(m);
-    ask(m);
-    text(m);
-    map(m);
-    overlay(m);
+    header(m), boxed(m), tick(m), missing(), text(m), map(m), outlines(m);
     if (!m.state) return;
-    joints(m.state.heard);
-    program(m.state);
-    commands(m);
+    if ($("#more").open) details(m);
     const at = m.state.heard.Present_Position;
     twin.show(at && Object.keys(JOINTS).map(j => at[j] ?? 5), m.state, m.key, m.spots, m.down, m.right);
   };
   line.onclose = () => {
     lost();
-    webcams([{ wrong: "live.py isn't running" }, { wrong: "live.py isn't running" }]);
+    webcams = [{ wrong: "has gone: live.py isn't running" }, { wrong: "isn't used" }], missing();
     setTimeout(connect, 1000);
   };
 }

@@ -47,12 +47,22 @@ WEBCAMS = {  # a part of Windows' name for it, what to ask it for, and how to ma
     "low": ("LifeCam", ["-pixel_format", "yuyv422"], ["-q:v", "4"]),
 }
 SHORT = [  # what server.py and typist.py say, as short as the page wants it. Nothing at all where the state says it already
-    (r"write: (show it where|.*click where this should go|typing now).*|watch: .*press Done|Somebody stopped the arm.*|There is no camera.*|This is a simulation.*", ""),
+    (r"write: (show it where|.*click where this should go|typing now|that's all of them).*|watch: .*press Done", ""),
     (r"write: got (the space bar|.).*", r"shown \1"),
-    (r"write: that's all of them.*", "let go of it now"),
-    (r"write: (\d+ of \d+) characters are there", r"\1 typed"),
-    (r"write: ", ""),
+    (r"Somebody stopped the arm.*", "somebody stopped it"),
+    (r"(.*)\. The (program ended there|next program first).*", r"\1"),
+    (r"(Line \d+: )?[a-z]+: ", r"\1"),
+    (r"in a new picture (.*) lies ", r"right: \1 lies "),
+    (r"let go of it .*?(, turned|, but|$)", r"let go of it\1"),
+    (r"holding the .* where", "holding it where"),
 ]
+SAYS = [  # and what the last line of a program comes to, for somebody who asked for it in words
+    (r"Somebody stopped the arm.*", "Stopped: the arm holds where it is"),
+    (r"(take|put|sink|jaws|stroke|pick|place|push|The desk now):(?!.*(nothing|early)).*", "Done"),  # only if that went well
+    (r"(Line \d+: )?(.*)\. The (program ended there|next program first).*", r"\2"),
+    (r"[a-z]+: (in a new picture )?", ""),
+]
+WRONG = re.compile("Trying again|Another way|ended there|Somebody stopped|next program first|nothing between|nobody took|came down on something early|Lost the arm")
 
 
 def names():
@@ -148,40 +158,66 @@ def moved(d, m):
     return ", ".join(f"{abs(v):.1f} mm {more if v > 0 else less}" for v, more, less in ways if abs(v) > .15) or "less than 0.2 mm"
 
 
-def short(line):
-    for long, brief in SHORT:
+def short(line, by=SHORT):
+    for long, brief in by:
         line = re.sub("^" + long, brief, line, flags=re.S)
     return line
 
 
+def sentence(line):
+    return line[:1].upper() + line[1:] + "." * (line[-1:].isalnum())
+
+
+def outcome(said, facts):
+    """What a program came to, as an answer: its last line, or all it has moved."""
+    lines = said.splitlines()
+    if lines[-1].startswith("job: "):
+        so = ", ".join(fact for fact, _ in facts)
+        return "Done, and checked in a new picture" + f": {so}" * (not re.search(r"[(\[]", so)) + "."  # those are pixels
+    moved = [line for line in lines if re.match("move: .* lies ", line)]
+    return " ".join(sentence(short(line, SAYS)) for line in (moved if lines[-1] in moved else lines[-1:]))
+
+
+def part(layer, program=""):
+    """What a layer comes up with, words or a program, and for a program then what the server does. program: one that is there already."""
+    now = time.time()
+    return dict(layer=layer, text="", code=program, began=now, ended=now if program else None, facts=[], steps=[], rows=[], over=None)
+
+
 class Story:
-    """Makes sense of what the server says: which state the arm is in, and what happened, one event at a time."""
+    """Makes sense of what the server and quick.py say: which state the arm is in, and each order with all that came of it."""
 
     def __init__(self):
-        self.events, self.ids, self.n, self.message, self.runs = [], count(1), 0, "", 0
-        self.sender, self.layout, self.at, self.was, self.status = None, None, 0, None, ("off", "offline", "")
-        self.picture, self.pictures, self.sending = b"", 0, False  # what the robot's own camera saw last. Is a text from the page under way?
+        self.talk, self.ids, self.n, self.message = [], count(1), 0, ""
+        self.sender, self.layout, self.at, self.was, self.status = None, None, 0, None, ("off", "offline", "", "")
+        self.picture, self.pictures = b"", 0  # what the robot's own camera saw last
         self.wrist, self.wrists = b"", 0  # and the one on its wrist
         self.lent = None, 0  # the number of the webcam that this is, and when the server last said so
         self.line = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.line.bind(("127.0.0.1", TOLD))
         self.line.settimeout(.5)
         self.spots = []  # where the tip landed, in keys
-        self.orders, self.quick = Queue(), None  # quick.py's part of the page: None until somebody clicks into its box
+        self.orders, self.awake = Queue(), None  # for quick.py's layers. None: they sleep until somebody clicks into the box. False: they are waking up
+        self.turn, self.asks = None, ""  # the order that is at work, and what the last one needs from somebody
+        self.running = None  # the server's program: (its entry, its part, when it began)
+        self.lock = threading.RLock()  # the server and quick.py tell this on threads of their own
         self.begin()
 
     def begin(self):
         """Another text to type."""
         self.pressed, self.pressed_at, self.down, self.right, self.row, self.miss = None, 0, [], True, None, None
 
-    def add(self, kind, text):
-        event = dict(id=next(self.ids), at=time.strftime("%H:%M:%S"), kind=kind)
-        self.events = [*self.events[-400:], event]
-        self.change(event, text)
-        return event
+    def add(self, kind, text, *parts):
+        """An entry in the conversation: an order, somebody else's program, a note, or what happened to the arm."""
+        with self.lock:
+            entry = dict(id=next(self.ids), kind=kind, at=time.strftime("%H:%M"), text=text, parts=[*parts], answer="", began=None, ended=None)
+            self.talk = [*self.talk[-60:], entry]
+            return self.touch(entry)
 
-    def change(self, event, text):
-        event["text"], event["n"] = text, next(self.ids)
+    def touch(self, entry):
+        """The pages have to hear of it."""
+        entry["n"] = next(self.ids)
+        return entry
 
     def borrowed(self):
         return self.lent[0] if time.monotonic() - self.lent[1] < LENT else None
@@ -199,39 +235,88 @@ class Story:
             if self.was and self.was["stopped"]:
                 break
 
-    def write(self, text, moved):
-        """Has the arm type a text from the page. One at a time, and only what it can type."""
-        signs = self.layout["signs"]
-        if self.sending or self.status[0] not in ("ready", "stopped", "bumped") or not 0 < len(text) <= 1000 or {*text} - {*signs, *signs.values(), " ", "\n"}:
-            return
-        self.sending = True  # repr() makes a string of it, whatever is in it: never code
-        threading.Thread(target=lambda: asyncio.run(self.run(f"write({text!r}{', moved=True' * bool(moved)})")), daemon=True).start()
+    # --- orders ---
 
     def order(self, text):
-        """What somebody wants, for quick.py. An empty one gets that ready: it takes some seconds."""
-        if not self.quick:
-            self.quick = dict(ready=False, busy=False, ask="", at=None, layers={})
+        """What somebody wants, for quick.py. It waits for the one before it. An empty one gets the layers ready: that takes some seconds."""
+        if self.awake is None and self.layout:
+            self.awake = False
             threading.Thread(target=lambda: asyncio.run(self.think()), daemon=True).start()
-        if text and not self.quick["busy"]:
-            self.quick |= dict(busy=True, ask=text, layers={}, at=None)
-            self.orders.put(text)
+        if text and self.layout:
+            self.orders.put(self.add("order", text))
+
+    def drop(self, id):
+        """That one hasn't had its turn yet, and shall not."""
+        for entry in self.talk:
+            if entry["id"] == id and not entry["began"]:
+                entry["kind"] = "dropped"
+                self.touch(entry)
+
+    def start(self, entry):
+        with self.lock:
+            self.turn, self.asks, entry["began"] = entry, "", time.time()
+            self.touch(entry)
+
+    def tell(self, layer, text="", program="", seconds=0):
+        """quick.py says which layer is at work from now on, or what came of that: see its do()."""
+        with self.lock:
+            now, parts = time.time(), self.turn["parts"]
+            if layer and not text and not program:
+                if parts:
+                    parts[-1]["over"] = parts[-1]["over"] or now
+                parts.append(part(layer))
+            elif layer:
+                if not parts or parts[-1]["ended"]:
+                    parts.append(part(layer))
+                parts[-1] |= dict(text=text, code=program, ended=now)
+            elif text:
+                parts[-1]["over"], self.turn["answer"] = now, outcome(text, parts[-1]["facts"])
+            self.touch(self.turn)
+
+    def end(self, answer=""):
+        """Done with that order. What a layer said last is the answer, unless a program's outcome came after it."""
+        with self.lock:
+            turn, self.turn = self.turn, None
+            if turn["parts"] and not turn["parts"][-1]["ended"]:
+                turn["parts"].pop()  # it had nothing to add
+            for p in turn["parts"]:
+                p["over"] = p["over"] or time.time()
+            last = turn["parts"][-1]["text"] if turn["parts"] else ""
+            turn["answer"], turn["ended"] = answer or last or turn["answer"], time.time()
+            self.asks = (re.search(r"\bPlease\b.*", turn["answer"], re.S) or [""])[0]
+            self.touch(turn)
 
     async def think(self):
         from quick import layers
-
-        def tell(layer, text, seconds):
-            self.quick["at"] = layer
-            if text:
-                self.quick["layers"][layer] = [text if layer else text.splitlines()[-1], round(seconds, 1)]
         try:
-            async with layers(self.layout["port"], tell) as (do, _):
-                self.quick["ready"] = True
-                while True:
-                    await do(await asyncio.to_thread(self.orders.get))
-                    self.quick |= dict(busy=False, at=None)
+            async with layers(self.layout["port"], self.tell) as (do, _):
+                self.awake = True
+                while order := await asyncio.to_thread(self.orders.get):
+                    while self.turn:  # a text is being typed
+                        await asyncio.sleep(.1)
+                    if order["kind"] == "order":
+                        self.start(order)
+                        await do(order["text"])
+                        self.end()
         except (Exception, SystemExit) as e:  # the server has gone, or claude has
-            self.add("state", f"the quick layers have ended: {e}")
-        self.orders, self.quick = Queue(), None
+            while isinstance(e, ExceptionGroup):
+                e = e.exceptions[0]
+            if self.turn:
+                self.end(f"That didn't work, because the arm's server or Claude has gone: {str(e) or type(e).__name__}")
+            while not self.orders.empty():  # nobody expects these any more by the time that it is awake again
+                if (order := self.orders.get()) and order["kind"] == "order":
+                    self.start(order)
+                    self.end("It didn't get to this.")
+        self.awake = None
+
+    def write(self, text, moved):
+        """Has the arm type a text from the page. One at a time, and only what it can type."""
+        signs = self.layout["signs"]
+        if self.turn or self.status[0] not in ("ready", "stopped", "bumped") or not 0 < len(text) <= 1000 or {*text} - {*signs, *signs.values(), " ", "\n"}:
+            return
+        program = f"write({text!r}{', moved=True' * bool(moved)})"  # repr() makes a string of it, whatever is in it: never code
+        self.start(self.add("order", f"Type: {text}", part(None, program)))
+        threading.Thread(target=lambda: asyncio.run(self.run(program)), daemon=True).start()
 
     async def run(self, program):
         import httpx2
@@ -240,10 +325,12 @@ class Story:
         patient = create_mcp_http_client(timeout=httpx2.Timeout(30, read=None))  # a call that times out would stop the arm
         try:
             async with Client(streamable_http_client(f"http://127.0.0.1:{self.layout['port']}/mcp", http_client=patient)) as server:
-                await server.call_tool("run", dict(program=program))
+                self.tell(0, (await server.call_tool("run", dict(program=program))).content[0].text)
         except Exception:
-            self.add("state", "the server didn't answer")
-        self.sending = False
+            self.tell(0, "the server didn't answer")
+        self.end()
+
+    # --- what the server says ---
 
     def listen(self):
         while True:
@@ -260,11 +347,12 @@ class Story:
             elif data:
                 self.hear(sender, json.loads(data))
             status = self.where()
-            if status[0] != self.status[0] and status[0] in ("off", "lost", "stopped"):
-                self.add("state", dict(off="the server has gone", lost="arm disconnected", stopped="somebody stopped it")[status[0]])
+            if status[0] != self.status[0] and status[0] in ("off", "lost"):
+                self.add("state", dict(off="the arm's server has gone", lost="the arm has lost its cable or its power")[status[0]])
             self.status = status
             down = self.down if time.monotonic() - self.pressed_at < .3 else []
-            self.message = json.dumps(dict(status=status, down=down, right=self.right, state=self.was, spots=self.spots[-80:], sending=self.sending, quick=self.quick, key=status[0] == "typing" and wanted(self.was["typing"])))
+            self.message = json.dumps(dict(status=status, down=down, right=self.right, state=self.was, spots=self.spots[-80:], awake=self.awake, busy=bool(self.turn), now=time.time(),
+                                           key=status[0] == "typing" and wanted(self.was["typing"])))
             self.n += 1
 
     def hear(self, sender, s):
@@ -274,53 +362,87 @@ class Story:
         if sender != self.sender:
             if time.monotonic() - self.at < LATE and (self.layout["real"] or not s["real"]):
                 return  # of two servers it follows the first, or the real arm's
-            self.sender, self.layout, self.was, self.spots = sender, None, None, []
+            self.sender, self.layout, self.was, self.spots, self.running = sender, None, None, [], None
             self.begin()
+            if self.awake:
+                self.orders.put(None)  # those layers are the old server's: they get ready anew with the next order
         if "keys" in s:
             self.layout, self.lent = s, (s["camera"], time.monotonic())
         elif self.layout:
             self.at, s = time.monotonic(), self.layout | s
             if "typing" in s:
                 s["typing"] |= {k: s[k] for k in ("keys", "signs", "at")}
-            self.see(s)
+            with self.lock:
+                self.see(s)
             self.was = s
 
     def where(self):
-        """The arm's state now: (which, in a word, what somebody has to do)."""
+        """The arm's state now: (which, in a word, what somebody has to do, and an order that says they have)."""
         s = self.was
         if not s or time.monotonic() - self.at > LATE:
-            return "off", "offline", ""
-        said, last = " ".join(s["said"]), s["said"][-1] if s["said"] else ""
+            return "off", "offline", "", ""
+        said, last, go = " ".join(s["said"]), s["said"][-1] if s["said"] else "", "go on" * s["names"]
+        what, lines = s["steps"][1][-1][1:] if s["steps"][1] else ("", [])
+
+        def you(what):
+            return "you", "waiting", what, ""
         if not s["up"]:
-            return "lost", "offline", "check the arm's USB cable and its power"
+            return "lost", "offline", "Check the arm's USB cable and its power.", ""
         if s["stopped"]:
-            return "stopped", "stopped", "send a text, or tell Claude to go on"
+            return "stopped", "stopped", "Say what next, or let it go on with that." if go else "Send a text, or tell Claude to go on.", go
         if s["button"]:  # it may have said what for
-            return "you", "waiting", last.removeprefix("watch: ") if s["button"][1].startswith(("Go on", "Done")) else ""
+            if not s["button"][1].startswith(("Go on", "Done")):
+                return you("What it goes for is marked in the picture.")
+            return you(sentence(last.removeprefix("watch: ")) or "Is the way clear? It moves as soon as you press this.")
         if not s["busy"]:
-            return ("bumped", "bumped", "look what it hit, then send a text or tell Claude") if s["bumped"] else ("ready", "ready", "")
+            if s["bumped"]:
+                return "bumped", "bumped", "It ran into something. Look what it hit, and clear the way.", go
+            return ("thinking", "thinking", "", "") if self.turn else ("ready", "ready", self.asks, "done, go on" * s["names"])
         if last.endswith("et go of it now"):
-            return "moving", "moving", "let go of it now"
+            return you("Let go of it now.")
+        if what == "hold it out":
+            return you(re.sub(".*pull at (.*) now", r"Pull at \1, and it lets go.", last))
+        if lines and lines[-1].startswith("There is a hand"):
+            return you("Take your hand out of the arm's reach, and it goes on.")
         if "show it where the keys are" in said:
             left = [key for key in ("1", "-", "Z", "/", "space") if f"write: got {'the space bar' if key == 'space' else key}." not in said]
-            return "you", "waiting", f"press {'  '.join(left)} with its tip"
+            return you(f"Press {'  '.join(left)} with its tip.")
         if "click where this should go" in said:
-            return "you", "waiting", "turn on Sticky Keys: press Shift five times" if {*s["typing"]["text"]} & {*s["signs"]} and not s["typing"]["sticky"] else "click where the text goes, then press the right arrow key"
-        return ("typing", "typing", "") if last == "write: typing now" else ("moving", "moving", "")
+            return you("Turn on Sticky Keys: press Shift five times." if {*s["typing"]["text"]} & {*s["signs"]} and not s["typing"]["sticky"] else "Click where the text goes, then press the right arrow key.")
+        return ("typing", "typing", "", "") if last == "write: typing now" else ("moving", "watching" if what == "watch the desk" else "moving", "", "")
 
     def see(self, s):
         """What is new in s, against the one before it."""
-        was = self.was or dict(program="", said=[], typing=None, points=[], busy=False)
-        if s["busy"] and (not was["busy"] or s["program"] != was["program"]):  # another program: the page starts anew
-            self.events, self.runs = [], self.runs + 1
-        same = len(os.path.commonprefix([s["said"], was["said"]]))
-        for line in s["said"][same:]:
-            if line := short(line):
-                self.add("said", line)
-        if s.get("points") and s["points"] != was.get("points"):
-            self.add("aim", "aims " + " → ".join(f"{p[2]:.0f} mm ahead, {abs(p[3]):.0f} {'left' if p[3] > 0 else 'right'}" for p in s["points"] if p[2:]))
+        was = self.was or dict(busy=False)
+        if s["busy"] and (not self.running or s["run"] != self.running[2]):  # another program: the order's, or somebody else's, like Claude's in a terminal
+            mine = self.turn and self.turn["parts"] and not self.turn["parts"][-1]["over"]
+            entry = self.turn if mine else self.add("program", "", part(None, s["program"]))
+            entry["began"] = entry["began"] or s["run"]
+            self.running = entry, entry["parts"][-1], s["run"]
+        if self.running and (s["busy"] or was["busy"]):
+            entry, p, _ = self.running
+            (n, steps), new = s["steps"], dict(facts=s["facts"])
+            new["steps"] = p["steps"][:n] + [[since, what, "\n".join(filter(None, map(short, said))), any(map(WRONG.search, said))]
+                                             for since, what, said in steps if said or time.time() - since > .3]
+            if entry["kind"] == "program":
+                new |= dict(code=s["program"], over=None if s["busy"] else time.time())
+                entry["ended"] = new["over"]
+            if any(p[k] != v for k, v in new.items()):
+                p |= new
+                self.touch(entry)
         if (t := s.get("typing")) and (before := was.get("typing")):
             self.typing(before, t)
+
+    def add_row(self, kind, text):
+        """What came of a key, under the program that types."""
+        row = dict(kind=kind)
+        self.running[1]["rows"].append(row)
+        self.change(row, text)
+        return row
+
+    def change(self, row, text):
+        row["text"] = text
+        self.touch(self.running[0])
 
     def typing(self, was, t):
         now, m = time.monotonic(), t["map"] and np.array(t["map"])
@@ -330,7 +452,7 @@ class Story:
             return
         if was["map"] is None:
             self.spots = []
-            return self.add("map", f"worked out all {len(t['keys'])} keys, {np.linalg.norm(m[:, 1]):.1f} mm apart")
+            return self.add_row("map", f"worked out all {len(t['keys'])} keys, {np.linalg.norm(m[:, 1]):.1f} mm apart")
         key, keys = wanted(was), went(was, t)
         if keys and key:
             odd, last = {*keys} - {key} or {key}, {*self.down}
@@ -338,17 +460,17 @@ class Story:
             self.down, self.right = keys, keys == [key]
             if not self.right:
                 twice = odd in (last, {key})  # the one before once more, as the finger lifts, or this one two times
-                self.miss, self.row = self.add("wrong", f"{call(min(odd))} came twice" if twice else f"pressed {call(key)}, hit {' and '.join(map(call, keys))}" + " instead" * (key not in keys)), None
+                self.miss, self.row = self.add_row("wrong", f"{call(min(odd))} came twice" if twice else f"pressed {call(key)}, hit {' and '.join(map(call, keys))}" + " instead" * (key not in keys)), None
             elif key == "\b" and self.miss:
                 self.change(self.miss, self.miss["text"].removesuffix(" · took it back") + " · took it back")
             elif key not in ("\b", "shift"):
-                self.row = self.row or self.add("typed", "")
+                self.row = self.row or self.add_row("typed", "")
                 self.change(self.row, self.row["text"] + t["there"][-1])
         if t["slip"] != was["slip"]:  # the finger was all the way down: typist.py takes in a fifth of how far that was from the key's middle
             down = now - self.pressed_at < .1
             if at := self.pressed if down else key:
                 if not down:
-                    self.miss, self.row = self.add("wrong", f"pressed {call(at)}, nothing went down"), None
+                    self.miss, self.row = self.add_row("wrong", f"pressed {call(at)}, nothing went down"), None
                 off = np.linalg.solve(np.array(was["map"])[:2, 1:], 5 * (np.array(t["slip"]) - was["slip"]))
                 self.spots.append([*(off + t["keys"][at][:2]), down and self.right])
         if t["map"] != was["map"]:
@@ -382,13 +504,15 @@ def site(webcams, story):
                 threading.Thread(target=story.stop).start()  # goes on when the page is closed right after it
             elif "order" in what:
                 story.order(what["order"].strip()[:1000])
+            elif "drop" in what:
+                story.drop(what["drop"])
             elif "write" in what:
                 story.write(what["write"], what["moved"])
             else:
                 story.send(what["go"])
 
     async def show(ws):
-        seen, sent, told, was, run = 0, {}, 0, None, None
+        seen, sent, told, was = 0, {}, 0, None
         while True:
             if (now := [(w.wrong, w.keys, w.lent) for w in webcams.values()]) != was:
                 was = now
@@ -396,10 +520,9 @@ def site(webcams, story):
             if story.n != seen:
                 seen = story.n
                 await ws.send_text(story.message)
-            new = [e for e in story.events if e["n"] > told]
-            if new or story.runs != run:
-                told, run = max([told, *(e["n"] for e in new)]), story.runs
-                await ws.send_json(dict(events=new, run=run))
+            if new := [e for e in story.talk if e["n"] > told]:
+                told = max(e["n"] for e in new)
+                await ws.send_json(dict(talk=new))
             for i, (n, frame) in enumerate([*((w.n, w.frame) for w in webcams.values()), (story.pictures, story.picture), (story.wrists, story.wrist)]):
                 if n and sent.get(i) != n:
                     sent[i] = n

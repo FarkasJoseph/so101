@@ -68,7 +68,7 @@ def gather(a, b, goal):
 gather("pen", "ruler", "cup")
 keep(gather)
 
-Use the run tool, and pixels, only where that can't work. At the end say in one short sentence what came of it."""
+Use the run tool, and pixels, only where that can't work. At the end say in one short sentence what came of it. If the person has to do something now, say that last, in a sentence that begins with "Please"."""
 
 
 class Gone(Exception):
@@ -87,7 +87,7 @@ class Half:
         self.news = []  # what has happened since it was last asked
 
     def ask(self, text, tell=None):
-        """tell(layer, program): hears of the programs that it runs by itself."""
+        """tell: do()'s. It hears what this one thinks, and which programs it runs by itself."""
         self.p.stdin.write(json.dumps(dict(type="user", message=dict(role="user", content="\n\n".join([*self.news, text])))) + "\n")
         self.p.stdin.flush()
         self.news = []
@@ -99,9 +99,12 @@ class Half:
                 return said["result"]
             if said["type"] == "user" and tell:  # what a program of its came to: it thinks on
                 tell(2)
-            for part in said["message"]["content"] if said["type"] == "assistant" else []:
-                if program := part.get("input", {}).get("program"):
-                    tell(2, program)
+            for part in said["message"]["content"] if said["type"] == "assistant" and tell else []:
+                if words := (part.get("thinking") or part.get("text") or "").strip():
+                    tell(2, words)
+                    tell(2)
+                elif part["type"] == "tool_use":
+                    tell(2, program=part["input"].get("program") or part["name"].split("__")[-1] + "()")
                     tell(0)
         raise Gone("Claude has ended")
 
@@ -123,18 +126,18 @@ async def knows(arm):
 
 
 async def do(arm, quick, slow, tell, order):
-    """tell(layer) says that this one is at work now, and tell(layer, text) what came of it."""
+    """tell(layer) says that this one is at work now, and tell(layer, text) or tell(layer, program=...) what came of it."""
     began, ask = time.monotonic(), order
 
-    def say(layer, text=None):
-        tell(layer, text, time.monotonic() - began)
+    def say(layer, text="", program=""):
+        tell(layer, text, program, time.monotonic() - began)
     for _ in range(3):
         say(1)
         answer = await asyncio.to_thread(quick.ask, ask)
         program = program_in(answer)
         if LOOK in program:
             break
-        say(1, program or answer)
+        say(1, program=program) if program else say(1, answer)
         if not program:
             if "<" not in answer:  # "You're welcome."
                 return
@@ -151,18 +154,18 @@ async def do(arm, quick, slow, tell, order):
     say(1, "can't do that with its moves")
     say(2)
     said = await asyncio.to_thread(slow.ask, order, say)
-    say(2, said)
     quick.news += [f"(The slow half took that over. It says: {said})", *await knows(arm)]
 
 
 @contextlib.asynccontextmanager
 async def layers(port, tell):
-    """Gets all three ready. Gives two functions: one takes an order and sees to it, the other stops the arm. tell(layer, text, seconds): see do()."""
+    """Gets all three ready. Gives two functions: one takes an order and sees to it, the other stops the arm. tell(layer, text, program, seconds): see do()."""
     url = f"http://127.0.0.1:{port}/mcp"
     patient = create_mcp_http_client(timeout=httpx2.Timeout(30, read=None))  # a call that times out would stop the arm
     async with Client(streamable_http_client(url, http_client=patient)) as arm:
         quick = Half("haiku", QUICK)
-        slow = Half("opus", SLOW, "--mcp-config", json.dumps(dict(mcpServers=dict(arm=dict(type="http", url=url, timeout=3600000)))), "--allowedTools", "mcp__arm")
+        slow = Half("opus", SLOW, "--mcp-config", json.dumps(dict(mcpServers=dict(arm=dict(type="http", url=url, timeout=3600000)))), "--allowedTools", "mcp__arm",
+                    "--thinking-display", "summarized")  # or its thoughts come empty. Claude's own SDK has it as `display`
         await asyncio.gather(*[asyncio.to_thread(half.ask, "Nobody is there yet.") for half in (quick, slow)])  # their first answer takes seconds
         quick.news += await knows(arm)
         yield functools.partial(do, arm, quick, slow, tell), functools.partial(arm.call_tool, "stop", {})
@@ -174,8 +177,8 @@ async def main():
     ap.add_argument("--port", type=int, default=8013)
     args = ap.parse_args()
 
-    def tell(layer, text, seconds):
-        if text:
+    def tell(layer, text, program, seconds):
+        if text := program or text:
             print(f"{seconds:5.1f} s  {layer}  " + text.strip().replace("\n", "\n            "), flush=True)
     async with layers(args.port, tell) as (do, stop):
         if args.order:
