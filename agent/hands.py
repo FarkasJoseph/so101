@@ -561,7 +561,7 @@ class Hands:
     def twist(self, deg):
         """Turns what it holds on the spot, or goes back round what it has just let go of. The wrist's axis goes past the middle between the fingers, so the
         whole arm moves along. Returns how far it got (deg)."""
-        q, held = self.at(), self.holding()
+        q, held = read_arm(self.bus), self.holding()  # where it really is: the jaws may have pulled it to one side
         wide = held.wide if held else self.wide or self.width()
         middle, pitch, was = self.kin.fk(q)[0] + (wide / 2 + FINGER) * self.turn()[:, 0], self.kin.pitch(q), q[4]
         clear = 0 if held else np.clip((self.width() - wide) / 2, 0, 8)  # the finger that stays still touches what it let go of, and would drag it back

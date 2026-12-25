@@ -131,7 +131,7 @@ about(name, note, size=None, word=None)  Remember a thing: in a sentence what on
 HAND = """
 
 For what move() and job() can't do, a program for run_by_name has the gripper itself. Places are mm from the middle of the arm's base, x ahead, y to its
-left and z over the desk, for the middle between the ends of its two fingers.
+left and z over the desk, for the middle between the ends of its two fingers, as far open as they are then: so open them first.
 
 outline(name, at=None, wrist=False)  How a thing lies: a dict of x, y, long, wide, high, and turn: the direction of its long side, deg from x towards y, and to its
                          thin end if it has one, like the blades of scissors. wrist: by the wrist's camera, from 10 cm over the thing: go there first
