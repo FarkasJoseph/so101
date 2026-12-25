@@ -10,6 +10,7 @@
 It uses your Claude Code login, for both of them.
 """
 import argparse
+import ast
 import asyncio
 import contextlib
 import functools
@@ -98,7 +99,12 @@ class Half:
 
 def program_in(text):
     """Without what it may have said around it."""
-    return (re.findall(r"```(?:python)?\n(.*?)```", text, re.S) or [text])[-1].strip()
+    lines = (re.findall(r"```(?:python)?\n(.*?)```", text, re.S) or [text])[-1].strip().splitlines()
+    for i in range(len(lines)):
+        with contextlib.suppress(SyntaxError):
+            ast.parse(program := "\n".join(lines[i:]).strip())
+            return program
+    return text
 
 
 async def knows(arm):

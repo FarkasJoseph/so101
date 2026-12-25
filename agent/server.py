@@ -112,7 +112,8 @@ take(name, at=None)      Only take hold of it. at: the pixel it is near, for whe
 put(where, name2, at=None, turn=None)  Put down what it took. turn: exactly how far to turn it, deg anticlockwise
 keep(f)                  Keep a function of this program, for all later ones: the look tool lists them. For what may be asked for again: write it with
                          names as its parameters and one line that says what it does, call it, and keep it once it has worked
-about(name, note, size=None)  Remember a thing: in a sentence what one has to mind with it, and its three sides in mm if you know them
+about(name, note, size=None, word=None)  Remember a thing: in a sentence what one has to mind with it, its three sides in mm if you know them, and another
+                         word for it if find() doesn't know it by its name. "keychain" may work where "compass" does not
 
 What those can't do, the gripper can. Places are mm from the middle of the arm's base, x ahead, y to its left and z over the desk, for the middle
 between the ends of its two fingers:
@@ -685,9 +686,9 @@ class Robot:
         (self.moves / f"{skill.__name__}.py").write_text(source[skill.__name__] + "\n", "utf-8")
         self.say(f"keep: it knows {skill.__name__} from now on")
 
-    def about(self, name, note, size=None):
+    def about(self, name, note, size=None, word=None):
         known = self.names.met.setdefault(name, {})
-        known.update(note=note, size=size or known.get("size"))
+        known.update(note=note, size=size or known.get("size"), word=word or known.get("word"))
         self.things.write_text(json.dumps(self.names.met), "utf-8")
         self.say(f"about: it remembers the {name}")
 

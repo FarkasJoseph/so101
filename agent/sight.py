@@ -68,7 +68,7 @@ class Sight:
         self.inside = (np.hypot(self.x, self.y) < 330) & (self.x > 0)
         self.im, self.before = None, None  # the picture that it knows all about, and the one from a second ago
         self.held = None  # where the arm has hold of something (mm): that can look like a hand
-        self.met = {}  # {name: dict(note, size: its three sides (mm), grips)}, of the things that it knows something about
+        self.met = {}  # {name: dict(note, size: its three sides (mm), word: what the finder knows it by, looks, grips)}, of the things it knows something about
 
     def look(self, im, eye):
         """Takes a new picture in, unless nothing has changed on the desk. Returns whether it did."""
@@ -151,8 +151,8 @@ class Sight:
         with self.other(im, self.eye):
             if self.reaching():
                 return "there is a hand in the arm's reach"
-            now, there = [m for s, m in self.all(name) if s > SURE] if isinstance(name, str) else [], grow(was.seen, 8)
-            if now and all((m & there).sum() < .75 * m.sum() for m in now):
+            now, there = [m for s, m in self.all(name) if s > SURE] if isinstance(name, str) else [], grow(was.seen, 4)
+            if now and all((m & there).sum() < .6 * min(m.sum(), was.seen.sum()) for m in now):  # it may outline only a part of it, one time or the other
                 return f"the {name} has moved"
 
     def glance(self, im, eye):
@@ -164,7 +164,7 @@ class Sight:
     def all(self, name):
         """[(how sure, outline)] of what that name fits, the surest first."""
         if name not in self.known:
-            x = self.words(text=[name], return_tensors="pt").to("cuda")
+            x = self.words(text=[self.met.get(name, {}).get("word") or name], return_tensors="pt").to("cuda")
             with torch.inference_mode():
                 out = self.sam(vision_embeds=self.seen, input_ids=x.input_ids, attention_mask=x.attention_mask)
             got = self.words.post_process_instance_segmentation(out, threshold=HARDLY, mask_threshold=.5, target_sizes=[self.eye.size[::-1]])[0]
