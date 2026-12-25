@@ -57,6 +57,9 @@ it has to say so.
 
 ## What changes
 
+`Now` and `Today` below are from 05:15 on 25 December. Since then the arm rounds its corners, watches the desk with every picture of the camera, takes words in the
+middle of a job, and keeps a diary.
+
 | Now | Verdict | Instead |
 |---|---|---|
 | Three layers, each waking the next only at its end | keep | and count how often each one is woken |

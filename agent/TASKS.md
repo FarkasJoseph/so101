@@ -5,7 +5,7 @@ Easiest first, researched on Christmas Eve and checked by a sceptic. "Now" is wh
 | | Say | You need | Now | Odds |
 |---|---|---|---|---|
 | 1 | `put the eraser on the note and the compass behind the scissors, and keep it like that` | what's on the desk | Works in simulation while somebody meddles. On the real arm it has done such a job once through, without the "keep" | 85% once, 50% for ten rounds with somebody meddling |
-| 2 | `remember how everything lies`, make a mess, `put everything back where it was` | what's on the desk | Worked on the real arm at 00:21, 3 of 4 things at the first try. Faster and more exact since | 60% for all four within 1 cm |
+| 2 | `remember how the eraser, the scissors, the compass and the glue stick lie`, make a mess, `put everything back where it was` | what's on the desk | Worked on the real arm at 00:21, 3 of 4 things at the first try. Faster and more exact since | 60% for all four within 1 cm |
 | 3 | `which way is north? point the scissors there` | compass, scissors | Not tried. It has to read the dial from 3 cm up or more, because the gripper's motor pulls the needle. Check it with your phone | 65% |
 | 4 | `hand me the scissors, handles first` | taped blades | Worked with the eraser on the real arm at the first try, in 17 s. Pull a little, and it lets go | 70% |
 | 5 | `let's play noughts and crosses` | a taped 15 x 15 cm sheet, five corks or bricks, five coins | 12 games without a loss in simulation | 65% for a game without help |
@@ -14,7 +14,7 @@ Easiest first, researched on Christmas Eve and checked by a sceptic. "Now" is wh
 | 8 | `draw a house on this card and sign it` | a felt pen pushed through a cork, a tape roll as its stand, a taped A6 card | It can draw lines in simulation, 0.2 mm off. Never held a pen | 55% for a house, 35% for a name |
 | 9 | `glue the cork onto the card and show me that it holds` | glue stick without its cap, standing in a tape roll | It can press down until something stops it, in simulation | 50% |
 | 10 | `put the compass in the drawer and shut it` | a small chest, taped down | One showing was enough in simulation, 13 of 13 | 45% |
-| 11 | `set these up like dominoes and knock the first one over` | five Jenga blocks | Not tried | 25% |
+| 11 | `set these up like dominoes and knock the first one over` | five Jenga blocks | 10 of 10 times in simulation. Never on the real arm | 25% |
 | 12 | `make a birthday card` | everything from 8 and 9 | For January | 10% |
 
 New since that list: `unscrew the candle's lid`. The arm grips a lid of 76 mm and turns it, but somebody has to hold the jar.
