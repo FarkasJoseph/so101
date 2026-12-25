@@ -115,9 +115,9 @@ job((name, where, name2, turn), ..., keep=0)  Sees to it that all of those are s
                          many minutes more it sees to it that they stay so, whatever people do
 find(name)               The pixels in the middle of all things of that name, in a new picture: [(x, y), ...]
 lies(name, where, name2, turn=None)  Is it so? In a new picture
-room(wide, x=220, y=0)   The pixel in the middle of an empty place for something that wide, the one nearest to (x, y), all in mm
-changed(seconds)         Wait until somebody has changed something on the desk and it is quiet again, but at most that long. Returns the pixels around
-                         which it did, or []
+room(wide, x=220, y=0)   The pixel in the middle of an empty place for something that wide, the one nearest to (x, y) that is 20 cm or more from the base
+changed(seconds)         Wait until somebody has changed something on the desk and it is quiet again. Returns the pixels around which it did, or [] after
+                         that long. With the arm folded away, or it takes the arm for a change
 take(name, at=None)      Only take hold of it. at: the pixel it is near, for when there are several
 put(where, name2, at=None, turn=None)  Put down what it took. turn: as for move()
 give(name)               Hold it out to somebody on the arm's left, and let go when they pull at it
@@ -624,14 +624,10 @@ class Robot:
                     raise Upset(why)
 
     def replan(self, why, plan):
-        """After an Upset the arm holds still until nobody's hand is there any more. Then it goes on from where it is, or if it hides too much there, from home."""
+        """After an Upset the arm goes home and looks from there: what it holds would hide a hand that is near it."""
         self.say(f"It stopped on the way, because {why}")
-        self.fresh(fold=False)
-        try:
-            return plan()
-        except Refused:
-            self.fresh()
-            return plan()
+        self.fresh()
+        return plan()
 
     def take(self, name, at=None):
         for last in (False, False, True):
@@ -716,26 +712,29 @@ class Robot:
         end = clock() + 60 * keep
         while True:
             try:
+                if self.hands.holding():  # it couldn't put that there the last time
+                    self.put("at", self.room(100))
                 self.make(facts)
             except Refused as no:
-                if not keep or self.hands.holding():
+                if not keep:
                     raise
                 self.say(f"{no}. It waits until something changes")  # somebody may be using it
+                self.last = self.camera()  # or it would take itself for the change
             if not self.news(end - clock()):
                 return
 
     def make(self, facts):
         """Goes round until they are all so in the same picture, whatever happens in between: a move can undo another one, and so can a person."""
         tries, aside = [0] * len(facts), set()
-        while wrong := {i: at for i, f in enumerate(facts) if (at := not f[0]() if callable(f[0]) else self.fresh().wrong(*f))}:
+        while wrong := [(i, at) for i, f in enumerate(facts) for at in ([None] * (not f[0]()) if callable(f[0]) else self.fresh().wrong(*f))]:
             # one that can't be done yet may have to wait for another, and if they all wait, one has to get out of the way
-            for i, away in [(i, False) for i in sorted(wrong, key=lambda i: tries[i])] + [(i, True) for i in wrong if i not in aside and wrong[i] is not True]:
+            for (i, at), away in [(w, False) for w in sorted(wrong, key=lambda w: tries[w[0]])] + [(w, True) for w in wrong if len(wrong) > 1 and w[0] not in aside and w[1]]:
                 name, *rest = facts[i]
                 try:
                     if callable(name):
                         rest[0]()
                     else:
-                        self.move(self.names.one(name), *(("away from", wrong[i]) if away else rest), at=None if wrong[i] is True else wrong[i])
+                        self.move(self.names.one(name), *(("away from", at) if away else rest), at=at)
                     break
                 except Refused as no:
                     why = no
@@ -753,14 +752,14 @@ class Robot:
     def practice(self, name):
         """Takes it and puts it elsewhere, each time turned another way, until that has worked three times in a row. So it finds out which grips hold."""
         for turn in (0, 60, 120, 30, 90, 150):
-            where, = self.find(name)
+            where = self.names.pixel(self.fresh().find(name).at)
             try:
                 self.move(name, "away from", where, turn)
             except Refused as no:
                 if self.hands.holding():
                     raise
                 self.say(f"{no}. Another way")
-            held = [grip[-1] for grip in self.names.met[name]["grips"]]
+            held = [grip[-1] for grip in self.names.met.get(name, {}).get("grips", [])]
             if held[-3:] == [True] * 3:
                 return self.say(f"practice: it can handle the {name} now. It has held {sum(held)} of {len(held)} times")
         raise Refused(f"practice: it can't handle the {name} yet, it has held {sum(held)} of {len(held)} times")
@@ -841,14 +840,19 @@ class Robot:
     def give(self, name):
         self.take(name)
         thin = self.names.took.thing.way()[0] - self.hands.held.turn  # its thin end points back to the arm then, like the blades of scissors
-        self.reach(*GIVE, np.clip(turned(180 - thin), self.hands.kin.lo[4] + 1, self.hands.kin.hi[4] - 1))
+        x, y, z, tilt = GIVE
+        there = self.hands.pose((x, y), z, tilt, np.clip(turned(180 - thin), self.hands.kin.lo[4] + 1, self.hands.kin.hi[4] - 1), self.hands.held.wide)
+        self.aim("hold it out", self.pixel(x, y, z))
+        try:
+            self.hands.run(alongside(self.hands.reach(there), self.mind(None, None, -np.inf)))
+        except Upset:  # their hand is there already: then right where it is
+            pass
         self.say(f"give: somebody can pull at the {name} now")
         if not self.hands.run(self.hands.tug(60)):
             self.put("at", self.room(100))
             return self.say(f"give: nobody took the {name}, so it lies on the desk again")
         self.jaws(min(50, self.hands.held.wide + 15))
-        self.fresh(fold=False)  # until their hand is gone
-        self.say(f"give: somebody has the {name} now")
+        self.say(f"give: somebody pulled at the {name}, and it let go")
 
     def snap(self, wrist=False):
         self.close = self.carried() if wrist and self.sits else self.close

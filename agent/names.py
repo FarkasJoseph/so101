@@ -240,14 +240,12 @@ class Names(Sight):
         return name.removeprefix("every ").removeprefix("all ")
 
     def wrong(self, name, where, other, turn=None):
-        """The pixel of what doesn't lie like that, if anything. True if it can't tell. name: also "every pen"."""
+        """The pixels of all that doesn't lie like that. [None] if it can't tell. name: also "every pen"."""
         one = self.one(name)
         try:
-            for thing in one != name and self.things(one) or [self.find(one)]:
-                if not self.so(one, where, other, turn, at := self.pixel(thing.at)):
-                    return at
+            return [at for thing in one != name and self.things(one) or [self.find(one)] if not self.so(one, where, other, turn, at := self.pixel(thing.at))]
         except Refused:  # it can't see one of them, or not which. move() will say so, after the others
-            return True
+            return [None]
 
     def so(self, name, where, other, turn=None, at=None):
         """Does it lie there, and along `turn`?"""

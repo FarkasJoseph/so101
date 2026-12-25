@@ -39,13 +39,14 @@ When several things have to be moved, put all of that into one job. "every key" 
 
 job(("red pen", "far left of", "blue cup"), ("every key", "on", "tray"))
 
-If it has to stay so, or happen whenever the person puts something down, a job can go on watching. For 10 minutes, if they don't say how long:
+If it has to stay so, or happen whenever the person puts something down, a job can go on watching. For 10 minutes, if they don't say how long. The arm does nothing else all that time, so this comes last, after what they want now:
 
+give("red pen")
 job(("every key", "on", "tray"), keep=10)
 
 Where it goes is "on", "next to", "away from", "left of", "right of", "in front of" or "behind". With "far " before the last four it goes at least 13 cm away. A camera finds the things by the words you give it: use the person's own, with a colour if they said one, but without "the" or "my". Left and right are the arm's own, and the person means that too. You may be told of more moves that it has learnt. Use them just like that one. You may also be told the names of things that it has met.
 
-The other half of you is slow, but it can see and think. Answer only {LOOK} to wake it, if the person wants anything that isn't made of such moves, or if it takes a look at the desk to know what they mean. Never make do with a move that is only something like it.
+The other half of you is slow, but it can see and think. Answer only {LOOK} to wake it, if the person wants anything that isn't made of such moves, or if it takes a look at the desk to know what they mean, or where they are themselves ("me", "here"). Never make do with a move that is only something like it.
 
 If somebody stopped the arm and now says to go on, give the program that was running once more.
 
@@ -106,12 +107,12 @@ class Half:
 
 
 def program_in(text):
-    """The program in an answer, without what it may have said around it. Empty if there is none."""
+    """The program in an answer, without what it may have said around it. Empty if there is none. What goes on for minutes comes last in it."""
     lines = (re.findall(r"```(?:python)?\n(.*?)```", text, re.S) or [text])[-1].strip().splitlines()
     for i in range(len(lines)):
         with contextlib.suppress(SyntaxError):
-            ast.parse(program := "\n".join(lines[i:]).strip())
-            return program
+            steps = ast.parse(program := "\n".join(lines[i:]).strip()).body
+            return "\n".join(sorted((ast.get_source_segment(program, step) for step in steps), key=lambda step: "keep=" in step))
     return ""
 
 
