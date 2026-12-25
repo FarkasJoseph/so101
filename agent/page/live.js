@@ -163,7 +163,7 @@ const shown = new Map();  // id → { t: what live.py said last, li: the convers
 const BOTH = [$("#talk"), $("#how")];  // these follow what is new: see settle()
 const attach = ({ at, how }) => PHONE.matches ? at.after(how) : $("#how").append(how);
 PHONE.onchange = () => shown.forEach(e => e.how && attach(e));
-const doing = what => what.replace(/^(\w+?)e?\b/, (_, verb) => `${verb}${/^(put|grab)$/.test(verb) ? verb.at(-1) : ""}ing`);  // "take the pen" would sound like an order to whoever reads it
+const doing = what => what.replace(/^(\w+?)e?\b/, (_, verb) => `${verb}${/^(put|grab)$/.test(verb) ? verb.at(-1) : ""}ing`).replace(/ look$/, " looking");  // "take the pen" would sound like an order to whoever reads it
 function lasting(from, to, el = make("time")) {  // tick() goes on with those that aren't over
   if (from && !to) el.dataset.from = from;
   else delete el.dataset.from, put(el, from && to - from > .05 ? secs(to - from) : "");

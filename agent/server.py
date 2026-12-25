@@ -552,7 +552,7 @@ class Robot:
 
     def fold(self, back=False):
         """Back over its own base, with what it carries. After it ran into something, it works itself loose first."""
-        self.begin("fold away")
+        self.begin("move out of the camera's way")
         h = self.hands
         if self.stuck and (not h.held or self.stuck > 1):
             h.run(h.loose())
@@ -623,9 +623,9 @@ class Robot:
         early = ", because it came down on something early" if tip - on > 8 else ""
         self.say(f"place: let go with the fingertips {max(0, round(tip - on))} mm over the spot{early}")
 
-    def fresh(self, fold=True):
-        """names.py, once it has seen the desk as it is now, without anybody's hand in the arm's reach. fold: with the arm out of the way."""
-        self.begin("fold away and look" if fold and np.abs(self.hands.at() - self.hands.home).max() > 1 else "look")
+    def fresh(self, fold=True, then=""):
+        """names.py, once it has seen the desk as it is now, without anybody's hand in the arm's reach. fold: with the arm out of the way. then: see begin()."""
+        self.begin("move out of the camera's way and look" if fold and np.abs(self.hands.at() - self.hands.home).max() > 1 else "look", then)
         if not self.eye:
             raise Refused("the camera isn't calibrated yet: calibrate() first")
         for i in range(100):
@@ -680,7 +680,7 @@ class Robot:
             return self.say(f"take: it still holds the {name}")
         self.unload()
         for last in (False, False, True):
-            self.fresh()
+            self.fresh(then=f"take the {name}")
             todo = self.names.plan(name, at)
             try:
                 return self.hold(todo, name, at)
@@ -742,12 +742,12 @@ class Robot:
     def move(self, name, where, other, turn=None, at=None):
         """turn: the direction it should lie along then, see Thing.way(). at: the pixel that the first thing is near, for when there are several like it."""
         for last in (False, False, True):
-            self.fresh()
+            self.fresh(then=f"take the {name}")
             todo = self.names.plan(name, at, (where, other), turn)
             try:
                 self.carry(todo, name, where, other, turn, at)
                 at = self.near
-                if self.fresh().so(name, where, other, turn, at):
+                if self.fresh(then="try again, if that isn't right").so(name, where, other, turn, at):
                     return self.say(f"move: in a new picture the {name} lies {where} the {other}")
                 why = Refused(f"move: in a new picture the {name} doesn't lie {where} the {other}" + " like that" * (turn is not None))
             except Refused as no:
@@ -815,7 +815,7 @@ class Robot:
         """[(which fact isn't so, the pixel of what lies wrong, or None if it can't tell)], from home. just: the one that it has seen to a moment ago. Then the arm
         needn't fold back in between: it looks from where it is, and leaves out that one and all that it may hide."""
         if just is None:
-            wrong = [(i, at) for i, f in enumerate(facts) for at in ([None] * (not f[0]()) if callable(f[0]) else self.fresh().wrong(*f))]
+            wrong = [(i, at) for i, f in enumerate(facts) for at in ([None] * (not f[0]()) if callable(f[0]) else self.fresh(then="move what isn't right yet").wrong(*f))]
             says = ["a check of its own" if callable(f[0]) else f"{f[0]} {f[1]} the {f[2]}" if isinstance(f[2], str) else f"{f[0]} in its place" for f in facts]
             was, now = dict(self.facts), [[fact, i not in dict(wrong)] for i, fact in enumerate(says)]
             same = "a check of", *(f"{f[0]} " for f in facts)
@@ -824,7 +824,7 @@ class Robot:
                 if not so and was.get(fact, False) is not False:  # None: moved since the last look
                     self.say(f"job: not so any more: {fact}. It puts that right" if was[fact] else f"job: not so yet: {fact}. Trying again")
             return wrong
-        names = self.fresh(fold=False)
+        names = self.fresh(fold=False, then="look once more from out of the way")
         return [(i, at) for i, f in enumerate(facts) if i != just and not callable(f[0]) for at in names.wrong(*f) if at is not None and not names.hides(f[0], at) and not names.hides(f[2])]
 
     def go_on(self, name, where, other, turn=None, at=None):
