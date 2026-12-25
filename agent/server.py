@@ -377,7 +377,11 @@ class Robot:
 
     def answer(self, tool, asked=""):
         """What a tool sends back: what has been said, and a picture. Also goes in the log, in simulation with where things really are."""
-        self.calls, self.last = self.calls + 1, self.camera()
+        self.calls += 1
+        try:
+            self.last = self.camera()
+        except OSError as gone:  # with the picture before that, or nobody would hear of it
+            self.say(gone)
         picture, text, snaps, self.snaps = jpeg(self.last, 70 if self.snaps else 90), "\n".join(self.said)[-8000:], self.snaps[-4:], []  # over 1 MB it wouldn't get through
         for i, im in enumerate([picture, *snaps]):
             (self.log / f"{self.calls:03d}{f'_{i}' * (i > 0)}.jpg").write_bytes(im.data)

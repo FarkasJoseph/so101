@@ -66,7 +66,7 @@ SHORT = [  # what server.py and typist.py say, as short as the page wants it. No
     (r"write: (show it where|.*click where this should go|typing now|that's all of them).*|watch: .*press Done|job: all 0 .*", ""),
     (r"write: got (the space bar|.).*", r"shown \1"),
     (r"Somebody stopped the arm.*", "somebody stopped it"),
-    (r"(Line \d+: )?(I can't see any .*?) within reach\. This lies there: (.*)", lambda m: f"{m[2]}, only {m[3].count(';') + 1} things of these sizes and colours"),
+    (r"(Line \d+: )?(I can't see any .*?) within reach\. This lies there: (.*)", r"\2, only other things"),
     (r"called: that is the (.*) from now on", r"from now on that is the \1"),
     (r"keep: it knows (\w+) from now on: (.*)", r"for next time, to Haiku: \1, a new move. \2"),
     (r"about: it remembers the (.*?): (.*)", r"for next time, to Opus: about the \1: \2"),
@@ -84,11 +84,13 @@ ELSE = "It goes on below, with what you said next."
 SAYS = [  # and what the last line of a program comes to, for somebody who asked for it in words
     (r"(take|put|sink|jaws|stroke|twist|pick|place|push|The desk now):(?!.*(nothing|early|stuck)).*", "Done"),  # only if that went well
     (r"The program ended there, because somebody wants.*", ELSE),
+    (r"(Line \d+: )?(I can't see any .*? within reach)\. This lies there: .*", r"\2"),
     (r"(Line \d+: )?(.*)\. The (program ended there|next program first).*", r"\2"),
+    (r"(.*)\. It tries again soon", r"\1"),
     (rf"({MOVES}): ", ""),
 ]
 WRONG = re.compile("Trying again|Another way|tries again soon|ended there(?!, because somebody wants)|Somebody stopped|next program first|"
-                   "nothing between|nobody took|was stuck|Lost the arm")
+                   "nobody took|was stuck|Lost the arm")
 NEWS = {  # what quick.py puts in front of an order: how it begins, and what that is
     "(That ended with": "how the last program ended", "(Opus took": "Opus's last answer", "(The arm also knows": "the learnt moves",
     "(Things that": "the names of the things it has met", "(The person asked": "what Haiku ran before and how that ended", "It has met": "what is known about them",
@@ -208,7 +210,7 @@ def sentence(line):
 
 def outcome(said, facts, holds):
     """What a program came to, as an answer: its last line, or where all that it has moved is now. holds: whether the arm still has something in its jaws."""
-    lines = said.splitlines()
+    lines = [line for line in said.splitlines() if not line.startswith(("There is a hand", "It stopped on the way"))] or ["The desk now:"]
     if lines[-1].startswith("Somebody stopped the arm"):
         took = re.findall("^(?:take|pick|jaws): holding (the .*?|something) (?:where|about)", said, re.M)
         return f"Stopped, with {(took or ['something'])[-1] if holds else 'nothing'} in its jaws."
@@ -249,7 +251,7 @@ def plain(program, moves):
     calls = [n for step in steps if not isinstance(step, ast.FunctionDef) for n in ast.walk(step)
              if isinstance(n, ast.Call) and getattr(n.func, "id", "") in {"job", "back", *moves, *CALLS}]
     said = [*dict.fromkeys(map(words, sorted(calls, key=lambda n: (n.lineno, n.col_offset))))]
-    return ("; then " if any(": " in words for words in said) else ", then ").join(said[:4]) + ", and more" * (len(said) > 4) or "only work something out"
+    return ("; then " if any(": " in words for words in said) else ", then ").join(said[:4]) + ", and more" * (len(said) > 4) or program.strip().splitlines()[-1]
 
 
 def gist(got):
@@ -333,6 +335,11 @@ class Story:
             entry = self.add("order", text)
             if self.turn and self.into:
                 asyncio.run_coroutine_threadsafe(self.meanwhile(entry), self.loop)
+            elif re.fullmatch(r"\W*(please\W+)?stop\W*", text, re.I):  # something else moves the arm, or Haiku isn't awake yet: that can't wait in line
+                threading.Thread(target=self.stop).start()
+                entry |= dict(began=time.time(), answer="It has stopped.")
+                entry["ended"] = entry["began"]
+                self.touch(entry)
             else:
                 self.orders.put(entry)
 
@@ -423,7 +430,7 @@ class Story:
             last = turn["parts"][-1]["text"] if turn["parts"] else ""
             turn["by"] = turn["parts"][-1]["layer"] if last and not answer else 0  # whose words these are
             turn["answer"], turn["ended"] = answer or last or turn["answer"], time.time()
-            self.asks = (re.search(r"\bPlease\b.*", turn["answer"], re.S) or [""])[0]
+            self.asks = (turn["by"] and re.search(r"\bPlease\b.*", turn["answer"], re.S) or [""])[0]  # an outcome can have somebody's own "please" in it
             self.touch(turn)
 
     async def think(self):
@@ -509,7 +516,7 @@ class Story:
             if time.monotonic() - self.at < LATE and (self.layout["real"] or not s["real"]):
                 return  # of two servers it follows the first, or the real arm's
             self.gone()
-            self.sender, self.layout, self.was, self.spots, self.running = sender, None, None, [], None
+            self.sender, self.layout, self.was, self.spots, self.running, self.asks = sender, None, None, [], None, ""
             self.begin()
             if self.awake:
                 self.orders.put(None)  # those layers are the old server's: they get ready anew with the next order
@@ -550,7 +557,7 @@ class Story:
         if silent > LATE:  # on a busy PC it is only slow, and what stood there still holds
             return "late", *self.status[1:]
         said, last = " ".join(s["said"]), s["said"][-1] if s["said"] else ""
-        mine = [e["text"].removeprefix("go on: ") for e in self.talk if e["kind"] == "order" and e["began"] and e["text"] != "done, go on"]
+        mine = [e["text"].removeprefix("go on: ") for e in self.talk if e["kind"] == "order" and e["began"] and e["began"] != e["ended"] and e["text"] != "done, go on"]  # not what was only answered
         button = s["names"] and not self.turn and not self.question()
         go = f"go on: {mine[-1]}" if button and mine and (self.asks or self.broke_off()) else ""
         _, what, lines = s["steps"][-1]
@@ -574,11 +581,14 @@ class Story:
                 p = self.turn["parts"][-1:] or [part(1)]
                 return "thinking", f"{LAYERS[p[0]['layer']]} is thinking" if not p[0]["ended"] else "passing that on" if p[0]["steps"] else "starting", "", ""
             return ("you", "waiting for your answer", self.asks, "") if self.question() else ("ready", "ready", self.asks, "done, go on" if button else "")
+        asked = next((line for line in reversed(s["said"]) if line != "jaws: there is nothing between them"), "")
+        if asked.startswith("Please"):
+            return you(sentence(asked))
         if last.endswith("et go of it now"):
             return you("Let go of it now.")
         if lines and "pull at" in lines[-1]:
             return you(re.sub(".*pull at (.*) now", r"Pull at \1, and it lets go.", last))
-        if lines and lines[-1].startswith("There is a hand"):
+        if lines and "here is a hand in the arm's reach" in lines[-1]:
             return you("Take your hand out of the arm's reach, and it goes on.")
         left = [key for key in ("1", "-", "Z", "/", "space") if f"write: got {'the space bar' if key == 'space' else key}." not in said]
         if "show it where the keys are" in said and left:
@@ -588,7 +598,7 @@ class Story:
         if last == "write: typing now":
             return "typing", "typing", "", ""
         if what.startswith("watch"):
-            return you(sentence(last)) if last.endswith("tries again soon") else ("moving", "watching", "", "")
+            return you(sentence(short(last)) + " It tries again soon.") if last.endswith("tries again soon") else ("moving", "watching", "", "")
         return "moving", "moving" if time.monotonic() - self.moved < 1 else "looking" if what.endswith("look") else "holding still", "", ""
 
     def see(self, s):

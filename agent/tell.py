@@ -56,13 +56,18 @@ def layout(robot):
                 program=robot.program[:20000], offsets=kin.offsets, origin=kin.origin, keys=KEYS, signs=SHIFTED, at=t and t.at)
 
 
+def cut(line, most):
+    """Its beginning and its end: that is where it says what came of it."""
+    return line if len(line) <= most else line[:most - 60] + " ... " + line[-55:]
+
+
 def state(robot, heard, thread):
     h, t, page = robot.hands, robot.typist, robot.page
     busy, line = at_line(thread)
     s = dict(real=not robot.sim, up=robot.bus.is_connected, busy=busy, line=line, stopped=h.stopped, bumped=robot.stuck > 0,
-             button=(page.offer or [None])[0], said=[line[:500] for line in robot.said[-40:]], heard=heard,
+             button=(page.offer or [None])[0], said=[cut(line, 500) for line in robot.said[-40:]], heard=heard,
              run=robot.steps[0][0], facts=robot.facts, then=robot.then, holds=bool(h.held),  # and the last steps: the page has the ones before that
-             steps=[[since, what, [line[:300] + "..." * (len(line) > 300) for line in said[-8:]]] for since, what, said in robot.steps[-12:]])
+             steps=[[since, what, [cut(line, 300) for line in said[-8:]]] for since, what, said in robot.steps[-12:]])
     if t:
         s["typing"] = dict(text=getattr(t, "text", ""), there=getattr(t, "there", ""), shift=getattr(t, "shift", 0), map=t.map, slip=t.slip,
                            sticky=bool(t.keyboard.sticky()))
@@ -102,7 +107,7 @@ def tell(robot, thread):
                     program = robot.program
                     send(layout(robot))
                 send(state(robot, heard, thread))
-                live = [w and w.im for w in robot.webcams]
+                live = [w and time.monotonic() - w.at < 2 and w.im for w in robot.webcams]  # no old ones, as if they were from now
                 for name, im in zip((b"", b"w"), live if any(robot.webcams) else [robot.page.aimed[0]]):  # b"w": the one on the wrist
                     if im is not None and im is not False and not robot.blind and (again or shown.get(name) is not im and k % 3 == 0):
                         shown[name] = im
