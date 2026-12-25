@@ -12,6 +12,7 @@ from scipy.spatial.transform import Rotation
 
 SHOWN = [(130, -50, 0), (130, 0, 0), (130, 50, 0), (170, -30, 0), (170, 30, 0), (210, -50, 0), (210, 0, 0), (210, 50, 0), (250, -25, 0), (250, 25, 0),  # on the desk
          (150, -25, 70), (150, 35, 70), (220, -40, 70), (220, 0, 70), (220, 40, 70), (180, 0, 110)]  # mm from the base, deg to the left, mm up
+REACH = 400  # mm from the middle of the arm's base. The last 7 cm only with the gripper leaning
 CHANGED = 12  # how different two colours are: the eraser and the desk are 24 apart
 TURN = -90  # deg: the jaws side by side for a camera that faces the arm, the fixed finger on the picture's right. At 90 a wrist camera's plate hits the shoulder
 
@@ -36,7 +37,7 @@ class Eye:
 
     def reach(self):
         """The part of the picture that shows the desk in the arm's reach, as 0 and 1."""
-        ring = [(r * np.cos(a), r * np.sin(a)) for r, way in ((110, 1), (330, -1)) for a in np.radians(np.arange(-90, 91, 5))[::way]]
+        ring = [(r * np.cos(a), r * np.sin(a)) for r, way in ((110, 1), (REACH, -1)) for a in np.radians(np.arange(-90, 91, 5))[::way]]
         ring = self.pixel([(x, y, level(self.desk, x, y)) for x, y in ring])
         return cv2.fillPoly(np.zeros(self.size[::-1], np.uint8), [np.int32(ring)], 1)
 

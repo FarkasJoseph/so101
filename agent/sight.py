@@ -11,7 +11,7 @@ import numpy as np
 import torch
 from transformers import AutoModel, AutoModelForDepthEstimation, AutoProcessor
 
-from eyes import changes, level
+from eyes import REACH, changes, level
 from hands import Refused
 
 SAM, DEPTH = "vil-uob/sam3-litetext-s0", "depth-anything/Depth-Anything-V2-Small-hf"
@@ -72,7 +72,7 @@ class Sight:
         self.sam = AutoModel.from_pretrained(SAM, dtype=torch.float16).to("cuda").eval()
         self.depth = sim or AutoModelForDepthEstimation.from_pretrained(DEPTH, dtype=torch.float16).to("cuda").eval()
         self.x, self.y = np.mgrid[:SHAPE[0], :SHAPE[1]] - BASE[:, None, None]
-        self.inside = (np.hypot(self.x, self.y) < 330) & (self.x > 0)
+        self.inside = (np.hypot(self.x, self.y) < REACH) & (self.x > 0)
         self.im, self.before = None, None  # the picture that it knows all about, and the one from a second ago
         self.held = None  # where the arm has hold of something (mm): that can look like a hand
         self.met = {}  # {name: dict(note, size: its three sides (mm), word: what the finder knows it by, looks, grips)}, of the things it knows something about
