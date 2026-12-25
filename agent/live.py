@@ -510,6 +510,15 @@ def ours(scope):
             and h.get("sec-fetch-dest") not in ("iframe", "frame", "embed", "object"))
 
 
+class Files(StaticFiles):
+    """The browser asks each time whether they are still the same. Otherwise it goes on with some of the old ones for hours after an update."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 def site(webcams, story):
     async def feed(ws):
         await ws.accept()
@@ -565,7 +574,7 @@ def site(webcams, story):
 
     mimetypes.add_type("text/javascript", ".js")  # Windows may have another idea
     pages = Starlette(routes=[WebSocketRoute("/feed", feed), *(Route(f"/{which}.jpg", picture) for which in webcams), Route("/note", note, methods=["POST"]),
-                              Mount("/model", StaticFiles(directory=HERE.parent / "model")), Mount("/", StaticFiles(directory=HERE / "page", html=True))])
+                              Mount("/model", StaticFiles(directory=HERE.parent / "model")), Mount("/", Files(directory=HERE / "page", html=True))])
 
     async def app(scope, receive, send):
         if scope["type"] == "lifespan" or ours(scope):
