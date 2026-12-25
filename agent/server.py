@@ -626,8 +626,7 @@ class Robot:
                 way = until(lambda: seen and self.names.watch.sees(seen) and self.hands.tip()[2] > OVER - 20, self.hands.park(back))
                 return self.hands.run(alongside(way, self.mind(None, None, -np.inf)))
             except Upset as why:
-                self.say(f"It stopped on the way, because {why}")
-                self.calm()
+                self.upset(why)
                 self.fresh(fold=False)
 
     def cool(self):
@@ -740,10 +739,20 @@ class Robot:
                 look = self.looks.submit(self.names.reached, self.webcams[0].im)
             yield {}
 
+    def upset(self, why):
+        """After an Upset it waits until whoever it was is done. If SAM 3 sees no hand where the watcher did, only SAM 3 looks for hands for a while."""
+        self.say(f"It stopped on the way, because {why}")
+        look = None
+        if self.names.watch.hand:
+            self.wait(.2)  # a real one is further in by then
+            look = self.looks.submit(self.names.reached, self.webcams[0].im)
+        self.calm()
+        if look and not look.result():
+            self.names.watch.wrong()
+
     def replan(self, why, plan, name):
         """After an Upset: goes on at once if a hand has only passed by. Otherwise it gets out of the way, but only as far as it has to, looks again and goes on."""
-        self.say(f"It stopped on the way, because {why}")
-        self.calm()
+        self.upset(why)
         self.memory.did = None  # what else has moved since, somebody did
         if not self.names.hand and self.names.watch.untouched(name):
             return plan()
@@ -818,9 +827,6 @@ class Robot:
         while True:
             to, up, by = spot
             self.aim(down(where, name), self.pixel(*to), shapes=[("", self.names.line(self.names.landed(to, by)))], then=then)
-            if self.args.ask and self.names.watch and self.names.watch.fuller():  # while it waited for the button
-                spot = self.replan("something new lies on the desk", lambda: self.names.spot(where, name, at, turn), name)
-                continue
             try:
                 tip = self.hands.run(alongside(self.hands.place(to, up, by, stay), self.mind(name, self.names.find(name, at), up)))
                 break

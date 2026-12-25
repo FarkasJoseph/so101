@@ -25,7 +25,7 @@ SMALL = 320, 180  # it shrinks the pictures to that
 LATE = .05, .2  # s: how old a picture can be when it gets here. On the arm's own films it was .1 most of the time
 ROUND = 13  # pixels of such a picture that it leaves out around the arm: cables stick out, and high up the camera is off by a cm
 SURE = 3  # pictures in which something has to be so
-DOUBT = 60  # s for which it says nothing of hands, once SAM 3 has seen none where it did: the sun may be on the desk
+DOUBT = 60  # s for which it says nothing of hands, once SAM 3 has seen none where it did
 FAR, HAND = 8, 4500  # mm that a thing has to have gone, and mm2 of a hand that have to be in sight
 GRAIN, SAME = 9, .6  # how large a piece of the desk (cells across) shows its grain, and how well that has to fit the last look's (of 1). The bare desk does by .8 and more
 WIDE, HARD = 13, .3  # cells across, and how much brighter or darker than what is around: narrower or harder than that is a cable, or the edge of a shadow
@@ -181,12 +181,11 @@ class Watch:
         """How the desk is, by a new look, while the arm stands still. outlines: of all that lies there, on sight.py's map. hand: whether that look has seen one."""
         with self.lock:
             if self.hand and not hand:
-                self.mistaken, self.doubt = self.hands.held, self.hands.clock.perf_counter() + DOUBT
+                self.mistaken = self.hands.held
             if eye is not self.eye:
                 self.through(eye)
             open, _ = self.open([np.array(self.joints())])
             self.was[open], self.known, self.when = self.look(im, open)[open], self.known | open, self.hands.clock.perf_counter()
-            self.new = np.zeros(GRID, bool)  # where something has come to lie since
             small = [m[::MM, ::MM] for m in outlines]
             self.things = {i: Track(m, self.was) for i, m in enumerate(small) if (m & open).sum() > .5 * m.sum()}  # not the arm itself
 
@@ -227,7 +226,7 @@ class Watch:
             fits = grain & ~self.changed
             cv2.accumulateWeighted(now, self.was, .1, np.uint8(free & fits))  # the light changes slowly
             new = free & ~fits & (calm > 25) & ~self.strange & (theirs == 0)  # and cables come to lie elsewhere
-            self.was[new], self.new = now[new], self.new | new
+            self.was[new] = now[new]
 
     def grain(self, now, seen):
         """Where the desk shows the same grain as at the last look: a shadow doesn't hide it, but a hand does, whatever its colour. And where it had none."""
@@ -246,6 +245,10 @@ class Watch:
     def hand(self):
         """Is there one in the arm's reach?"""
         return sum(self.hand_in) >= SURE and self.when > self.doubt and not (self.mistaken and self.mistaken is self.hands.held)
+
+    def wrong(self):
+        """That was no hand: the sun may be on the desk, or the pictures come in late because the PC is busy."""
+        self.doubt = self.when + DOUBT
 
     def awake(self):
         if self.hands.clock.perf_counter() - self.when > 1:
@@ -276,11 +279,7 @@ class Watch:
 
     def untouched(self, name):
         """Does that thing lie as at the last look, and all else that is in sight, with no hand near it?"""
-        return not self.hand and self.sees(name) and not self.thing(name).left and not self.fuller(self.changed)
-
-    def fuller(self, also=False):
-        """Has something come to lie there since the last look? also: and there."""
-        return cv2.morphologyEx(np.uint8(self.new | also), cv2.MORPH_OPEN, ones(5)).any()  # cables are thinner
+        return not self.hand and self.sees(name) and not self.thing(name).left and not cv2.morphologyEx(np.uint8(self.changed), cv2.MORPH_OPEN, ones(5)).any()  # cables are thinner
 
     def run(self, camera):
         """For a thread of its own: every picture of that webcam, as soon as it is there."""
