@@ -983,7 +983,10 @@ class Robot:
             if not self.fingers:
                 raise Refused("the wrist's camera isn't calibrated yet: calibrate() first")
             self.small.calibrate(self.eye, self.fingers)
-        return self.hands.run(self.small.do(ask, self.say))
+        try:
+            return self.hands.run(alongside(self.small.do(ask, self.say), self.mind(None, None, -np.inf)))
+        except Upset as why:
+            raise Refused(f"policy: it stopped, because {why}")
 
     def miss(self, a, b, to=None):
         self.aim("miss", a, b)
