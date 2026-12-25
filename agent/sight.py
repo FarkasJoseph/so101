@@ -4,6 +4,7 @@ of the desk seen from above, a pixel for each mm. Nothing in here knows any thin
 It needs vla/'s environment and an Nvidia card with 2 GB to spare. The first time it downloads SAM 3's small text half (2 GB,
 https://huggingface.co/vil-uob/sam3-litetext-s0) and https://huggingface.co/depth-anything/Depth-Anything-V2-Small-hf (100 MB).
 """
+import threading
 from contextlib import contextmanager
 
 import cv2
@@ -85,6 +86,7 @@ class Sight:
         self.x, self.y = np.mgrid[:SHAPE[0], :SHAPE[1]] - BASE[:, None, None]
         self.inside = (np.hypot(self.x, self.y) < REACH) & (self.x > 0)
         self.im, self.before = None, None  # the picture that it knows all about, and the one from a second ago
+        self.looking = threading.Lock()  # one look at a time: while the arm moves, another thread minds the desk
         self.held = None  # where the arm has hold of something (mm): that can look like a hand
         self.met = {}  # {name: dict(note, size: its three sides (mm), word: what the finder knows it by, looks, grips)}, of the things it knows something about
 
@@ -117,14 +119,15 @@ class Sight:
     @contextmanager
     def other(self, im, eye):
         """For a while all() and find() go by another picture than the last look()'s, from there. The rest stays as it was."""
-        before = self.eye, self.ahead, self.map, self.seen, self.known
-        try:
-            if eye is not self.eye:
-                self.through(eye)
-            self.see(im)
-            yield
-        finally:
-            self.eye, self.ahead, self.map, self.seen, self.known = before
+        with self.looking:
+            before = self.eye, self.ahead, self.map, self.seen, self.known
+            try:
+                if eye is not self.eye:
+                    self.through(eye)
+                self.see(im)
+                yield
+            finally:
+                self.eye, self.ahead, self.map, self.seen, self.known = before
 
     def close(self, im, eye, name, near):
         """The thing of that name nearest to there, by a picture from the wrist's camera."""

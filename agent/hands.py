@@ -46,6 +46,7 @@ FINGER = 1.5  # mm from the tip, the middle of the fixed finger's end, to the si
 WIDEST, LEAST = 50, 3  # mm: what fits between the jaws, and what counts as holding something
 STUCK = 12  # mm the jaws are behind when they won't open. The motor's own lag makes that up to 8
 BLOCKED = 15  # mm the tip hangs behind on its way down when it has landed on something. Friction alone makes that up to 9
+TWIST, STUCK_AT = 40, 6  # deg/s for turning a lid, and how many deg a joint can be behind in a stroke before something must be in its way
 BUMP = 3  # deg more than at its start that a joint is behind when the arm has run into something, about 7 N at 25 cm
 
 
@@ -121,7 +122,7 @@ class Hands:
         self.extra = np.zeros(5)  # deg added to every goal, from settle()
         self.desk, self.shut = np.zeros(3), 0.  # the desk's height, for level(), and what the jaws read shut on nothing (mm)
         self.bend = 0.  # mm that the fingers give as they squeeze something. In simulation they don't
-        self.held = None  # or a Held
+        self.held, self.wide = None, 0  # or a Held, and how wide the last thing was that it held (mm)
         self.home = PARK  # where park() goes
         self.pace = 1.  # 2: everything in half the time
         self.clear = lambda x, y, z: True  # may the tip be there, z over the desk? names.py knows what is tall
@@ -285,8 +286,9 @@ class Hands:
     def way(self, was, q, must=False):
         """From one place over the desk to another: straight there, or else up, round and down again. Refused if something tall is in both ways, unless it must."""
         for way in ([q], [np.r_[was[0], UP, was[4]], np.r_[q[0], UP, q[4]], q]):
-            tips = [self.kin.fk(p)[0] for a, b in zip([was, *way], way) for p in np.linspace(a, b, 15)]
-            if all(self.clear(x, y, z - self.high(x, y)) for x, y, z in tips[3:-3]):  # its ends are fine: it is there, and it was or can be there
+            tips = [self.kin.fk(p)[0].copy() for a, b in zip([was, *way], way) for p in np.linspace(a, b, 15)]
+            ends = np.array([tips[0], tips[-1]])[:, :2]  # they are fine, and so is straight up from there: it is there, and it was or can be there
+            if all(self.clear(x, y, z - self.high(x, y)) or np.linalg.norm(ends - (x, y), axis=1).min() < 10 for x, y, z in tips[3:-3]):
                 return way
         if must:
             return way
@@ -340,9 +342,12 @@ class Hands:
         for s in np.linspace(0, 1, HZ // 2)[1:]:  # at any pace: the motor isn't faster
             self.grip.goal(round(now + (steps(mm, cal) - now) * s))
             yield {}
-        if mm - gap(now := self.grip.read("Present_Position"), cal) > STUCK:
-            self.grip.goal(now)  # or it would push on, and burn
-            raise Refused("the jaws are stuck: somebody has to pull them apart")
+        for _ in range(HZ // 2):  # the motor lags behind, and more on a long way
+            if mm - gap(now := self.grip.read("Present_Position"), cal) < STUCK:
+                return
+            yield {}
+        self.grip.goal(now)  # or it would push on, and burn
+        raise Refused("the jaws are stuck: somebody has to pull them apart")
 
     def squeeze(self):
         """Lets the jaws shut hard on what is between them. On nothing they only just press: shut too far, the finger has jammed in its socket."""
@@ -382,7 +387,7 @@ class Hands:
         if not self.grip.closed or wide < LEAST:
             self.held = None
         elif not self.held:
-            self.held = Held(wide, self.jaws(read_arm(self.bus)), True)
+            self.held, self.wide = Held(wide, self.jaws(read_arm(self.bus)), True), wide
         return self.held
 
     # --- the skills ---
@@ -545,8 +550,34 @@ class Hands:
         sent = deque(maxlen=round(LAG * HZ))
         for s in np.linspace(0, far[-1], max(2, round(seconds * HZ))):
             sent.append(np.array([np.interp(s, far, joint) for joint in rows.T]))
-            self.extra = np.clip(self.extra + (sent[0] - read_arm(self.bus)) * GAIN / HZ, -3, 3)
+            now = read_arm(self.bus)
+            if np.abs(sent[0] - now).max() > STUCK_AT:
+                self.extra = np.zeros(5)
+                yield self.goals(now)  # stop pushing
+                raise Bumped("the arm ran into something on its way, and holds there")
+            self.extra = np.clip(self.extra + (sent[0] - now) * GAIN / HZ, -3, 3)
             yield self.goals(sent[-1])
+
+    def twist(self, deg):
+        """Turns what it holds on the spot, or goes back round what it has just let go of. The wrist's axis goes past the middle between the fingers, so the
+        whole arm moves along. Returns how far it got (deg)."""
+        q, held = self.at(), self.holding()
+        beside = (held.wide if held else self.wide or self.width()) / 2 + FINGER
+        middle, pitch, was, rows = self.kin.fk(q)[0] + beside * self.turn()[:, 0], self.kin.pitch(q), q[4], []
+        beside += 0 if held else 3  # the finger that stays still touches what it let go of
+        for roll in np.linspace(was, was + deg, max(2, round(abs(deg) / 5) + 1)):
+            q = np.r_[q[:4], roll]
+            for _ in range(3):
+                self.kin.fk(q)
+                q, off = self.kin.ik(middle - beside * self.turn()[:, 0], pitch, q)
+            if off > 2 or not self.kin.lo[4] <= roll <= self.kin.hi[4] or self.hits(q):
+                raise Refused(f"it can only turn from {self.kin.lo[4] - was:.0f} to {self.kin.hi[4] - was:.0f} deg from here, and less where it is out of reach or would hit itself")
+            rows.append(q)
+        try:
+            yield from self.stroke(np.array(rows), abs(deg) / TWIST)
+        except Bumped:
+            pass
+        return read_arm(self.bus)[4] - was
 
     def tug(self, seconds):
         """Holds still until somebody pulls or pushes at it, but at most that long. Returns whether they did."""

@@ -141,7 +141,11 @@ reach(x, y, z, tilt=0, roll=-90)  Go there, with what it holds. tilt: 0 points t
 sink(z)                  Straight down to z, or until something stops it. Returns how high it is then
 feel(x, y, z, tilt=0, roll=-90)  Slowly and straight there, until something stops it that doesn't give way. Returns how many mm were left then, or 0
 stroke(points, tilt=0, roll=-90, speed=40)  In one go through [(x, y, z), ...], at that many mm/s: for drawing, wiping and stirring
-jaws(mm)                 Open or shut them that far. 0 takes hold of what is between them. Returns how wide that is, and 0 is nothing
+twist(deg)               Turn what it holds on the spot, anticlockwise from above, or go back round what it has just let go of: for lids and knobs.
+                         From roll -109 it can do 145 at a time, so a whole turn takes jaws(80), twist(-145), jaws(0), twist(145) again. Returns
+                         how far it got: less if that is stuck. Something tall: go in over it from 5 cm higher, then feel() down around it
+jaws(mm)                 Open or shut them that far, up to 95. 0 takes hold of what is between them. Returns how wide that is, and 0 is nothing. From 60
+                         on, the finger that moves ends higher up than the other: by 1 cm at 65, 2 at 80
 snap(wrist=False)        One more picture for you, of right now: from the desk's camera, or from the one on the wrist. At most four in a program
 mm(pixel, high=0, wrist=False)  Which place a pixel shows, `high` over the desk. wrist: a pixel of the last snap(wrist=True)"""
 
@@ -435,7 +439,7 @@ class Robot:
             world |= dict(demo=self.demo, miss=self.miss)
         if self.names:
             world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, practice=self.practice, keep=self.keep, about=self.about,
-                          changed=self.news, give=self.give, outline=self.outline, reach=self.reach, feel=self.feel, stroke=self.stroke, sink=self.sink,
+                          changed=self.news, give=self.give, outline=self.outline, reach=self.reach, feel=self.feel, stroke=self.stroke, twist=self.twist, sink=self.sink,
                           jaws=self.jaws, snap=self.snap)
             for f in self.moves.glob("*.py"):
                 exec(compile(f.read_text("utf-8"), f.name, "exec"), world)
@@ -827,6 +831,12 @@ class Robot:
         self.aim("go through there", *[self.pixel(*p) for p in points[::3]])
         self.hands.run(self.hands.stroke(np.array([self.hands.pose((x, y), z, tilt, roll, max(0, self.hands.width())) for x, y, z in points]), far[-1] / speed))
         self.say(f"stroke: {far[-1]:.0f} mm")
+
+    def twist(self, deg):
+        self.aim("turn it on the spot", self.pixel(*self.hands.tip()))
+        went = self.hands.run(self.hands.twist(deg))
+        self.say(f"twist: turned by {went:.0f} deg" + ", and then it was stuck" * bool(abs(went) < abs(deg) - 5))
+        return round(went)
 
     def give(self, name):
         self.take(name)
