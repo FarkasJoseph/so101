@@ -53,7 +53,7 @@ class Arm:
     """Where the arm is in the camera's picture, by its joint angles."""
 
     def __init__(self, kin):
-        m, ways = kin.m, np.random.default_rng(0).normal(size=(3, 100))
+        m, ways = kin.m, np.random.default_rng(0).normal(size=(3, 50))
         self.kin, self.d, self.jaw, self.parts = kin, mujoco.MjData(m), m.joint("gripper").qposadr[0], np.flatnonzero(m.geom_group == 2)
         corners = [HELD / 1000, CAMERA / 1000]
         for g in self.parts:
@@ -108,7 +108,9 @@ class Track:
         rest = lay & (labels != big) if big else lay
         if rest.sum() > .25 * self.size:
             self.left = self.left + 1 if self.bare[k[rest]].mean() > .6 else 0
-        if not self.left or not big or not .4 < stats[big, 4] / self.size < 1.8:  # a hand can have its colours too
+        if not self.left:  # something covers it
+            return np.zeros(GRID, bool)
+        if not big or not .4 < stats[big, 4] / self.size < 1.8:  # a hand can have its colours too
             return self.outline
         at = middle(middles[big][::-1])
         if np.linalg.norm(at - self.first) > FAR:
@@ -147,16 +149,17 @@ class Watch:
         return self.view & (hides < 2), self.view & (hides < 1)
 
     def know(self, im, eye, outlines):
-        """How the desk is, by a new look, while the arm stands still. outlines: of things to follow, {name: a mask on sight.py's map}."""
+        """How the desk is, by a new look, while the arm stands still. outlines: of all that lies there, on sight.py's map."""
         with self.lock:
             if eye is not self.eye:
                 self.through(eye)
             open, _ = self.open([np.array(self.joints())])
-            self.was[open], self.known, self.things, self.when = self.look(im)[open], self.known | open, {}, self.hands.clock.perf_counter()
-        for name, outline in outlines.items():
-            self.follow(name, outline)
+            self.was[open], self.known, self.when = self.look(im)[open], self.known | open, self.hands.clock.perf_counter()
+            small = [m[::MM, ::MM] for m in outlines]
+            self.things = {i: Track(m, self.was) for i, m in enumerate(small) if (m & open).sum() > .5 * m.sum()}  # not the arm itself
 
     def follow(self, name, outline):
+        """That thing in particular, because the arm is going for it."""
         with self.lock:
             self.things[name] = Track(outline[::MM, ::MM], self.was)
 
@@ -181,14 +184,18 @@ class Watch:
             for thing in self.things.values():
                 mine |= thing.step(now, self.changed, open, self.when)
             free = clear & self.known & (cv2.dilate(mine, ones(5)) == 0)
-            odd = (colour > 1) | (brighter > .05) & ~self.grain(now[..., 2], open & self.known)  # a shadow makes it darker
-            odd = cv2.morphologyEx(cv2.medianBlur(np.uint8(free & odd), 5), cv2.MORPH_OPEN, ones(WIDE))
-            _, self.strange, stats, _ = cv2.connectedComponentsWithStats(odd)
-            outside = cv2.erode(np.uint8(clear), ones(WIDE), borderType=cv2.BORDER_CONSTANT, borderValue=0) == 0
-            large = [i for i in np.unique(self.strange[outside]) if i and stats[i, 4] * MM * MM > HAND]
-            self.hand_in.append(bool(large))
-            still = free & (self.calm > 25) & ~np.isin(self.strange, large)
+            self.strange = self.large(free & ((colour > 1) | (brighter > .05)), clear)  # a shadow makes it darker
+            if self.strange.any():
+                self.strange = self.large(free & ((colour > 1) | (brighter > .05) & ~self.grain(now[..., 2], open & self.known)), clear)
+            self.hand_in.append(self.strange.any())
+            still = free & (self.calm > 25) & ~self.strange
             cv2.accumulateWeighted(now, self.was, .1, np.uint8(still))  # the light changes, and cables come to lie elsewhere
+
+    def large(self, odd, clear):
+        """The patches of that which are as large as a hand and reach in from where it can't see."""
+        _, patches, stats, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(cv2.medianBlur(np.uint8(odd), 5), cv2.MORPH_OPEN, ones(WIDE)))
+        rim = clear & (cv2.erode(np.uint8(clear), ones(WIDE), borderType=cv2.BORDER_CONSTANT, borderValue=0) == 0)
+        return np.isin(patches, [i for i in np.flatnonzero(stats[:, 4] * MM * MM > HAND) if i and (patches[rim] == i).any()])
 
     def grain(self, now, open):
         """Where the desk shows the same grain as at the last look. A shadow doesn't hide it, but a hand does, whatever its colour."""
