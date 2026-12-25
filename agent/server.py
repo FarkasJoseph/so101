@@ -298,6 +298,7 @@ class Robot:
         self.log = Path(args.log or HERE / "logs" / time.strftime("%Y-%m-%d_%H%M%S"))
         self.log.mkdir(parents=True, exist_ok=True)
         self.typist, self.program = None, ""
+        self.steps, self.facts = [[time.time(), "", []]], []  # for the live page: [since when, what it does, what it said about that], and [what a job sees to, is it so]
         if not self.sim and args.wrist is None:  # for the keys the wrist has to turn further than the camera's cable goes
             self.typist = Typist(self.hands, Keyboard(), HERE.parent / "calibration" / "keyboard.json", self.interrupt)
         elif self.sim and "keyboard" in bus.at:
@@ -325,8 +326,17 @@ class Robot:
         else:
             self.bus.sync_read("Present_Position", ["gripper"], num_retry=3)  # q hasn't got the jaws, and tell.py passes on what it overhears
 
+    def begin(self, what):
+        """What it does from now on, for the live page. The same once more, or what took no time, isn't worth another line."""
+        since, was, said = self.steps[-1]
+        if said or was != what and time.time() - since > .3:
+            self.steps.append([time.time(), what, []])
+        else:
+            self.steps[-1][1] = what
+
     def say(self, *what):
         self.said.append(" ".join(map(str, what)))
+        self.steps[-1][2].append(self.said[-1])
         if self.args.program:
             print(self.said[-1], flush=True)
 
@@ -369,6 +379,7 @@ class Robot:
 
     def run_fresh(self, program, names=False):
         """run(), but not on an old picture: somebody may have moved something since, or be reaching in. A program that goes by names doesn't mind."""
+        self.program = program  # the live page shows what waits for Go on
         if self.halted and not self.safely(lambda: True):  # it waits for Go on first: until then somebody may clear the way
             return self.answer("run", program)  # stopped again, or it ran into something
         if where := not names and self.changed():
@@ -378,6 +389,7 @@ class Robot:
 
     def news(self, seconds):
         """Waits until something on the desk has changed and it is quiet again. Returns the pixels around which it did, or none after that many seconds."""
+        self.begin("watch the desk")
         clock = self.hands.clock.perf_counter
         end = clock() + seconds
         while clock() < end:
@@ -409,7 +421,7 @@ class Robot:
     def safely(self, job, first=""):
         """Folds the arm out of the camera's way and does the job. If that can't be, or is ended early, says why. After a stop,
         or if there is something to say first, it waits for somebody to press Go on."""
-        self.said, self.hands.stopped = [], False
+        self.said, self.steps, self.facts, self.hands.stopped = [], [[time.time(), "", []]], [], False
         try:
             if self.halted or first:
                 if first:
@@ -465,6 +477,7 @@ class Robot:
     def calibrate(self):
         if self.blind:
             return "There is no camera: somebody has to start the server with --camera and a part of its name."
+        self.program = "calibrate()"
         first = f"The arm will go to {len(eyes.SHOWN)} places in front of it, and touch the desk." if self.args.ask or not self.sim else ""
         def show():
             pictures, places = eyes.show(self.hands, self.camera)
@@ -526,6 +539,7 @@ class Robot:
 
     def fold(self, back=False):
         """Back over its own base, with what it carries. After it ran into something, it works itself loose first."""
+        self.begin("fold away")
         h = self.hands
         if self.stuck and (not h.held or self.stuck > 1):
             h.run(h.loose())
@@ -557,10 +571,12 @@ class Robot:
             self.page.aim(self.last, points, shapes)
         if self.args.ask:
             self.click(f"Let it {move}")
+        self.begin(move)
 
     def click(self, label):
         """Waits until somebody presses the green button. Or Stop: then nothing moves."""
         if self.page:
+            self.begin("wait for you")
             pressed = self.page.button(label)
             while not pressed() and not self.hands.stopped:
                 time.sleep(.2)
@@ -596,6 +612,7 @@ class Robot:
 
     def fresh(self, fold=True):
         """names.py, once it has seen the desk as it is now, without anybody's hand in the arm's reach. fold: with the arm out of the way."""
+        self.begin("look")
         if not self.eye:
             raise Refused("the camera isn't calibrated yet: calibrate() first")
         for i in range(100):
@@ -761,7 +778,9 @@ class Robot:
         """[(which fact isn't so, the pixel of what lies wrong, or None if it can't tell)], from home. just: the one that it has seen to a moment ago. Then the arm
         needn't fold back in between: it looks from where it is, and leaves out that one and all that it may hide."""
         if just is None:
-            return [(i, at) for i, f in enumerate(facts) for at in ([None] * (not f[0]()) if callable(f[0]) else self.fresh().wrong(*f))]
+            wrong = [(i, at) for i, f in enumerate(facts) for at in ([None] * (not f[0]()) if callable(f[0]) else self.fresh().wrong(*f))]
+            self.facts = [["a check of its own" if callable(f[0]) else f"{f[0]} {f[1]} the {f[2]}", i not in dict(wrong)] for i, f in enumerate(facts)]  # the live page ticks them off
+            return wrong
         names = self.fresh(fold=False)
         return [(i, at) for i, f in enumerate(facts) if i != just and not callable(f[0]) for at in names.wrong(*f) if at is not None and not names.hides(f[0], at) and not names.hides(f[2])]
 
@@ -830,6 +849,7 @@ class Robot:
         return round(z)
 
     def jaws(self, mm):
+        self.begin("open the jaws" if mm else "close the jaws")
         if mm:
             self.hands.run(self.hands.jaw(mm))
             self.hands.held = None
@@ -947,6 +967,7 @@ class Robot:
             raise Refused("it is holding something: put that down first")
         if odd := set(text) - {*PLAIN, *SHIFTED, "\t", "\n"}:
             raise Refused(f"write: it can't type {' '.join(map(repr, sorted(odd)))}, so it hasn't typed anything")
+        self.begin("type")
         asked = len(self.said)
         t.text, t.there = text, ""  # for the live page
         if t.map is None or moved:
