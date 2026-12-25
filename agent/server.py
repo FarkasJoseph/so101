@@ -1143,7 +1143,8 @@ def serve(robot, pool):
         fingers: only if it also gave you pictures from the wrist."""
         return await on_arm(robot.calibrated, tips, fingers)
 
-    web = uvicorn.Server(uvicorn.Config(mcp.streamable_http_app(), host="127.0.0.1", port=robot.args.port, log_level="warning", timeout_graceful_shutdown=1))
+    web = uvicorn.Server(uvicorn.Config(mcp.streamable_http_app(), host="127.0.0.1", port=robot.args.port, log_level="warning", timeout_graceful_shutdown=1,
+                                        timeout_keep_alive=3600))  # s. After 5 it would hang up on Opus just as that has thought of something
     leave = web.handle_exit
     web.handle_exit = lambda *a: (robot.stop(), leave(*a))  # Ctrl+C: the arm first
     web.run()
