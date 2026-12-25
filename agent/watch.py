@@ -25,8 +25,8 @@ LATE = .05, .2  # s: how old a picture can be when it gets here. On the arm's ow
 ROUND = 13  # pixels of such a picture that it leaves out around the arm: cables stick out, and high up the camera is off by a cm
 SURE = 3  # pictures in which something has to be so
 FAR, HAND = 8, 4500  # mm that a thing has to have gone, and mm2 of a hand that have to be in sight
-GRAIN, SAME = 9, .7  # how large a piece of the desk (cells across) shows its grain, and how well that has to fit the last look's. The bare desk does by .9 and more
-WIDE = 13  # cells across: what hides the grain and is narrower is a cable
+GRAIN, SAME = 9, .6  # how large a piece of the desk (cells across) shows its grain, and how well that has to fit the last look's (of 1). The bare desk does by .8 and more
+WIDE, BLACK = 13, .5  # cells across, and how much darker than most of the desk (as a logarithm): what hides the grain and is narrower or blacker than that is a cable
 JAWS = 0, 60  # mm: they can be anywhere between those
 # mm in the gripper's frame: around the wrist's camera and what holds it, which the model of the arm hasn't got, and around what the jaws hold
 CAMERA = np.array([(x, y, z) for x in (-28, 16) for y, z in ((15, 25), (15, -15), (66, 34), (97, 18), (97, 8))])
@@ -43,10 +43,15 @@ def kinds(look):
     return c[..., 0] * 64 + c[..., 1]
 
 
+def near(x):
+    """The mean around each cell."""
+    return cv2.blur(x, (GRAIN, GRAIN))
+
+
 def apart(a, b):
-    """How different the colours are (over 1 is much), and how much brighter it is."""
-    x, y, brighter = cv2.split(a - b)
-    return cv2.magnitude(x, y) / CHANGED, brighter
+    """Where the colours differ."""
+    x, y = a[..., 0] - b[..., 0], a[..., 1] - b[..., 1]
+    return x * x + y * y > CHANGED ** 2
 
 
 class Arm:
@@ -91,12 +96,17 @@ class Track:
         self.like, self.bare = (own > 2 * around) & (own > .001), (around > 2 * own) & (around > .001)  # which colours are more its own, and which its surroundings'
         self.outline, self.size, self.first = outline, outline.sum(), middle(np.argwhere(outline).mean(0))
         self.at, self.seen = self.first, 0  # where it was last seen (mm), and when. If that is a while ago it is covered now
+        self.patch = np.zeros(GRID, bool)  # where else its colours are
+        self.whole = 0  # for how many pictures all of it has been in sight, wherever it lies
         self.left, self.signs = 0, 0  # for how many pictures its place has been bare, and in how many it was seen elsewhere since
 
     def step(self, colours, changed, open, when):
         """Returns the cells that it explains."""
         lay = self.outline & open
         same = lay.any() and changed[lay].mean() < .3
+        before, self.whole = self.whole, 0
+        if same and not self.hides(open, self.outline):
+            self.whole = before + 1
         if same and lay.sum() > .3 * self.size:
             self.at, self.seen, self.left, self.signs = self.first, when, 0, 0
         if self.left < SURE and (same or not lay.any()):
@@ -105,17 +115,22 @@ class Track:
         like = cv2.morphologyEx(np.uint8(self.like[k] & open & (changed | self.outline)), cv2.MORPH_CLOSE, ones(3))
         n, labels, stats, middles = cv2.connectedComponentsWithStats(like)
         big = 1 + stats[1:, 4].argmax() if n > 1 else 0
-        rest = lay & (labels != big) if big else lay
+        self.patch = (labels == big) & (big > 0)
+        rest = lay & ~self.patch
         if rest.sum() > .25 * self.size:
             self.left = self.left + 1 if self.bare[k[rest]].mean() > .6 else 0
         if not self.left:  # something covers it
             return np.zeros(GRID, bool)
-        if not big or not .4 < stats[big, 4] / self.size < 1.8:  # a hand can have its colours too
+        if not .4 < self.patch.sum() / self.size < 1.8:  # a hand can have its colours too
             return self.outline
         at = middle(middles[big][::-1])
         if np.linalg.norm(at - self.first) > FAR:
-            self.at, self.seen, self.signs = at, when, self.signs + 1
-        return self.outline | (labels == big)
+            self.at, self.seen, self.signs, self.whole = at, when, self.signs + 1, 0 if self.hides(open, self.patch) else before + 1
+        return self.outline | self.patch
+
+    def hides(self, open, cells):
+        """Does the arm hide a part of that, or come near?"""
+        return (cv2.dilate(np.uint8(cells), ones(5)) > open).any()
 
 
 class Watch:
@@ -132,21 +147,24 @@ class Watch:
         pixels = eye.pixel(np.c_[x.ravel(), y.ravel(), level(eye.desk, x.ravel(), y.ravel()) + HIGH]).reshape(*GRID, 2)
         self.eye, self.map = eye, np.float32((pixels + .5) * SMALL[0] / eye.size[0] - .5)
         self.view = (pixels > 0).all(2) & (pixels < eye.size).all(2) & (np.hypot(x, y) < REACH) & (x > 0)
-        self.was, self.last = np.ones((2, *GRID, 3), np.float32)
+        self.was, self.last = np.zeros((2, *GRID, 3), np.float32)
+        self.light, self.lately = np.zeros((2, *GRID), np.float32)
         self.known, self.changed, self.before = np.zeros((3, *GRID), bool)
         self.calm = np.zeros(GRID, np.uint8)  # for how many pictures a cell has looked the same
-
-    def look(self, im):
-        """The desk from above. Of each cell its colour in two numbers that don't depend on how bright it is, and the logarithm of that."""
-        top = cv2.remap(cv2.resize(im, SMALL), self.map, None, cv2.INTER_LINEAR)
-        bright, a, b = [np.float32(c) for c in cv2.split(cv2.cvtColor(cv2.blur(top, (3, 3)), cv2.COLOR_BGR2LAB))]
-        by = 100 / (bright + 30)
-        return cv2.merge([(a - 128) * by, (b - 128) * by, cv2.log(bright + 1)])
 
     def open(self, rows):
         """The cells that the arm doesn't hide, and which of them what it holds doesn't hide either."""
         hides = cv2.remap(cv2.dilate(self.arm.shape(self.eye, rows, self.hands.held), ones(ROUND)), self.map, None, cv2.INTER_NEAREST)
         return self.view & (hides < 2), self.view & (hides < 1)
+
+    def look(self, im, open):
+        """The desk from above. Of each cell its colour, in two numbers that don't depend on how bright it is, and its grain: how much brighter it is than those around. Then
+        how bright it is. Both as logarithms."""
+        top = cv2.remap(cv2.resize(im, SMALL), self.map, None, cv2.INTER_LINEAR)
+        bright, a, b = [np.float32(c) for c in cv2.split(cv2.cvtColor(cv2.blur(top, (3, 3)), cv2.COLOR_BGR2LAB))]
+        by, seen = 100 / (bright + 30), np.float32(open)
+        bright = cv2.log(bright + 1) * seen
+        return cv2.merge([(a - 128) * by, (b - 128) * by, bright - near(bright) / (near(seen) + 1e-6) * seen]), bright
 
     def know(self, im, eye, outlines):
         """How the desk is, by a new look, while the arm stands still. outlines: of all that lies there, on sight.py's map."""
@@ -154,7 +172,8 @@ class Watch:
             if eye is not self.eye:
                 self.through(eye)
             open, _ = self.open([np.array(self.joints())])
-            self.was[open], self.known, self.when = self.look(im)[open], self.known | open, self.hands.clock.perf_counter()
+            now, light = self.look(im, open)
+            self.was[open], self.light[open], self.known, self.when = now[open], light[open], self.known | open, self.hands.clock.perf_counter()
             small = [m[::MM, ::MM] for m in outlines]
             self.things = {i: Track(m, self.was) for i, m in enumerate(small) if (m & open).sum() > .5 * m.sum()}  # not the arm itself
 
@@ -169,39 +188,43 @@ class Watch:
         self.past.append((self.when, *self.joints()))
         t, *joints = np.array(self.past).T
         with self.lock:
-            now, (open, clear) = self.look(im), self.open([np.array([np.interp(self.when - late, t, joint) for joint in joints]) for late in LATE])
-            now[..., 2] -= np.median((now[..., 2] - self.was[..., 2])[open & self.known][::16])  # the camera's own idea of how bright it should be
-            colour, brighter = apart(now, self.last)
-            self.calm = np.where(open & (colour + abs(brighter) / .1 < 1), np.minimum(self.calm, 99) + 1, 0).astype(np.uint8)
-            new = ~self.known & (self.calm > 5)  # what the arm hid until now
-            self.was[new], self.known, self.last = now[new], self.known | new, now
-            colour, brighter = apart(now, self.was)
-            self.changed = cv2.morphologyEx(np.uint8(open & self.known & (colour > 1)), cv2.MORPH_OPEN, ones(3)) > 0
+            open, clear = self.open([np.array([np.interp(self.when - late, t, joint) for joint in joints]) for late in LATE])
+            now, light = self.look(im, open)
+            same = open & ~apart(now, self.last) & (abs(light - self.lately) < .1)
+            self.calm = np.where(same, np.minimum(self.calm, 99) + 1, 0).astype(np.uint8)
+            calm = cv2.erode(self.calm, ones(GRAIN))  # a moving cable has to be gone from all around
+            new = ~self.known & (calm > 5)  # what the arm hid until now
+            self.was[new], self.light[new], self.known, self.last, self.lately = now[new], light[new], self.known | new, now, light
+            self.changed = cv2.morphologyEx(np.uint8(open & self.known & apart(now, self.was)), cv2.MORPH_OPEN, ones(3)) > 0
             self.quiet += 1
             if (self.changed ^ self.before).sum() > 30:
                 self.before, self.quiet = self.changed, 0
-            mine = np.zeros(GRID, np.uint8)
+            mine, theirs = np.zeros((2, *GRID), np.uint8)
             for thing in self.things.values():
                 mine |= thing.step(now, self.changed, open, self.when)
+                theirs |= thing.patch
             free = clear & self.known & (cv2.dilate(mine, ones(5)) == 0)
-            self.strange = self.large(free & ((colour > 1) | (brighter > .05)), clear)  # a shadow makes it darker
-            if self.strange.any():
-                self.strange = self.large(free & ((colour > 1) | (brighter > .05) & ~self.grain(now[..., 2], open & self.known)), clear)
+            grain, plain = self.grain(now[..., 2], np.float32(open & self.known))
+            dark = np.minimum(light, self.light)
+            black = cv2.dilate(np.uint8(dark < np.median(dark[free][::16]) - BLACK), ones(3)) > 0
+            self.strange = self.large(free & np.where(plain, self.changed, ~grain) & ~black, clear)
             self.hand_in.append(self.strange.any())
-            still = free & (self.calm > 25) & ~self.strange
-            cv2.accumulateWeighted(now, self.was, .1, np.uint8(still))  # the light changes, and cables come to lie elsewhere
+            still = np.uint8(free & (grain & ~self.changed | (calm > 25) & ~self.strange & (theirs == 0)))
+            cv2.accumulateWeighted(now, self.was, .1, still)  # the light changes slowly, and cables come to lie elsewhere
+            cv2.accumulateWeighted(light, self.light, .1, still)
+
+    def grain(self, now, seen):
+        """Where the desk shows the same grain as at the last look: a shadow doesn't hide it, but a hand does, whatever its colour. And where it had none."""
+        now, was = now * seen, self.was[..., 2] * seen
+        rough = near(was * was)
+        return near(now * was) > SAME * cv2.sqrt(near(now * now) * rough), rough < 1e-4
 
     def large(self, odd, clear):
         """The patches of that which are as large as a hand and reach in from where it can't see."""
-        _, patches, stats, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(cv2.medianBlur(np.uint8(odd), 5), cv2.MORPH_OPEN, ones(WIDE)))
+        most = np.uint8(cv2.blur(np.float32(odd), (7, 7)) > .5)
+        _, patches, stats, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(most, cv2.MORPH_OPEN, ones(WIDE)))
         rim = clear & (cv2.erode(np.uint8(clear), ones(WIDE), borderType=cv2.BORDER_CONSTANT, borderValue=0) == 0)
         return np.isin(patches, [i for i in np.flatnonzero(stats[:, 4] * MM * MM > HAND) if i and (patches[rim] == i).any()])
-
-    def grain(self, now, open):
-        """Where the desk shows the same grain as at the last look. A shadow doesn't hide it, but a hand does, whatever its colour."""
-        was, w = self.was[..., 2], np.float32(open)
-        n, a, b, aa, bb, ab = [cv2.blur(x * w, (GRAIN, GRAIN)) + 1e-9 for x in (w, now, was, now * now, was * was, now * was)]
-        return n * ab - a * b > SAME * cv2.sqrt((n * aa - a * a) * (n * bb - b * b))
 
     @property
     def hand(self):
@@ -217,6 +240,10 @@ class Watch:
         thing = self.things.get(name)
         if thing and thing.left >= SURE:
             return f"the {name} " + ("has moved" if thing.signs >= SURE else "isn't where it lay")
+
+    def sees(self, name):
+        """Is all of that thing in sight now, wherever it lies?"""
+        return name in self.things and self.things[name].whole >= SURE
 
     def run(self, camera):
         """For a thread of its own: every picture of that webcam, as soon as it is there."""

@@ -243,6 +243,14 @@ class Page:
         self.aimed, self.shapes = (picture, points), shapes
 
 
+def until(done, skill):
+    """The skill, or only its beginning if it is done() before that ends."""
+    for goals in skill:
+        if done():
+            return
+        yield goals
+
+
 class Upset(Refused):
     """Somebody has got in the way of what the arm was about to do."""
 
@@ -548,11 +556,12 @@ class Robot:
         self.home(back)
         self.stuck = 0
 
-    def home(self, back=False):
-        """Folds the arm away, but not while there is a hand in its reach. back: see Hands.park()."""
+    def home(self, back=False, seen=None):
+        """Folds the arm away, but not while there is a hand in its reach. back: see Hands.park(). seen: only until all of that thing is in sight."""
         while True:
             try:
-                return self.hands.run(alongside(self.hands.park(back), self.mind(None, None, -np.inf)))
+                way = until(lambda: seen and self.names.watch.sees(seen), self.hands.park(back))
+                return self.hands.run(alongside(way, self.mind(None, None, -np.inf)))
             except Upset as why:
                 self.say(f"It stopped on the way, because {why}")
                 self.calm()
@@ -638,17 +647,17 @@ class Robot:
                 raise Upset(why)
             yield {}
 
-    def replan(self, why, plan, name, at):
-        """After an Upset: looks again and goes on from there. Only if the arm may hide a part of the thing does it go home first."""
+    def replan(self, why, plan, name):
+        """After an Upset: looks again and goes on. It gets out of the way first, but only as far as it has to."""
         self.say(f"It stopped on the way, because {why}")
         self.calm()
+        self.home(seen=name)
         try:
-            if not self.fresh(fold=False).hides(name, at):
-                return plan()
-        except Refused:  # it hides all of it, or the free places
-            pass
-        self.fresh()
-        return plan()
+            self.fresh(fold=False)
+            return plan()
+        except Refused:  # it hides the other thing, or the free places
+            self.fresh()
+            return plan()
 
     def take(self, name, at=None):
         for last in (False, False, True):
@@ -671,7 +680,7 @@ class Robot:
                 wide = self.hands.run(alongside(self.hands.pick(a, b, up, closer=None if self.names.took.lean else closer, lean=self.names.took.lean), self.mind(name, thing, up)))
                 break
             except Upset as why:
-                todo = self.replan(why, lambda: self.names.plan(name, at, then, turn), name, at)
+                todo = self.replan(why, lambda: self.names.plan(name, at, then, turn), name)
             except Refused:
                 self.learn(False)
                 raise
@@ -692,7 +701,7 @@ class Robot:
                 tip = self.hands.run(alongside(self.hands.place(to, up, by), self.mind(name, self.names.find(name, at), up)))
                 break
             except Upset as why:
-                spot = self.replan(why, lambda: self.names.spot(where, name, at, turn), name, at)
+                spot = self.replan(why, lambda: self.names.spot(where, name, at, turn), name)
             except Refused:  # it lost it on the way
                 self.learn(False)
                 raise
