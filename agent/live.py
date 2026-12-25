@@ -19,6 +19,7 @@ import socket
 import subprocess
 import threading
 import time
+import traceback
 from itertools import count
 from pathlib import Path
 from queue import Queue
@@ -352,10 +353,11 @@ class Story:
                 self.hear(sender, json.loads(data))
             status = self.where()
             if status[0] != self.status[0] and status[0] in ("off", "lost"):
-                self.add("state", dict(off="the arm's server has gone", lost="the arm has lost its cable or its power")[status[0]])
-                if status[0] == "off":  # and so has what ran there
-                    with self.lock:
-                        self.see(self.was | dict(busy=False))
+                what = dict(off="the arm's server has gone", lost="the arm has lost its cable or its power")[status[0]]
+                if not self.talk or self.talk[-1]["text"] != what:  # on a busy PC it may come and go
+                    self.add("state", what)
+                if status[0] == "off":
+                    self.gone()
             self.status = status
             down = self.down if time.monotonic() - self.pressed_at < .3 else []
             self.message = json.dumps(dict(status=status, down=down, right=self.right, state=self.was, spots=self.spots[-80:], awake=self.awake, busy=bool(self.turn), now=time.time(),
@@ -369,6 +371,7 @@ class Story:
         if sender != self.sender:
             if time.monotonic() - self.at < LATE and (self.layout["real"] or not s["real"]):
                 return  # of two servers it follows the first, or the real arm's
+            self.gone()
             self.sender, self.layout, self.was, self.spots, self.running = sender, None, None, [], None
             self.begin()
             if self.awake:
@@ -382,6 +385,14 @@ class Story:
             with self.lock:
                 self.see(s)
             self.was = s
+
+    def gone(self):
+        """The server has, and so has what ran there. It may already be another one that speaks."""
+        if self.was:
+            over = self.was | dict(busy=False)
+            with self.lock:
+                self.see(over)
+            self.was = over
 
     def where(self):
         """The arm's state now: (which, in a word, what somebody has to do, and an order that says they have)."""
@@ -579,8 +590,16 @@ def main():
             time.sleep(1)
             for w in webcams.values():
                 w.check()
+
+    def listen():
+        while True:
+            try:
+                story.listen()
+            except Exception:  # about one packet. If this thread ended, the page would take Stop away
+                traceback.print_exc()
+                time.sleep(.5)
     cv2.setNumThreads(1)  # the other cores are for the arm
-    for f in (check, story.listen, webcams["high"].outline):
+    for f in (check, listen, webcams["high"].outline):
         threading.Thread(target=f, daemon=True).start()
     print(f"Open http://localhost:{PORT}. Ctrl+C ends this, and lets go of the webcams.")
     try:
