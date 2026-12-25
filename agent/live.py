@@ -89,11 +89,12 @@ WRONG = re.compile("Trying again|Another way|until something changes|ended there
                    "nothing between|nobody took|was stuck|Lost the arm")
 NEWS = {  # what quick.py puts in front of an order: how it begins, and what that is
     "(That ended with": "how the last program ended", "(Opus took": "Opus's last answer", "(The arm also knows": "the learnt moves",
-    "(Things that": "the names of the things it has met", "(The person asked": "what Haiku ran before and how that ended"}
+    "(Things that": "the names of the things it has met", "(The person asked": "what Haiku ran before and how that ended", "It has met": "what is known about them",
+    "outline(": "where they lie"}
 CALLS = dict(  # what a program can call, in words. {0}: the first thing that it is about
     move="put {0} {1} {2}", take="take {0}", put="put it {0} {1}", give="hand you {0}", practice="find out which grips hold {0}", find="look for {0}",
     outline="measure {0}", lies="look whether {0} lies {1} {2}", changed="wait until somebody changes something", keep="keep a new move for later",
-    about="write down something about {0}", pick="pick something up", place="put it down", push="push something", grab="take hold of something", drop="let go",
+    about="write down something about {0}", called="take what lies at a marked place for {0}", pick="pick something up", place="put it down", push="push something", grab="take hold of something", drop="let go",
     reach="go somewhere over the desk", sink="go down", feel="feel its way somewhere", stroke="go along a line", twist="turn what it holds",
     jaws="open or shut the jaws", snap="take a picture for Opus", look="look at the desk", write="type a text")
 
@@ -372,7 +373,7 @@ class Story:
                 if parts:
                     parts[-1]["over"] = parts[-1]["over"] or now
                 if parts and layer == 2 and got:  # from Haiku
-                    parts[-1]["gives"] = [gist(got) + ". No picture", got]
+                    parts[-1]["gives"] = [gist(got) + (" and a picture" if pictures else ". No picture"), got, self.kept(pictures)]
                 parts.append(part(layer, got=[gist(got), got] if got and not parts else None))
             else:
                 if not parts or parts[-1]["ended"] and not (layer == 1 and program and not parts[-1]["came"]):  # that is Haiku's once more, just as it runs
@@ -385,15 +386,20 @@ class Story:
                     entry["began"], self.next = now, entry
             self.touch(entry)
 
+    def kept(self, pictures):
+        """The numbers by which the page can ask for them."""
+        ids = [next(self.ids) for _ in pictures]
+        self.seen = dict([*self.seen.items(), *zip(ids, pictures)][-200:])
+        return ids
+
     def came(self, entry, text, pictures):
         """What came back from a program, to whoever wrote it. Opus may have called several at once: then they come back in turn."""
-        p, ids = next(p for p in entry["parts"] if p["code"] and not p["came"]), [next(self.ids) for _ in pictures]
-        self.seen = dict([*self.seen.items(), *zip(ids, pictures)][-200:])
+        p = next(p for p in entry["parts"] if p["code"] and not p["came"])
         lines = [re.sub(r"^Line \d+: ", "", short(line)) for line in text.splitlines() if not line.startswith(("This is a simulation", "The desk now"))]
         last = ([""] + [line for line in lines if line])[-1]
         brief = ("what the arm has learnt so far" if re.search("^It (knows|has met) ", text, re.M)
                  else "that this is kept for next time" if last.startswith("for next time") else last and f"“{last}”")
-        p |= dict(came=[brief, text, ids, bool(WRONG.search(text.splitlines()[-1]))], over=time.time())
+        p |= dict(came=[brief, text, self.kept(pictures), bool(WRONG.search(text.splitlines()[-1]))], over=time.time())
         entry["answer"] = outcome(text, p["facts"], self.was and self.was.get("holds"))
         self.touch(entry)
         if self.next:  # the arm goes over to that now

@@ -195,7 +195,7 @@ function rows(t) {  // the lines of the log: [class, who to whom, from, to, the 
       const bad = p.steps.map(([, , note]) => +/^Line (\d+): /m.exec(note)?.[1]).find(n => n);
       all.push(["program", t.kind === "order" ? `${who} to the code` : "from elsewhere", p.layer && p.began, p.ended, program, again + p.says, p.code.trimEnd(), bad]);
     } else if (!p.ended) all.push(["", who, p.began, 0, String, thinking(t, p)]);
-    else if (p.gives) all.push(["", `${who} to Opus`, p.began, p.ended, full, `${last}: ${p.gives[0]}`, p.gives[1]]);
+    else if (p.gives) all.push(["", `${who} to Opus`, p.began, p.ended, full, `${last}: ${p.gives[0]}`, ...p.gives.slice(1)]);
     else if (p.thinks) all.push(["short thought", who, p.began, p.ended, full, `thought: ${last}`, last]);
     else all.push([p.text === t.answer ? "" : "words", `${who} to you`, p.began, p.ended, String, p.text === t.answer ? "the answer" : last]);
     if (p.facts.length) all.push(["step facts", "", 0, 0, facts, p.facts]);

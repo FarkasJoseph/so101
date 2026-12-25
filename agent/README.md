@@ -217,7 +217,7 @@ Otherwise let it go with Ctrl+C in the server's window, then `uv run keys.py --r
 
 What it can't do:
 
-- Things wider than 5 cm, taller than about 7 cm, or outside 11 to 33 cm from its base. The 33 is from simulation.
+- Things wider than 6 cm, taller than about 7 cm, or outside 11 to 33 cm from its base. The 33 is from simulation.
 - See what is in its way. It carries things 8 cm above the desk and stops when it runs into something, after hitting it
   with 2 or 3 kg. Clear away anything tall or fragile.
 - Anything that needs feeling around: plugs, zips, screw caps. The best agents fail at those too.

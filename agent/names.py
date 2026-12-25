@@ -141,8 +141,11 @@ class Names(Sight):
         thing = self.find(name, at)
         self.around(thing)
         bare = self.bare | grow(thing.seen, ROOM)
-        why = "its narrow parts are out of reach, too wide for the jaws, or without room for a finger on each side"
         good = [(off - self.luck(name, on := self.on(thing, where, jaws)), where, jaws, *rest, on) for off, where, jaws, *rest in self.grips(thing, bare | self.paper)]
+        if not good:
+            wide, most = min(cv2.minAreaRect(np.argwhere(thing.foot).astype(np.float32))[1]), WIDEST - 2 * ROOM
+            why = ("something lies too close to it, so there is no room for a finger on each side" if self.grips(thing, np.ones(SHAPE, bool)) else
+                   f"it is {wide:.0f} mm wide, and the jaws only fit around {most}" if wide > most else self.hands.beyond(*thing.at))
         for _, where, jaws, wide, lean, on in sorted(good, key=lambda g: g[0])[:12]:
             up = max(0, thing.high / 2 - 5 if lean == LEAN else thing.high - PALM)
             try:

@@ -52,14 +52,15 @@ DARK = 25  # of 255: how bright a picture has to be, on average
 TALL = 18  # mm: the desk's camera is right about where lower things are, so there a second look from the wrist doesn't help
 CLEAR = 40  # mm over a thing: so far up the arm still leaves the camera most of it to see
 ABOUT = """You have a small robot arm on a desk, and a camera that looks at it. Say where things are in pixels of the camera's picture,
-(x, y) from its top left corner: it is 1280 wide and 720 high. The arm reaches from about 11 to 33 cm around its own base.
+(x, y) from its top left corner: it is 1280 wide and 720 high. The arm reaches from about 11 to 33 cm around its own base,
+which turns %d deg to its left and %d to its right.
 Look first. Afterwards, check in the new picture that what was asked for is really so."""
 
 RUN = """Runs a short Python program that moves the arm, then folds the arm away. You get back what each move did and a new
 picture. Put all the moves you are sure of in one program: that is quicker than one at a time. It can call
 
 pick(a, b, high, on=0)   Take hold of a thing, straight down. a and b are the pixels where the two fingers will touch it: on
-                         opposite sides of it, halfway up. They close along the line from a to b and open to 5 cm, so go across
+                         opposite sides of it, halfway up. They close along the line from a to b and open to 7 cm, so go across
                          its narrow way. high: how tall it is in mm. on: how high the thing it stands on is (0: the desk).
                          Good guesses will do. Returns how wide it is in mm
 place(at, on=0, turn=None)  Put it down with its middle at pixel `at`, on something `on` mm high. at: the spot itself, not
@@ -125,10 +126,10 @@ put(where, name2, at=None, turn=None)  Put down what it took. turn: as for move(
 give(name)               Hold it out to somebody on the arm's left, and let go when they pull at it
 practice(name)           For a thing that is new: take it again and again until it knows which grips hold
 keep(f)                  Keep a function of this program, for all later ones: the look tool lists them. For what may be asked for again: write it with
-                         names as its parameters and one line that says what it does, call it, and keep it once it has worked
+                         names as its parameters, its imports in it and one line that says what it does, call it, and keep it once it has worked
 notes                    A dict that later programs find again as you left it: where things were at the start, say, or how far a long job has got
-about(name, note, size=None, word=None)  Remember a thing: in a sentence what one has to mind with it, its three sides in mm if you know them, and another
-                         word for it if find() doesn't know it by its name. "keychain" may work where "compass" does not"""
+about(name, note, size=None)  Remember a thing: in a sentence what one has to mind with it, and its three sides in mm if you know them
+called(name, at)         For a thing that find() doesn't know by its name: it is the one at this pixel, from now on"""
 
 HAND = """
 
@@ -138,9 +139,10 @@ left and z over the desk, for the middle between the ends of its two fingers, as
 outline(name, at=None, wrist=False)  How a thing lies: a dict of x, y, long, wide, high, and turn: the direction of its long side, deg from x towards y, and to its
                          thin end if it has one, like the blades of scissors. wrist: by the wrist's camera, from 10 cm over the thing: go there first
 reach(x, y, z, tilt=0, roll=-90)  Go there, with what it holds. tilt: 0 points the fingers straight down and 90 straight ahead, away from the base. What
-                         pointed ahead on a thing it holds points up then. Level it gets 27 to 36 cm out, with z over 45. roll: the wrist, -110 to
+                         pointed ahead on a thing it holds points up then. Level it gets 27 to 36 cm out, with z over 45. Pointing down it gets up to
+                         z 110 at 12 cm from its base, 160 at 20 and 130 at 30. roll: the wrist, -110 to
                          40. At -90 the jaws close level with the desk, whatever the tilt. Pointing down, they close along roll + atan2(y, x)
-sink(z)                  Straight down to z, or until something stops it. Returns how high it is then
+sink(z)                  Straight down to z, or as low as it can, or until something stops it. Returns how high it is then
 feel(x, y, z, tilt=0, roll=-90)  Slowly and straight there, until something stops it that doesn't give way. Returns how many mm were left then, or 0
 stroke(points, tilt=0, roll=-90, speed=40)  In one go through [(x, y, z), ...], at that many mm/s: for drawing, wiping and stirring
 twist(deg)               Turn what it holds on the spot, anticlockwise from above, or go back round what it has just let go of: for lids and knobs.
@@ -148,7 +150,8 @@ twist(deg)               Turn what it holds on the spot, anticlockwise from abov
                          how far it got: less if that is stuck. Something tall: go in over it from 5 cm higher, then feel() down around it
 jaws(mm)                 Open or shut them that far, up to 95. 0 takes hold of what is between them. Returns how wide that is, and 0 is nothing. From 60
                          on, the finger that moves ends higher up than the other: by 1 cm at 65, 2 at 80. So take something that wide that much lower
-snap(wrist=False)        One more picture for you, of right now: from the desk's camera, or from the one on the wrist. At most four in a program
+snap(wrist=False)        One more picture for you, of right now: from the desk's camera, or from the one on the wrist. At most four in a program. The
+                         program gets it too, as look() returns it
 mm(pixel, high=0, wrist=False)  Which place a pixel shows, `high` over the desk. wrist: a pixel of the last snap(wrist=True)"""
 
 TYPING = """
@@ -318,7 +321,8 @@ class Robot:
             self.typist = Typist(self.hands, Keyboard(), HERE.parent / "calibration" / "keyboard.json", self.interrupt)
         elif self.sim and "keyboard" in bus.at:
             self.typist = Typist(self.hands, bus, self.log / "keyboard.json", self.interrupt)
-        self.calls, self.last, self.snaps = 0, self.camera(), []
+        log = self.log / "log.jsonl"
+        self.calls, self.last, self.snaps = log.read_text().count("\n") if log.exists() else 0, self.camera(), []  # a new start mustn't write over the old pictures
         self.things = (self.log if self.sim else HERE) / "things.json"
         if self.names and self.eye:
             self.names.met = json.loads(self.things.read_text("utf-8")) if self.things.exists() else {}
@@ -365,10 +369,10 @@ class Robot:
     def answer(self, tool, asked=""):
         """What a tool sends back: what has been said, and a picture. Also goes in the log, in simulation with where things really are."""
         self.calls, self.last = self.calls + 1, self.camera()
-        picture, text, snaps, self.snaps = jpeg(self.last, 70 if self.snaps else 90), "\n".join(self.said)[-4000:], self.snaps[-4:], []  # over 1 MB it wouldn't get through
+        picture, text, snaps, self.snaps = jpeg(self.last, 70 if self.snaps else 90), "\n".join(self.said)[-8000:], self.snaps[-4:], []  # over 1 MB it wouldn't get through
         for i, im in enumerate([picture, *snaps]):
             (self.log / f"{self.calls:03d}{f'_{i}' * (i > 0)}.jpg").write_bytes(im.data)
-        line = dict(at=time.strftime("%H:%M:%S"), tool=tool, asked=asked, said=text, picture=f"{self.calls:03d}.jpg")
+        line = dict(at=time.strftime("%Y-%m-%d %H:%M:%S"), tool=tool, asked=asked, said=text, picture=f"{self.calls:03d}.jpg")
         if self.sim:
             line |= dict(clock=self.bus.clock.t, done=self.check(self.bus), typed=self.bus.text, things={n: list(self.bus.place(n)) for n in self.bus.at})
         with open(self.log / "log.jsonl", "a") as f:
@@ -393,6 +397,14 @@ class Robot:
         for name, known in self.names.met.items() if self.names else ():
             grips = known.get("grips", [])
             self.say(f"It has met the {name}: {known['note']} " + f"It held on to it {sum(g[-1] for g in grips)} of {len(grips)} times." * bool(grips))
+        if self.names and self.eye and (im := self.camera()).mean() > DARK:
+            self.names.look(im, self.eye)
+            for name in self.names.met:
+                for thing in self.names.things(name):
+                    self.say(f"outline({name!r}) is {self.lying(thing)} now, around the pixel {self.names.pixel(thing.at)}")
+            for names, how in self.names.there():
+                if not names:
+                    self.say(f"Something that it has no name for: {how}")
         return self.answer("look")
 
     def changed(self):
@@ -483,7 +495,7 @@ class Robot:
         if self.wrist:
             world |= dict(demo=self.demo, miss=self.miss)
         if self.names:
-            world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, practice=self.practice, keep=self.keep, about=self.about,
+            world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, practice=self.practice, keep=self.keep, about=self.about, called=self.called,
                           changed=self.news, give=self.give, outline=self.outline, reach=self.reach, feel=self.feel, stroke=self.stroke, twist=self.twist, sink=self.sink,
                           jaws=self.jaws, snap=self.snap)
             for f in self.moves.glob("*.py"):
@@ -891,18 +903,26 @@ class Robot:
         (self.moves / f"{skill.__name__}.py").write_text(source[skill.__name__] + "\n", "utf-8")
         self.say(f"keep: it knows {skill.__name__} from now on: {skill.__doc__}")
 
-    def about(self, name, note, size=None, word=None):
+    def about(self, name, note, size=None):
         known = self.names.met.setdefault(name, {})
-        known.update(note=note, size=size or known.get("size"), word=word or known.get("word"))
+        known.update(note=note, size=size or known.get("size"))
         self.things.write_text(json.dumps(self.names.met), "utf-8")
         self.say(f"about: it remembers the {name}: {note}")
+
+    def called(self, name, at):
+        self.fresh().called(name, at)
+        self.things.write_text(json.dumps(self.names.met), "utf-8")
+        self.say(f"called: that is the {name} from now on")
 
     def learn(self, held):
         self.names.learn(held)
         self.things.write_text(json.dumps(self.names.met), "utf-8")
 
     def outline(self, name, at=None, wrist=False):
-        thing = self.names.close(self.wrist(), self.carried(), name, self.hands.tip()[:2]) if wrist else self.fresh().find(name, at)
+        return self.lying(self.names.close(self.wrist(), self.carried(), name, self.hands.tip()[:2]) if wrist else self.fresh().find(name, at))
+
+    def lying(self, thing):
+        """How a thing lies, for a program and for whoever writes one."""
         turn, same = thing.way()
         long, wide = np.ptp((np.argwhere(thing.foot) @ np.c_[along(turn), along(turn + 90)]), axis=0) + 1
         x, y, long, wide, high, turn = (round(float(v)) for v in (*thing.at, long, wide, thing.high, turn))
@@ -957,8 +977,8 @@ class Robot:
     def give(self, name):
         self.take(name)
         thin = self.names.took.thing.way()[0] - self.hands.held.turn  # its thin end points back to the arm then, like the blades of scissors
-        x, y, z, tilt = GIVE
-        there = self.hands.pose((x, y), z, tilt, np.clip(turned(180 - thin), self.hands.kin.lo[4] + 1, self.hands.kin.hi[4] - 1), self.hands.held.wide)
+        (x, y, z, tilt), wide = GIVE, self.hands.held.wide
+        there = self.hands.pose((x, y), z, tilt, np.clip(turned(180 - thin), self.hands.kin.lo[4] + 1, self.hands.kin.hi[4] - 1), wide)
         self.aim("hold it out", self.pixel(x, y, z))
         try:
             self.hands.run(alongside(self.hands.reach(there), self.mind(None, None, -np.inf)))
@@ -968,13 +988,15 @@ class Robot:
         if not self.hands.run(self.hands.tug(60)):
             self.put("at", self.room(100))
             return self.say(f"give: nobody took the {name}, so it lies on the desk again")
-        self.jaws(min(50, self.hands.held.wide + 15))
+        self.jaws(wide + 15)
         self.say(f"give: somebody pulled at the {name}, and it let go")
         self.fresh(fold=False)  # until their hand is gone: they may still have it between the jaws
 
     def snap(self, wrist=False):
         self.close = self.carried() if wrist and self.sits else self.close
-        self.snaps.append(jpeg(self.wrist() if wrist else self.camera(), 70))
+        im = self.wrist() if wrist else self.camera()
+        self.snaps.append(jpeg(im, 70))
+        return im.copy()
 
     def push(self, a, b):
         self.aim("push", a, b)
@@ -1098,7 +1120,7 @@ class Robot:
 def serve(robot, pool):
     """The robot's tools, for an agent."""
     typing = (TYPING + ". In this simulation somebody does all that for you" * robot.sim) * bool(robot.typist)
-    mcp = MCPServer("arm", instructions=ABOUT + HAND * bool(robot.names) + DEMO * bool(robot.wrist) + typing)  # Claude Code cuts this off after 4096 characters, and each description too
+    mcp = MCPServer("arm", instructions=ABOUT % (-robot.hands.kin.lo[0], robot.hands.kin.hi[0]) + HAND * bool(robot.names) + DEMO * bool(robot.wrist) + typing)  # Claude Code cuts this off after 4096 characters, and each description too
 
     async def on_arm(f, *args):
         """f(*args) on the robot's thread. If the agent's call is cancelled, with Esc in Claude Code, the arm stops."""

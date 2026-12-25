@@ -20,6 +20,8 @@ SAM, DEPTH = "vil-uob/sam3-litetext-s0", "depth-anything/Depth-Anything-V2-Small
 SURE, HARDLY = .5, .2  # of 1: how sure it has to be of a thing that was asked for, and of one that is only in the way
 DESK, ANY, PAPER, HAND, ITSELF = ("desk", "surface"), ("object",), ("piece of paper",), ("hand",), ("robot arm",)  # what it calls these
 SHAPE, BASE = (360, 640), np.array([20, 320])  # the map's size, mm ahead and across, and where the arm's base is on it
+PLAIN = ("small box", "bottle", "can", "cup", "jar", "bowl", "tube", "bag", "wallet", "pen", "tool", "card", "book", "ball", "toy", "fruit", "stone", "coin", "keychain", "cable", "cloth",
+         "electronic device")  # what most things on a desk could be called
 HIGH = 6  # mm over the desk: the map is right for things about that high
 READS = .65  # of the heights that the network sees are true, on the arm itself
 LOW = .8  # and to take a thing it goes by that much of its height: too low does little harm, and too high makes it miss
@@ -216,7 +218,7 @@ class Sight:
 
     def looks(self, mask):
         """What is there, by its looks: how much of it has which colour, and how large it is (mm2)."""
-        lab = cv2.cvtColor(cv2.remap(self.im, self.map, None, cv2.INTER_LINEAR), cv2.COLOR_BGR2LAB)[mask]
+        lab = np.clip(cv2.cvtColor(cv2.remap(self.im, self.map, None, cv2.INTER_LINEAR), cv2.COLOR_BGR2LAB)[mask], (0, 64, 64), (255, 191, 191))  # strong colours count too
         share = np.histogramdd(lab, bins=(3, 8, 8), range=((0, 256), (64, 192), (64, 192)))[0].ravel() / mask.sum()
         return dict(colours={int(i): round(share[i], 3) for i in np.flatnonzero(share > .01)}, area=int(mask.sum()))
 
@@ -229,6 +231,32 @@ class Sight:
         """The outline of a thing that it has met, recognised by its looks alone: words don't always work."""
         like = sorted([(self.like(name, m), m) for s, m in self.all(*ANY)], key=lambda t: -t[0])[:2]
         return [m for same, m in like[:1] if same > .3 and (len(like) < 2 or same > 1.6 * like[1][0])]
+
+    def there(self):
+        """All that lies there, for somebody who can't see it: [(the names it goes by, its size, colour and pixel in words)]."""
+        own, colours, out = self.cover(ITSELF, SURE), cv2.remap(self.im, self.map, None, cv2.INTER_LINEAR), []
+        for _, m in self.all(*ANY):
+            if (m & own).sum() < .3 * m.sum():
+                names = [name for name in self.met if any(sure > SURE and (m & o).sum() > .5 * (m | o).sum() for sure, o in self.all(name))]
+                it, (b, g, r) = Thing(m, max(0, LOW * np.percentile(self.high[m], 80)), self.eye.at), np.median(colours[m], axis=0).astype(int)
+                wide, long = sorted(cv2.minAreaRect(np.argwhere(it.foot).astype(np.float32))[1])
+                out.append((names, f"{long:.0f} x {wide:.0f} mm, {it.high:.0f} high, #{r:02x}{g:02x}{b:02x}, at the pixel {self.pixel(it.at)}"))
+        return out
+
+    def called(self, name, pixel):
+        """That name is for the thing at that pixel from now on. It knows it by its looks then, and by a plain word if one fits it and nothing else here."""
+        at, fits = cell(*self.eye.place(pixel, HIGH)), {}
+        off, _, it = min(((np.linalg.norm(np.argwhere(m) - at, axis=1).min(), m.sum(), m) for _, m in self.all(*ANY)), key=lambda t: t[:2], default=(np.inf, 0, None))
+        if off > 10:  # mm. The middle of a ring isn't on it
+            raise Refused(f"there is no thing at the pixel {tuple(pixel)}")
+        for words in batched(PLAIN, 4):  # see see()
+            self.ask(words)
+        for word in PLAIN:
+            found = [(sure, m) for sure, m in self.all(word) if sure > SURE]
+            if len(found) == 1 and (found[0][1] & it).sum() > .7 * (found[0][1] | it).sum():
+                fits[word] = found[0][0]
+        self.met.setdefault(name, dict(note="", size=None)).update(looks=self.looks(it), word=max(fits, key=fits.get, default=None))
+        self.known.pop(name, None)
 
     def things(self, name):
         """All things of that name in reach."""
@@ -262,7 +290,8 @@ class Sight:
             return Thing(np.hypot(self.x - x, self.y - y) < 10, 0, self.eye.at)
         found = self.things(name)
         if not found:
-            raise Refused(f"I can't see any {name} within reach")
+            there = "; ".join(f"{' or '.join(names) or 'something'}, {how}" for names, how in self.there())
+            raise Refused(f"I can't see any {name} within reach. This lies there: {there or 'nothing'}")
         if len(found) > 1 and at is None:
             raise Refused(f"there are {len(found)} things that could be the {name}, around the pixels {', '.join(str(self.pixel(t.at)) for t in found)}: take() and put() can be told "
                           "which, with `at`")

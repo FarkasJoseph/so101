@@ -25,18 +25,20 @@ import tempfile
 import threading
 import time
 import types
+from pathlib import Path
 
 import httpx2
 from mcp.client import Client
 from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 
 LOOK, LATER, CHANGES = "LOOK", "LATER", "That changes what it is doing now."
+LOG = Path(__file__).parent / "logs" / "orders.jsonl"  # for whoever wants to know later what was asked, and what came of it
 STOP = re.compile(r"\W*(please\W+)?(stop|halt|wait|no|don't)(\W+(stop|halt|wait|no|don't|it|that|now|please))*\W*", re.I)  # that has no time for Haiku
 QUICK = f"""You are Haiku, the quick half of a robot arm at a desk. You turn what a person says into a short Python program for it, and answer with nothing but that program. You can't see the desk. There are these moves:
 
 move("red pen", "far left of", "blue cup")   takes the first thing and puts it down there
 give("red pen")                              hands it to the person
-practice("red pen")                          finds out how to handle it, for when a thing is new
+practice("red pen")                          tries out how to handle it, when they ask for that
 
 When several things have to be moved, put all of that into one job. "every key" is all the keys there are:
 
@@ -47,9 +49,9 @@ If it has to stay so, or happen whenever the person puts something down, a job c
 give("red pen")
 job(("every key", "on", "tray"), keep=10)
 
-Where it goes is "on", "next to", "away from", "left of", "right of", "in front of" or "behind". With "far " before the last four it goes at least 13 cm away. A camera finds the things by the words you give it: use the person's own, with a colour if they said one, but without "the" or "my". Left and right are the arm's own, and the person means that too. You may be told of more moves that it has learnt. Use them just like that one. You may also be told the names of things that it has met.
+Where it goes is "on", "next to", "away from", "left of", "right of", "in front of" or "behind". With "far " before the last four it goes at least 13 cm away. A camera finds the things by the words you give it: use the person's own, with a colour if they said one, but without "the" or "my". Left and right are the arm's own, and the person means that too. You may be told of more moves that it has learnt. Use them just like that one. You may also be told the names of things that it has met. It takes anything else just as well.
 
-Opus, the other half, is slow, but it can see and think. Answer only {LOOK} to wake it, if the person wants anything that isn't made of such moves, or if it takes a look at the desk to know what they mean, or where they are themselves ("me", "here"). Never make do with a move that is only something like it.
+Opus, the other half, is slow, but it can see and think. Answer only {LOOK} to wake it, if the person wants anything that isn't made of such moves, or if it takes a look at the desk to know which thing or place they mean, like "the biggest one", "here" or "in front of me". A thing that you have never heard of is no reason for that: give the move with their words for it, and the camera looks. Never make do with a move that is only something like it.
 
 If somebody stopped the arm and now says to go on, give the program that was running once more.
 
@@ -60,8 +62,13 @@ job(("cup", "on", "tray"), keep=10)
 
 If it should just end, answer job(), with nothing in it. If what they say has time until the arm is done, answer only {LATER}.
 
-You are told how each program of yours ended. If the camera didn't know a thing by its name, answer with the program from that line on, and another name for that same thing. Often a fuller one helps, with its colour if you know it. Never put another thing in its place. After any other failure answer {LOOK}."""
-SLOW = """You are Opus, the slow half of a robot arm at a desk, the one that can see and think. Haiku, the quick half, gets every order first, and only passes on what it couldn't do, with what it has tried. Do what the person asked: they stand there and wait.
+You are told how each program of yours ended. If the camera didn't know a thing by its name, you hear what else lies there. If the person said its colour, and just one of those has that colour and about the right size, point it out, and go on with the program from that line:
+
+called("green thermos", (640, 410))
+move("green thermos", "on", "tray")
+
+If they didn't say its colour, or after any other failure, answer {LOOK}."""
+SLOW = """You are Opus, the slow half of a robot arm at a desk, the one that can see and think. Haiku, the quick half, gets every order first, and only passes on what it couldn't do, with what it has tried and with what look() shows now. Do what the person asked: they stand there and wait.
 
 Use the run_by_name tool, with move() where that will do. For the rest, find out on the real thing how it has to be done: write a function out of what that tool has, try it, look at what happened, and change it. Use snap() in the middle of a move to see how it is going. Go around things and leave room: once the arm has run into something, it waits for a person.
 
@@ -98,15 +105,17 @@ class Half:
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", cwd=tempfile.gettempdir())
         self.layer, self.news, self.lock = dict(haiku=1, opus=2)[model], [], threading.Lock()  # news: what has happened since it was last asked
 
-    def ask(self, text, tell=lambda *_, **__: None):
-        """tell: do()'s. It hears what this one gets, and from Opus also what it thinks and says, and each program that it runs by itself."""
+    def ask(self, text, tell=lambda *_, **__: None, desk=()):
+        """tell: do()'s. It hears what this one gets, and from Opus also what it thinks and says, and each program that it runs by itself. desk: what look()
+        gave, for it to see with that."""
         with self.lock:
-            return self.answer(text, tell)
+            return self.answer(text, tell, desk)
 
-    def answer(self, text, tell):
-        got = "\n\n".join([*self.news, text])
-        tell(self.layer, got=got)
-        self.p.stdin.write(json.dumps(dict(type="user", message=dict(role="user", content=got))) + "\n")
+    def answer(self, text, tell, desk):
+        got = "\n\n".join([*self.news, *[c.text for c in desk if c.type == "text"], text])
+        pictures = [dict(type="image", source=dict(type="base64", media_type=c.mime_type, data=c.data)) for c in desk if c.type == "image"]
+        tell(self.layer, got=got, pictures=[base64.b64decode(p["source"]["data"]) for p in pictures])
+        self.p.stdin.write(json.dumps(dict(type="user", message=dict(role="user", content=[*pictures, dict(type="text", text=got)]))) + "\n")
         self.p.stdin.flush()
         self.news, calls = [], 0  # how many programs of its haven't come back: it may call several at once
         for line in self.p.stdout:
@@ -154,7 +163,7 @@ async def knows(arm):
     """What Opus has found out, for Haiku."""
     said = (await arm.call_tool("look", {})).content[0].text
     met = ", ".join(re.findall("^It has met the (.*?):", said, re.M))
-    return [f"(The arm also knows this move: {k})" for k in re.findall("^It knows (.*)", said, re.M)] + [f"(Things that it has met: {met})"] * bool(met)
+    return [f"(The arm also knows this move: {k})" for k in re.findall("^It knows (.*)", said, re.M)] + [f"(Things that it has met, though it takes any other too: {met})"] * bool(met)
 
 
 async def do(arm, quick, slow, tell, now, order):
@@ -189,7 +198,7 @@ async def do(arm, quick, slow, tell, now, order):
             quick.news.append(f"({ask})")
             return
     tell(1, "hands it over" + f", after {tries} tr{'y' if tries == 1 else 'ies'}" * bool(tries))
-    said = await asyncio.to_thread(slow.ask, order, tell)
+    said = await asyncio.to_thread(slow.ask, order, tell, (await arm.call_tool("look", {})).content)
     quick.news += [f"(Opus took that over. It says: {said})", *await knows(arm)]
 
 
@@ -219,6 +228,12 @@ async def meanwhile(arm, quick, now, text, tell):
 async def layers(port, tell):
     """Gets all three ready. Gives three functions: one takes an order and sees to it, one stops the arm, and one takes what somebody says in the middle of an order.
     tell: see do()."""
+    def told(layer, text="", program="", got="", **more):
+        if got or text or program:
+            with open(LOG, "a", encoding="utf-8") as f:
+                f.write(json.dumps(dict(at=time.strftime("%Y-%m-%d %H:%M:%S"), layer=layer, got=got, said=text, program=program)) + "\n")
+        tell(layer, text, program=program, got=got, **more)
+    LOG.parent.mkdir(exist_ok=True)
     url = f"http://127.0.0.1:{port}/mcp"
     patient = create_mcp_http_client(timeout=httpx2.Timeout(30, read=None))  # a call that times out would stop the arm
     async with Client(streamable_http_client(url, http_client=patient)) as arm:
@@ -228,7 +243,7 @@ async def layers(port, tell):
         await asyncio.gather(*[asyncio.to_thread(half.ask, "Nobody is there yet.") for half in (quick, slow)])  # their first answer takes seconds
         quick.news += await knows(arm)
         now = types.SimpleNamespace(runs="", next="", words="", held=False)
-        yield functools.partial(do, arm, quick, slow, tell, now), functools.partial(arm.call_tool, "stop", {}), functools.partial(meanwhile, arm, quick, now)
+        yield functools.partial(do, arm, quick, slow, told, now), functools.partial(arm.call_tool, "stop", {}), functools.partial(meanwhile, arm, quick, now)
 
 
 async def main():
