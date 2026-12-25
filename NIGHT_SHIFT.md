@@ -2,8 +2,9 @@
 
 Five things: labs for the ETH lectures, a DIY mini π1 in sim, a look at viser and pyroki, Claude on the arm (your message at
 14:45), and the arm typing an email on your keyboard (19:46). At 22:43 you offered the real arm, your keyboard and two webcams
-for that last one, and at 01:44 on the 24th you said go. At 11:21 that day you gave me the arm, to let it play ([F](#plan)). Branch
-`night-shift`, pushed at 04:46 when you asked for it. What came after that is only on this PC.
+for that last one, and at 01:44 on the 24th you said go. At 11:21 that day you gave me the arm, to let it play ([F](#plan)), and in
+the evening new things to learn ([G](#plan)). Branch `night-shift`, pushed at 04:46 and at 18:55 on the 24th when you said so. What came
+after that is only on this PC.
 
 ## Start here this weekend
 
@@ -117,8 +118,8 @@ B2 goes first, because training needs the hours.
       place in the air is about a centimetre off from the one on the desk. Yours is in `calibration/eye.json`, made from
       last night's touches
 - [x] E5. The mini π1 with your wrist camera, which sits on the other side than its own. `607ac34`, in simulation
-- [ ] E6. A real VLA, taught by the arm's own picks. `5cdf623`, `6b6db90`: 8 of 20 in simulation. It has been training on today's
-      real films since 18:25 on the 24th, and will be in `vla/runs/play` by about 23:00
+- [ ] E6. A real VLA, taught by the arm's own picks. `5cdf623`, `6b6db90`: 8 of 20 in simulation. I ended its training on the real films
+      twice on the 24th, to free the graphics card for the arm. It has been training since 03:25 on the 25th, for about 3 hours
 
 **F. Christmas Eve by day: the arm plays by itself, with you next to it** (from 11:21)
 
@@ -137,11 +138,29 @@ B2 goes first, because training needs the hours.
       at first: with 196 recordings it did 22 of 22 jobs, on the note, right of it and far right of it.
       [Film](agent/logs/films/small_model_12_of_12.mp4), on this PC only. With 255 it does all of them but behind: 17 of 18. Between 5 and 10
       recordings of a new word were enough. That one is `vla/runs/small_play` now, the other `small_play_196`
-- [ ] F6. The scissors. A script picked them up by the neck and laid them down about 1 cm from where it aimed. Claude hasn't had them yet
+- [x] F6. The scissors. Claude moves them by name now, takes them by the neck and turns them the way they should lie. They are never left to the
+      small model, and only taken and put down closed
 - [x] F7. Put things down where they should go: typically 5 mm off now, and 9 before. `f66d21f`, `3c424b8`, `28e1f09`. The desk's height
       was wrong on the arm's left, and the printed fingers bend when they squeeze, so the arm took the eraser for 15 mm wide when it is 22
 - [x] F8. A second review of the day's code. `78a805e`, `147c653`, `d6aea46`. The worst it found was that a program that waited for
       **Go on** could still start on an old picture
+
+**G. New things, and a mind in three layers** (from 18:50 on the 24th)
+
+- [x] G1. Three layers, as you described them. `8f7de21`, `b5550f3`, `b2361ab`. Code finds things by their names, plans, moves and checks. Haiku turns what
+      you say into those moves in about 0.6 s. Opus only wakes for what that can't do
+- [x] G2. Learn new things. `27a7fe1`, `b8ffb84`, `a1fe02e`, `aa4391c`. Opus tries, writes down what it found out, and keeps what worked as a new move, which Haiku
+      then has. Standing the glue stick up took Opus 77 s, and 19.5 s from then on without it. The compass took five minutes, then 20 s.
+      The earbud case, which you put there during the demo, took 96 s
+- [x] G3. Longer jobs. `12fa822`, `839fcb8`, `f0694ee`, `41d8153`, `3dc961d`. A job is a list of facts that have to be true at the end, and it can go on watching that
+      they stay true. It swaps things, puts everything back where it was, stacks three, and hands you things
+- [x] G4. The film of it learning: `agent/logs/films/learning/christmas_eve.mp4`, on this PC only
+- [ ] G5. The candle's lid. `e96dd52`, `705a4e4`, `925f4a3`. It grips the lid and turns it without slipping, but the jar has to be held or taped, or it turns along. In
+      simulation it turned a lid 1.4 times in 45 s, 5 of 5 times. Say `unscrew the candle's lid`
+- [ ] G6. Which architecture to bet on: four advocates, a battle and a judge. Running
+- [ ] G7. A new page, on which you can follow what each layer thinks and hands on, tested on viewers who don't know the project. Running
+- [ ] G8. Nine projects side by side, each built, attacked and repaired: faster motion, eyes at camera rate, a formal memory, steering by the wrist camera, trying things out
+      in simulation first, touch, speech, lessons from the log, demos for tomorrow. Running
 
 ## Decisions I made for you
 
@@ -216,6 +235,14 @@ The 24th by day
 - Left and right in the arm's recordings are the arm's own now. The 111 older ones had them as the picture shows them, and each of those keeps
   its old sentence in `before.json`.
 - When the small model's jaws shut on nothing and it comes home as if it were done, the driver lets it start over, for up to 40 s.
+
+The night to the 25th
+- The arm runs at 1.5 times the old pace (`--pace 1.5`). Twice as fast works in simulation, and you should see it on the real arm before that becomes the rule.
+- I replaced the numbers for how the wrist camera sits (`calibration/wrist.json`): they were 10 to 18 mm off.
+- `restore_desk` and `stand_up`, which Opus had written, are shorter now, and I dropped one that no longer worked.
+- When a hand comes into the arm's reach it stops, folds back and looks again from there. That costs 4 s, but before that it could take your hand for its own gripper.
+- At 03:24 you said stop, so the arm is folded in front of its base with all motors off, and both cameras are off.
+- With ten agents at work this PC came within 2 GB of the most memory that Windows gives out. Everything heavy goes through a queue now.
 
 Your own files
 - Three lines changed in `skills/gripper.py`: how far it asks the jaws to shut is now a number that the agent can set. `keys.py` works as before,
