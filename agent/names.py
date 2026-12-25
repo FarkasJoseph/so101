@@ -66,7 +66,7 @@ class Names(Sight):
         if super().look(im, eye):
             self.around()
         if self.watch:
-            self.watch.know(im, eye, [m for s, m in self.all(*ANY)])
+            self.watch.know(im, eye, [m for s, m in self.all(*ANY)], self.hand)
 
     def around(self, *but):
         """Has the arm mind everything tall except those things."""
