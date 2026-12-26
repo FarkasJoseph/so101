@@ -9,7 +9,7 @@ import numpy as np
 
 from eyes import REACH
 from hands import FINGER, NEAR, PRESS, UP, WIDEST, Refused, along, turned
-from sight import ANY, BASE, DESK, FLAT, HAND, HARDLY, HIGH, ITSELF, PAPER, SHAPE, SURE, Sight, cell, grow
+from sight import ANY, BASE, DESK, FLAT, HAND, HARDLY, HIGH, ITSELF, LOW, PAPER, SHAPE, SURE, Sight, cell, grow
 
 ROOM, TIP, BESIDE, GAP = 4, 14, 24, 8  # mm: what an outline can be off, how wide a fingertip is, what it needs beside a thing, and what stays free around one
 PALM = 40  # mm: how much of a tall thing fits between the fingers
@@ -213,7 +213,7 @@ class Names(Sight):
         """Where to let go of what grip() was for, how far over the desk (mm), and how far to turn it (deg), so that it lies `where` from that
         thing, and on nothing else. turn: the direction it should lie along then, see Thing.way()."""
         thing, grip, jaws, wide, up, over, then, lean = self.took[:8]
-        there, bare = self.find(name, at), self.bare | grow(thing.seen, ROOM) if self.bare is then else self.bare
+        there, bare = self.find(name, at, where == "on"), self.bare | grow(thing.seen, ROOM) if self.bare is then else self.bare
         if where == "on":
             up, free = up + max(0, there.high), bare | grow(there.seen | self.paper, ROOM) | (self.high < there.high - 10)  # what is lower is in nobody's way
             self.around(thing, there)
@@ -223,7 +223,7 @@ class Names(Sight):
             self.around(thing)
             if not np.isfinite(lies(self.x, self.y, where, there)[self.inside & (np.hypot(self.x, self.y) > RANGE[0][0])]).any():
                 self.refuse(f"everything {where} the {name} is out of the arm's reach")
-        flat = [there.seen] + [m for s, m in self.all(*PAPER) if s > SURE]
+        flat = [there.seen, *there.layers] + [m for s, m in self.all(*PAPER) if s > SURE]
         lying = [m for s, m in self.all(*ANY) if s > SURE and all((m & p).sum() < .5 * (m | p).sum() for p in flat)  # and not the paper itself
                  and (where != "on" or np.percentile(self.high[m], 80) > there.high - 10)]
         free &= ~np.any([np.zeros(SHAPE, bool), *lying], 0) | grow(thing.seen, ROOM)
@@ -281,11 +281,11 @@ class Names(Sight):
 
     def so(self, name, where, other, turn=None, at=None):
         """Does it lie there, and along `turn`?"""
-        thing, there, eye = self.whole(name, at), self.whole(other), self.eye.at
+        thing, there, eye = self.whole(name, at), self.whole(other, pile=where == "on"), self.eye.at
         (x, y), (now, same) = thing.at, thing.way()
         if where == "on":  # so far up it seems to be further from the camera
             x, y = eye[:2] + (thing.at - eye[:2]) * (1 - max(0, there.high) / eye[2])
-            if thing.high < .7 * there.high:  # it lies beside it
+            if max(thing.high, LOW * np.percentile(self.high[thing.seen], 80)) < .7 * there.high:  # it lies beside it
                 return False
         give = 3 if hasattr(name, "spot") else 15  # what memory.py puts back has to lie just as it did
         return bool(np.isfinite(lies(x, y, where, there, give)) and (turn is None or abs((now - turn + same / 2) % same - same / 2) < 15))
@@ -294,8 +294,8 @@ class Names(Sight):
         """May the arm hide a part of that, where it is now?"""
         return bool((grow(self.cover(ITSELF, HARDLY), 10) & self.find(self.one(name) if isinstance(name, str) else name, at).seen).any())
 
-    def whole(self, name, at=None):
+    def whole(self, name, at=None, pile=False):
         """find(), but if something was put on that thing and hides a part of it: how it was before."""
         if isinstance(name, str) and (was := self.was.get(name)) and all((t.seen & grow(was.seen, 6)).sum() > .8 * t.seen.sum() for t in self.things(name)) and self.bare[was.seen].mean() < .5:
             return was
-        return self.find(name, at)
+        return self.find(name, at, pile)

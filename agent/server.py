@@ -891,7 +891,7 @@ class Robot:
             to, up, by = spot
             self.aim(down(where, name), self.pixel(*to), shapes=[("", self.names.line(self.names.landed(to, by)))], then=then)
             try:
-                tip = self.hands.run(alongside(self.hands.place(to, up, by, stay), self.mind(name, self.names.find(name, at), up)))
+                tip = self.hands.run(alongside(self.hands.place(to, up, by, stay), self.mind(name, self.names.find(name, at, where == "on"), up)))
                 break
             except Upset as why:
                 spot = self.replan(why, lambda: self.names.spot(where, name, at, turn), name)

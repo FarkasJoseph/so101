@@ -48,6 +48,7 @@ def solid(mask):
 
 class Thing:
     """Something on the desk."""
+    layers = ()  # the outlines of what it is made of, if it is a pile
 
     def __init__(self, seen, high, camera, sure=False):
         """seen: its outline on the map, as the camera sees it. high: how tall it is (mm), and whether that is sure. camera: where that is (mm)."""
@@ -381,8 +382,9 @@ class Sight:
         """The one that shows that place (mm)."""
         return tuple(int(v) for v in self.eye.pixel([*at, level(self.eye.desk, *at) + HIGH]))
 
-    def find(self, name, at=None):
-        """That thing, or the place that a pixel shows. at: the pixel it is near, for when there are several."""
+    def find(self, name, at=None, pile=False):
+        """That thing, or the place that a pixel shows. at: the pixel it is near, for when there are several. pile: several on top of each other are one, to put
+        something on."""
         if not isinstance(name, str):
             x, y = self.eye.place(name, HIGH)
             return Thing(np.hypot(self.x - x, self.y - y) < 10, 0, self.eye.at)
@@ -395,6 +397,12 @@ class Sight:
         if not found:
             there = "; ".join(f"{' or '.join(names) or 'something'}, {how}" for names, how in self.there())
             raise Refused(f"I can't see any {name} within reach. This lies there: {there or 'nothing'}")
+        if pile and at is None and max(np.linalg.norm(t.at - found[0].at) for t in found) > 0 and all(np.linalg.norm(t.at - found[0].at) < 40 for t in found):
+            pile = np.any([t.seen for t in found], 0)
+            if (high := LOW * np.percentile(self.high[pile], 80)) > 1.4 * min(t.high for t in found):
+                whole = Thing(pile, high, self.eye.at, True)
+                whole.layers = [t.seen for t in found]
+                return whole
         if len(found) > 1 and at is None:
             raise Refused(f"there are {len(found)} things that could be the {name}, around the pixels {', '.join(str(self.pixel(t.at)) for t in found)}: take() and put() can be told "
                           "which, with `at`")
