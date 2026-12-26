@@ -49,6 +49,15 @@ the evening new things to learn ([G](#plan)). The work was done on branch `night
   Haiku can call: putting something on a tower went from 120 s and more to 80.
 - **Numbers got lost between two programs**, only functions stayed, and a function that no longer ran stopped every program after
   it. Both are mended.
+- **It played dominoes.** Told to lay them in one line with matching halves, it read the dots with the wrist's camera, stood a tile
+  that lay face down on its end and pushed it over to read that too, and laid 2-3, 3-1, 1-4, 4-6. The fifth, 1-5, fits nowhere.
+  13 minutes.
+- **It cleaned up:** all five dominoes and the eraser into the cup in 3.5 minutes. It had been told to leave a compass where it was, and
+  had nudged it, so it took 5 more minutes to put that back.
+- **The simulator taught a wrong habit.** The arm and the cameras in it had the same small error at every desk, and `arrange()`
+  learned to make up for exactly that. Now each desk has its own error, and nothing can be learned from that.
+- **More moves aren't better.** With eight near-copies in its repertoire it often took the wrong one first. Without them, and with
+  `arrange()`, Haiku lays a row of dominoes in simulation by itself: 63 s at best, against 187 with Opus at the same desk.
 - **What didn't work on the real arm:** a cup upside down over a tower, two rounds of dominoes in a row (21 minutes), and a gate of
   three dominoes (31 minutes, both feet stood, the top never stayed). It is 5 to 7 mm off when it puts things down out there.
 - **It crushed one of the cups.** The jaws squeezed everything at 78% of the motor's load. `jaws(0, gently=True)` holds a domino at

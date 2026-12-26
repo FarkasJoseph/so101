@@ -1,0 +1,21 @@
+def flip_ahead(x, y, out=305):
+    "Turns over a flat face-down domino near (x, y) mm whose long side points away from the arm: stands it up `out` mm from the base, straight ahead of where it lies, and pushes it over toward the base."
+    t=look_closer('domino',x,y)
+    w=np.arctan2(t['y'],t['x']); u=np.array([np.cos(w),np.sin(w)])
+    s=((t['turn']+90)%180)-90; a=np.array([np.cos(np.radians(s)),np.sin(np.radians(s))])
+    g=np.array([t['x'],t['y']])+16*a
+    roll=float((t['turn']+90-np.degrees(w)+110)%180-110)
+    p=lambda r,z:(*(u*r),z)
+    jaws(46); reach(g[0],g[1],80,roll=roll); feel(g[0],g[1],3,roll=roll)
+    wide=jaws(0)
+    if wide<15: raise RuntimeError("the jaws missed the domino")
+    reach(g[0],g[1],110,roll=roll)
+    reach(*p(out-40,125),45); reach(*p(out,110),90)
+    low=sink(38); print("fingertips %.0f mm up when it touched the desk" % low)
+    jaws(wide+12)
+    reach(*p(out,110),90); snap()
+    reach(*p(out-60,120),45); snap(wrist=True)
+    jaws(0)
+    reach(*p(out-10,110)); reach(*p(out+22,82)); reach(*p(out+22,36))
+    stroke([p(out+22,36),p(out-18,36)],speed=60)
+    reach(*p(out-18,110))
