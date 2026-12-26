@@ -5,6 +5,48 @@ Five things: labs for the ETH lectures, a DIY mini π1 in sim, a look at viser a
 for that last one, and at 01:44 on the 24th you said go. At 11:21 that day you gave me the arm, to let it play ([F](#plan)), and in
 the evening new things to learn ([G](#plan)). The work was done on branch `night-shift`, and on the 25th it went to `main`.
 
+## 26 December, in simulation only
+
+Nothing below has run on the real arm yet. The order was always the same: pour the cup out, stand the five dominoes up in a row, knock
+them all down, put them and the eraser back into the cup. Every desk is laid out at random, and what counts is where the simulator
+says the things are at the end.
+
+**It fails less**
+
+- **The whole order works at 21 of 24 desks, up from 11 of 24.** Those are the same 24 desks for the old and the new code, and no fix had
+  seen them before. Haiku's three lines were given, so this is the arm alone. The code as it is now did it at
+  23 of 24 new desks, and at the last one it said what was missing.
+- **With `--pace 2` it was 22 of 24, in 139 s in the middle case**, against 21 of 24 in 164 s at the same desks. I left the pace as it was, for
+  that has to be tried with you beside the arm.
+- **What went wrong was hardly ever the plan.** In 104 orders on the real arm since the 24th, Opus thought for 114 minutes and the arm
+  moved for 174. In the long orders a quarter to a half of all programs ended early, and each of those wakes Opus again.
+- **A failed step runs once more by itself** before anybody is asked.
+- **The gripper came down 5 mm too high and up to 13 mm too far out**, because `sink()` never made up for friction. One domino by itself was
+  held 46 of 60 times before that, and 108 of 120 times after.
+- **The row falls towards the arm.** Pushed away from it the last domino slid out of reach. The arm now hooks behind the farthest one, and
+  all five end up 24 to 35 cm out. In a heap it takes the one on top first, and looks at that place again after each.
+- **It knows how tall things are that it can look through.** The clear cup counted as flat, so the arm laid dominoes beside it and knocked it over.
+- **It says so when one is left over.** Twice it had reported success with a domino beside the cup. Now it compares what it saw at first with what
+  it put in, and looks again at the end.
+
+**It sees more, in half the time**
+
+- **A look with the wrist's camera takes 0.4 s where it took 0.6 to 0.95.** SAM 3 gets smaller pictures from there, and doesn't read the same
+  picture twice. Tried on 29 pictures from the real arm.
+- **It sees all that isn't desk.** SAM 3 knows a domino by its dots and misses a blank one. But it cuts the desk itself out almost
+  perfectly, so what is left over is a thing, whatever it is called. All blank dominoes in those pictures are found now.
+
+**It plans better, and nobody waits for that**
+
+- **A second Opus reads each plan of Haiku's while the arm is at it already.** That takes 1.5 s. If the plan is wrong it ends as soon as the arm is
+  up, and the first Opus takes over. Of 47 plans that Haiku had written for earlier orders it stopped 10, all of them wrong, and let 37 run.
+- **Nine whole orders with the real Haiku and Opus, nine right.** The second Opus was there for the last five. In two of those I had spoiled Haiku's
+  plan: it noticed, and they still took only 188 and 190 s. The big order took 201 to 257 s without that, 2 s of it thinking.
+- **Haiku plans the big order by itself**, also in your words from last night: 14 of 16 times, and the other two went to Opus. Before, it was 0
+  of 12. It picks a move by its one line of description alone, so those lines now say in everyday words what a move does from start to end.
+- **Haiku only hears of moves that need no coordinates**, 19 of 57. It can't see, and had laid a triangle by guesswork. Such orders go to Opus now.
+- **Sonnet between Haiku and Opus wasn't faster:** 1548 s for six orders against 1219 with Opus alone, five of six right both times. I took it out again.
+
 ## 25 December
 
 - **Dominoes on the real arm.** It stood five up and all five fell. A second round was cut short by the camera's cable.
@@ -260,6 +302,17 @@ B2 goes first, because training needs the hours.
 - [ ] G13. Three more out of what six readers found out about where to go next (`agent/logs/research/next.md`, on this PC only): build what a photo shows, make room between things
       that touch, and the public test for the SO-101. Running
 
+**H. Plan better and wait less, in the night to the 26th** (simulation only)
+
+- [x] H1. Find out what the time goes on. 104 real orders: mostly on steps that fail, not on thinking
+- [x] H2. See more in less time. `2537555`
+- [x] H3. Come down where it should, and flow from move to move. `f97c2df`
+- [x] H4. The row falls towards the arm, and a heap is cleared from its top. `9c03228`
+- [x] H5. A second Opus reads each plan while the arm runs it, and a failed step runs once more. `c91fe9d`
+- [x] H6. Say so when a domino is left over. `7bf241a`
+- [x] H7. Try Sonnet between Haiku and Opus. Not faster, so it's out again
+- [ ] H8. The same on the real arm. Needs you beside it
+
 ## Decisions I made for you
 
 Labs
@@ -351,6 +404,13 @@ The night to the 25th
   learns them again when it sees them. The file from before is `agent/logs/things_before_25_dec.json`.
 - The arm's README is new. The older ways to use it are in `agent/MORE.md`.
 - `swap()` and the five games are in git, though it otherwise leaves out `agent/moves/`.
+
+In the night to the 26th
+- `topple_row()` only lines dominoes up. They fall only with `knock=True`, which Haiku adds when you ask for it.
+- The row falls towards the arm, no longer away from it.
+- Every plan of Haiku's costs one short answer of Opus's more, since that reads it.
+- The notes on dominoes and on the clear cup in `agent/things.json` are new. The old file is kept.
+- I compressed the raw films of the last days, from 17.8 to 10.9 GB, because the disk was filling up.
 
 Your own files
 - Three lines changed in `skills/gripper.py`: how far it asks the jaws to shut is now a number that the agent can set. `keys.py` works as before,
