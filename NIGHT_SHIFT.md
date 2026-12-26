@@ -31,6 +31,12 @@ the evening new things to learn ([G](#plan)). The work was done on branch `night
   move, which told it where, had hidden that.
 - **A clear plastic cup, on the real arm.** From one sentence it measured the cup by its two rings (72 mm high), pulled it nearer
   and put five of five dominoes in, in 170 s. From the next one it poured them out and stood the cup up again.
+- **It used the eraser as a hook.** Two dominoes lay further round to its left than its base can turn. A finger didn't reach either, so
+  Opus took the eraser by one end, pressed the other end on them and pulled them in. Then it stacked all five and put a roll of
+  tape on top: 13 minutes, 47% of it thinking. The moves are `grip_end()` and `pull_with()`.
+- **It took one thing for another.** The memory of how a thing looks was updated at every look, and in the lamp's light the pink
+  eraser had bit by bit become white. Now colours are compared with some room for the light, a memory only follows what still
+  looks like it, and the wrist's camera checks colours too: it had seen up to six erasers, and now sees the one.
 - **What didn't work on the real arm:** a cup upside down over a tower, two rounds of dominoes in a row (21 minutes), and a gate of
   three dominoes (31 minutes, both feet stood, the top never stayed). It is 5 to 7 mm off when it puts things down out there.
 - **It crushed one of the cups.** The jaws squeezed everything at 78% of the motor's load. `jaws(0, gently=True)` holds a domino at
