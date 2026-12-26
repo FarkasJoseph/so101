@@ -296,9 +296,19 @@ class Sight:
         was, now = getattr(name, "looks", None) or self.met.get(name, {}).get("looks"), self.looks(mask)
         return was and min(1, 1.5 * min(now["area"] / was["area"], was["area"] / now["area"])) * sum(min(v, now["colours"].get(int(i), 0)) for i, v in was["colours"].items()) or 0
 
+    def coloured(self, name, mask):
+        """How well its colours are those of that thing, also in other light (0 to 1): the same eraser at noon and by a lamp has .6, and white or teal .04."""
+        def soft(colours):
+            share = np.zeros(192)
+            share[[int(i) for i in colours]] = [*colours.values()]
+            blurred = cv2.GaussianBlur(np.moveaxis(share.reshape(3, 8, 8), 0, 2), (5, 5), 1, borderType=cv2.BORDER_CONSTANT) @ (np.eye(3) + np.eye(3, k=1) / 2 + np.eye(3, k=-1) / 2)
+            return blurred / np.linalg.norm(blurred)
+        was = getattr(name, "looks", None) or self.met.get(name, {}).get("looks")
+        return float((soft(was["colours"]) * soft(self.looks(mask)["colours"])).sum()) if was else 1
+
     def fits(self, name, mask):
-        """Not if it looks different and the finder knows only a word that stands in for the name: that may fit another thing too."""
-        return not self.met.get(name, {}).get("word") or self.like(name, mask) > .1
+        """Not if its colours are other ones: "eraser" fits many a small thing. Nor if it looks different and the finder knows only a word that stands in for the name."""
+        return self.coloured(name, mask) > .35 and (not self.met.get(name, {}).get("word") or self.like(name, mask) > .1)
 
     def recognised(self, name):
         """The outline of a thing that it has met, recognised by its looks alone: words don't always work. If called() has found one that does, that decides."""
@@ -353,7 +363,7 @@ class Sight:
         if len(masks) > 1 and self.met.get(name, {}).get("looks"):  # not what is more like another thing that it has met
             others = [other for other in self.met if {*other.split()} & {*name.split()} not in ({*other.split()}, {*name.split()})]  # a "blue pen" is a pen too
             masks = [m for m in masks if max([self.like(other, m) for other in others], default=0) < max(.3, self.like(name, m))]
-        if len(masks) == 1 and best > .7 and (self.like(name, masks[0]) > .1 or not self.met.get(name, {}).get("looks")):
+        if len(masks) == 1 and best > .7 and self.coloured(name, masks[0]) > .6:  # or bit by bit it would take another thing for this one
             self.met.setdefault(name, dict(note="", size=None))["looks"] = self.looks(masks[0])
         for m in masks:
             if any((m & t.seen).sum() > .6 * min(m.sum(), t.seen.sum()) for t in found):  # only a part of that one
