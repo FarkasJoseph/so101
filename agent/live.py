@@ -636,7 +636,7 @@ class Story:
             steps = [step for step in p["steps"] if step[0] < s["steps"][0][0]]  # those are over
             steps += [[since, short(what), "\n".join(filter(None, map(short, said))), any(map(WRONG.search, said))]
                       for since, what, said in s["steps"] if said or time.time() - since > .3]
-            new = dict(facts=[[short(fact), so] for fact, so in s["facts"]], steps=steps[-200:], then=short(s.get("then", "")))  # it may play for hours
+            new = dict(facts=[[short(fact), so] for fact, so in s["facts"]], steps=steps[-200:], then=short(s.get("then") or ""))  # it may play for hours
             if entry["kind"] == "program":
                 says = p["says"] if p["code"] == s["program"] else plain(s["program"], self.moves)
                 new |= dict(code=s["program"], says=says, over=None if s["busy"] else time.time())
