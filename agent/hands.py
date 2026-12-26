@@ -42,6 +42,7 @@ BOARD = 0, 75, 55  # mm from the tip, along the gripper: the wrist camera's boar
 UP = -40, 0, 60  # deg: lift, elbow and wrist with the tip 29 cm over the desk, to swing round over tall things
 OVER, LOW = 80, 12  # mm over the desk: where the tip travels, and where it stops to correct itself before the last bit
 CLOSE = 1.5  # mm that the tip may be off once it has settled. More goes only make it wander
+GENTLY, TOUCH = 25, 3  # mm/s that the jaws shut when they mustn't crush anything, and how many mm something holds them back by then: 1 mm is about 12% of the motor's load
 PRESS = 3  # mm below the desk that it aims for, so that it surely gets there. The servos give: that is about 1 N
 NEAR, FAR = 5, 12  # mm between a thing and the finger that stays, and the one that closes, as they come down around it
 FINGER = 1.5  # mm from the tip, the middle of the fixed finger's end, to the side that touches things
@@ -401,8 +402,19 @@ class Hands:
         self.grip.least = steps(self.shut - 1, self.grip.cal)
         self.grip.toggle()
 
-    def clamp(self):
-        """squeeze(), until they stop."""
+    def clamp(self, gently=False):
+        """squeeze(), until they stop. gently: shuts them slowly until something holds them back a little, and squeezes no more than that."""
+        if gently and not self.grip.closed:
+            goal, late = gap(self.grip.read("Present_Position"), self.grip.cal), 0
+            while late < HZ // 10 and goal > self.shut - 1:
+                goal -= GENTLY / HZ
+                self.grip.goal(steps(goal, self.grip.cal))
+                yield {}
+                late = late + 1 if gap(self.grip.read("Present_Position"), self.grip.cal) > goal + TOUCH else 0
+            self.grip.least = steps(self.shut - 1, self.grip.cal)
+            self.grip.hold()
+            yield from self.wait(.2)
+            return
         if not self.grip.closed:
             self.squeeze()
         seen = deque(maxlen=HZ // 10)
@@ -438,10 +450,10 @@ class Hands:
 
     # --- the skills ---
 
-    def pick(self, a, b, high=0, lift=True, closer=None, lean=0, stay=False, top=0):
+    def pick(self, a, b, high=0, lift=True, closer=None, lean=0, stay=False, top=0, gently=False):
         """high: how far over the desk to take it, for the top one of a stack. lift=False: only take hold of it, for a handle. closer(): asked over the
         thing, how far it is from where it was thought to be. lean: see down(). stay: leave the way up to the next move, that flows on from it then. top: how
-        high the thing reaches over the desk. Returns how wide the thing in the jaws is (mm)."""
+        high the thing reaches over the desk. gently: see clamp(). Returns how wide the thing in the jaws is (mm)."""
         a, b = np.asarray(a, float), np.asarray(b, float)
         wide = np.linalg.norm(b - a)
         if self.holding():
@@ -455,7 +467,7 @@ class Hands:
         yield from self.rise()  # the jaws mustn't move with the last thing still between them
         height, blocked = yield from alongside(self.lower(rows, again), self.jaw(wide + NEAR + FAR))  # they are open long before it is down
         if not blocked:
-            yield from self.clamp()
+            yield from self.clamp(gently)
         self.up = [rows[0]] if lift or blocked or self.width() < LEAST else []
         if not stay:
             yield from self.rise()

@@ -38,6 +38,7 @@ class Gripper:
         self.least = self.cal.range_min - OVERDRIVE  # the furthest it asks for
         self.squeezed = None  # when the full squeeze began, None once it is over
         self.depth, self.last, self.due = DEPTH[0], 0, 0
+        self.gentle = False
 
     def read(self, reg):
         return self.bus.read(reg, "gripper", normalize=False, num_retry=3)
@@ -49,8 +50,12 @@ class Gripper:
         return (f"gripper {'clamped' if self.closed else 'open'}, {self.read('Present_Temperature')} C, load "
                 f"{abs(self.read('Present_Load')) / 10:.0f}%, jaw at {self.read('Present_Position')}")
 
+    def hold(self):
+        """Keeps what the jaws have just touched with the least squeeze, for what a full one would crush."""
+        self.closed, self.gentle, self.squeezed, self.depth, self.due = True, True, None, DEPTH[0], 0
+
     def toggle(self):
-        self.closed = not self.closed
+        self.closed, self.gentle = not self.closed, False
         if self.closed:
             self.bus.enable_torque(["gripper"], num_retry=3)  # in case it overheated and let go
             self.goal(self.least)
@@ -72,6 +77,6 @@ class Gripper:
             elif temp >= HOT_C and temp >= self.last:
                 self.depth = max(DEPTH[0], round(self.depth * 0.7))
             elif temp <= COOL_C:
-                self.depth = min(DEPTH[1], self.depth + 1)
+                self.depth = min(DEPTH[not self.gentle], self.depth + 1)
             self.last = temp
             self.goal(max(self.least, self.read("Present_Position") - self.depth))

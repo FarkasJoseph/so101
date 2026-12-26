@@ -136,7 +136,7 @@ back(name=None, minutes=None)  Put back all that the last order has moved, or th
                          people have moved it since: memory.py keeps a diary of the desk
 moved(name=None)         Says who has moved a thing last, when, and where it lay before. Without a name: what has been moved in the last hour
 notes                    A dict that later programs find again as you left it: how far a long job has got, say
-about(name, note, size=None)  Remember a thing: in a sentence what one has to mind with it, and its three sides in mm if you know them
+about(name, note, size=None, soft=None)  Remember a thing: in a sentence what one has to mind with it, and its three sides in mm if you know them. soft=True: a full squeeze crushes it
 called(name, at)         For a thing that find() doesn't know by its name: it is the one at this pixel, from now on"""
 
 HAND = """
@@ -159,7 +159,8 @@ stroke(points, tilt=0, roll=-90, speed=40)  In one go through [(x, y, z), ...], 
 twist(deg)               Turn what it holds on the spot, anticlockwise from above, or go back round what it has just let go of: for lids and knobs.
                          From roll -109 it can do 145 at a time, so a whole turn takes jaws(80), twist(-145), jaws(0), twist(145) again. Returns
                          how far it got: less if that is stuck. Something tall: go in over it from 5 cm higher, then feel() down around it
-jaws(mm)                 Open or shut them that far, up to 95. 0 takes hold of what is between them. Returns how wide that is, and 0 is nothing. From 60
+jaws(mm, gently=False)   Open or shut them that far, up to 95. 0 takes hold of what is between them. gently=True: with the least squeeze, for all that is
+                         thin, hollow or soft: a full one broke a plastic cup. Returns how wide that is, and 0 is nothing. From 60
                          on, the finger that moves ends higher up than the other: by 1 cm at 65, 2 at 80. So take something that wide that much lower
 snap(wrist=False)        One more picture for you, of right now: from the desk's camera, or from the one on the wrist. At most four in a program. The
                          program gets it too, as look() returns it
@@ -723,11 +724,11 @@ class Robot:
     def pixel(self, x, y, high=0):
         return np.round(self.eye.pixel([x, y, self.hands.high(x, y) + high]), 1)
 
-    def pick(self, a, b, high, on=0, lift=True):
+    def pick(self, a, b, high, on=0, lift=True, gently=False):
         if on + high > 95:
             raise Refused(f"that is {on + high:.0f} mm tall. The arm comes in 80 mm over the desk, so it would knock it over")
         self.aim("pick" if lift else "grab", a, b)
-        wide = self.hands.run(self.hands.pick(self.mm(a, on + high / 2), self.mm(b, on + high / 2), on, lift, top=on + high))
+        wide = self.hands.run(self.hands.pick(self.mm(a, on + high / 2), self.mm(b, on + high / 2), on, lift, top=on + high, gently=gently))
         self.say(f"pick: holding something about {wide:.0f} mm wide")
         return round(wide)
 
@@ -864,7 +865,7 @@ class Robot:
                 continue
             closer = self.sits and thing.high > TALL and (lambda: self.names.closer(self.wrist(), self.carried(), name, thing))
             try:
-                wide = self.hands.run(alongside(self.hands.pick(a, b, up, closer=None if self.names.took.lean else closer, lean=self.names.took.lean, stay=then is not None, top=thing.high), self.mind(name, thing, up)))
+                wide = self.hands.run(alongside(self.hands.pick(a, b, up, closer=None if self.names.took.lean else closer, lean=self.names.took.lean, stay=then is not None, top=thing.high, gently=bool(self.names.met.get(name, {}).get("soft"))), self.mind(name, thing, up)))
                 break
             except Upset as why:
                 todo = self.replan(why, lambda: self.plan(name, at, then, turn), name)
@@ -1071,9 +1072,9 @@ class Robot:
         self.given[skill.__name__] = skill  # also for what this program keeps next
         self.say(f"keep: it knows {skill.__name__} from now on: {skill.__doc__}")
 
-    def about(self, name, note, size=None):
+    def about(self, name, note, size=None, soft=None):
         known = self.names.met.setdefault(name, {})
-        known.update(note=note, size=size or known.get("size"))
+        known.update(note=note, size=size or known.get("size"), soft=known.get("soft", False) if soft is None else soft)
         save(self.things, self.names.met)
         self.say(f"about: it remembers the {name}: {note}")
 
@@ -1109,13 +1110,13 @@ class Robot:
         self.say(f"sink: {z:.0f} mm over the desk")
         return round(z)
 
-    def jaws(self, mm):
+    def jaws(self, mm, gently=False):
         self.begin("open the jaws" if mm else "close the jaws")
         if mm:
             self.hands.run(self.hands.jaw(mm))
             self.hands.held = None
             return mm
-        self.hands.run(self.hands.clamp())
+        self.hands.run(self.hands.clamp(gently))
         if not (held := self.hands.holding()):
             self.say("jaws: there is nothing between them")
             return 0
