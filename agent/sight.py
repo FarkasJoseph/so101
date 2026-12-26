@@ -193,7 +193,8 @@ class Sight:
     def round(self, im, eye, name):
         """How all of that name lies in a picture from the wrist's camera, the nearest to the arm first: as Thing.outline() says it, but also where the desk's camera
         and the map end. whole: whether it is all in the picture. alone: whether none of the others touches it. beside: how the things of any other kind lie that are near."""
-        size, out = sorted(self.size(name) or [HIGH]), []
+        high = np.median([t.high for t in self.things(name)] or [HIGH])  # by the desk's camera: taken for flat, a brick would seem 8 mm too far out
+        size, out = sorted(self.size(name) or [max(HIGH, high)]), []
         high, soft = size[0], bool(self.met.get(name, {}).get("soft"))
         with self.other(im, eye):
             named, things, desk = self.fits_in([name, *ANY, DESK[0]])
