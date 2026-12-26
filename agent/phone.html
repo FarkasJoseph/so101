@@ -19,6 +19,8 @@
   #eyes img.small { inset: 6px 6px auto auto; width: 30%; height: auto; max-height: 60%; z-index: 1; border-radius: 6px; box-shadow: 0 0 0 2px var(--back); }
   #eyes img:not([src]) { display: none; }
   #eyes p { position: absolute; inset: 0; display: grid; place-content: center; color: var(--dim); }
+  #age { position: absolute; left: 8px; bottom: 8px; z-index: 1; padding: 1px 8px; border-radius: 6px; background: #000a; font-size: 13px; }
+  #age.old { background: var(--stop); }
   #eyes:has(img[src]) p { display: none; }
 
   #card { flex: none; padding: 10px 14px 12px; border-bottom: 1px solid var(--line); --is: var(--now); }
@@ -26,6 +28,7 @@
   #card:is(.stopped, .bumped, .lost, .late) { --is: var(--no); }
   #card.off { --is: var(--dim); }
   #asked { color: var(--mid); font-size: 15px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  #asked.all { -webkit-line-clamp: none; }
   #asked:empty, #why:empty { display: none; }
   #now { display: flex; align-items: baseline; gap: 9px; margin-top: 6px; font-size: 21px; font-weight: 650; line-height: 1.25; color: var(--is); }
   #now::before { content: ""; flex: none; width: 11px; height: 11px; border-radius: 6px; background: var(--is); }
@@ -42,7 +45,7 @@
   details { border-bottom: 1px solid #2a2724; }
   summary { min-height: 48px; padding: 9px 0; display: grid; grid-template-columns: 22px 1fr auto; column-gap: 8px; cursor: pointer; list-style: none; font-size: 16px; line-height: 1.4; }
   summary::-webkit-details-marker { display: none; }
-  summary::before { content: "✓"; color: var(--go); font-weight: 700; }
+  summary::before { content: "•"; color: var(--dim); font-weight: 700; }
   .runs > summary::before { content: "●"; color: var(--now); }
   .failed > summary::before { content: "✕"; color: var(--no); }
   .past > summary::before { content: "›"; color: var(--dim); }
@@ -55,7 +58,6 @@
   .in { padding: 0 0 12px 30px; color: var(--mid); font-size: 15px; white-space: pre-line; }
   .in h3 { margin: 8px 0 2px; font-size: 13px; font-weight: 600; color: var(--dim); }
   pre { max-height: 220px; overflow: auto; padding: 8px 10px; border-radius: 8px; background: var(--field); font: 13px/1.5 ui-monospace, monospace; white-space: pre-wrap; color: var(--mid); }
-  #key { margin-top: 16px; font-size: 14px; color: var(--dim); white-space: pre-line; }
   .drop { background: var(--field); color: var(--mid); padding: 0 12px; }
 
   #foot { padding: 8px 10px max(10px, env(safe-area-inset-bottom)); display: grid; gap: 8px; border-top: 1px solid var(--line); }
@@ -73,7 +75,7 @@
   @media (max-height: 560px) { #eyes { max-height: 26%; } #why { max-height: 50px; } #asked { -webkit-line-clamp: 1; } #stop { min-height: 48px; } }
 </style>
 
-<section id="eyes"><p>no picture</p><img alt="the desk"><img class="small" alt="from the wrist"></section>
+<section id="eyes"><p>no picture</p><img alt="the desk"><img class="small" alt="from the wrist"><span id="age"></span></section>
 <section id="card" class="off">
   <p id="asked"></p>
   <div id="now"><span>Connecting</span><time></time></div>
@@ -88,15 +90,16 @@
 </div>
 
 <script>
-const $ = what => document.querySelector(what), WHO = ["Code", "Haiku", "Opus"];
+const $ = what => document.querySelector(what);
 const make = (tag, props = {}, ...inside) => { const el = Object.assign(document.createElement(tag), props); el.append(...inside); return el; };
 const box = $("input"), talk = $("#talk"), views = [...document.querySelectorAll("#eyes img")];  // from the desk, from the wrist
-let line, heard = 0, heardState = 0, state = null, up = false, pressed = 0, offered = "";
+let line, seen = 0, heard = 0, heardState = 0, state = null, up = false, pressed = 0, offered = "";
 const entries = new Map();  // id → what was said of that order last
 const tell = what => line?.readyState === 1 && (line.send(JSON.stringify(what)), true);
 
 // --- the pictures: each is answered with "got", and only then comes the next ---
 function picture(data) {
+  seen = Date.now();
   const place = new Uint8Array(data, 0, 1)[0], img = views[place], old = img.src;
   img.onload = img.onerror = () => { URL.revokeObjectURL(old); tell({ got: place }); };
   img.src = URL.createObjectURL(new Blob([new Uint8Array(data, 1)], { type: "image/jpeg" }));
@@ -122,7 +125,7 @@ function steps(e) {
     from ||= p.began;
     if (p.thinks) thoughts = p.text;
     else if (!p.code && p.text) {
-      if (p.layer === 1 && /hands it over/.test(p.text)) out.push({ title: "Haiku can't do this one, so Opus takes over", from, to: p.ended, why: "", more: [["Why", plain(p.text.replace(/.*?hands it over[^:]*:? ?/s, ""))]] }), from = 0;
+      if (p.layer === 1 && /hands it over/.test(p.text)) from = 0;  // to Opus
       else why = p.text;
     } else if (p.code) {
       const last = out.at(-1), more = [...why !== short(why) ? [["All it said", why]] : [], ...thoughts ? [["What it thought", thoughts]] : [], ...p.came ? [["What the arm reported", p.came.text]] : [], ["Program", p.code.trimEnd(), true]];
@@ -145,10 +148,9 @@ function draw() {
   const each = e => steps(e).map((s, i) => fold(`${e.id}.${i}`, s.runs ? "runs" : s.failed ? "failed" : "", s.title, s.to ? secs(s.to - s.from) : "", s.why, s.more, open.has(`${e.id}.${i}`))).reverse();
   const next = all.filter(e => e.kind === "order" && !e.began).map(e => fold(`w${e.id}`, "waits", plain(e.text), "", "Waits until this is done", [make("button", { className: "drop", textContent: "Never mind", onclick: () => tell({ drop: e.id }) })], open.has(`w${e.id}`)));
   const now = turn ? each(turn).filter(el => el.querySelector("b").textContent !== $("#why").textContent) : [], past = all.filter(e => e !== turn && e.ended && e.kind === "order").reverse()
-    .map(e => fold(`o${e.id}`, "past", plain(e.text), e.at, short(e.answer), [make("p", { textContent: e.answer }), ...each(e)], open.has(`o${e.id}`)));
+    .map(e => fold(`o${e.id}`, "past", plain(e.text) === plain(turn?.text ?? "") ? "The same order, before that" : plain(e.text), e.at, short(e.answer), [make("p", { textContent: e.answer }), ...each(e)], open.has(`o${e.id}`)));
   const list = (title, what) => what.length ? [make("h2", { textContent: title }), ...what] : [];
-  talk.replaceChildren(...list("Next", next), ...list("Steps, newest first", now), ...list("Earlier orders", past),
-    make("p", { id: "key", textContent: "✓ ran without an error, ✕ ended early. Tap a step for its details.\nHaiku is the quick model: it reads, but can't see. Opus is slower, sees the camera pictures and writes new skills." }));
+  talk.replaceChildren(...list("Next", next), ...list("Steps, newest first", now), ...list("Earlier orders", past));
 }
 function conversation(news) {
   for (const e of news) e.kind === "dropped" ? entries.delete(e.id) : entries.set(e.id, e);
@@ -162,20 +164,21 @@ function show() {
   const [which, word, todo, order] = off ? ["off", silent ? "No link to the computer" : "The arm is switched off", "", ""] : state.status;
   const turn = [...entries.values()].findLast(e => e.kind === "order" && e.began), works = turn && !turn.ended, p = turn?.parts.at(-1);
   const last = works && turn.parts.findLast(p => p.text && !p.thinks && !p.code && !/hands it over/.test(p.text))?.text, offer = which === "you" && state.button;
-  const thinks = works && p && !p.ended && state?.doing == null, who = WHO[p?.layer] ?? "Haiku";
+  const thinks = works && p && !p.ended && state?.doing == null;
   const [title, why] = off || ["late", "lost"].includes(which) ? [plain(word), todo]
     : offer ? ["Waiting for you", "Look at the arm. If nothing is in its way, press the green button. It moves at once."]
     : which === "you" ? ["It asks you something", todo]
     : which === "bumped" ? ["It ran into something", todo]
-    : which === "stopped" ? ["Stopped", works ? "Nothing moves until you write something or press Go on." : todo]
+    : which === "stopped" ? ["Stopped", works ? "Somebody pressed Stop. Nothing moves until you press Go on or write something." : todo]
     : state.doing != null ? ["Moving", last && short(last) || plain(doing(state.doing || "start"))]
-    : thinks ? [`${who} is thinking`, last && short(last) || (who === "Opus" ? "It looks at the pictures and writes the next move." : "It turns your order into moves.")]
-    : works ? ["Working", last || ""] : ["Ready", turn?.answer || "Tell it what to do."];
-  $("#card").className = `${which} ${state?.doing != null ? "moves" : thinks ? "thinks" : ""}`;
+    : thinks ? ["Thinking", last ? "About the next step." : "About how to do that."]
+    : works ? ["Working", last || ""] : [turn?.answer.match(/^(Done|Not done)\b/)?.[0] ?? "Ready", turn?.answer.replace(/^(Done|Not done)[:,.]? */, "").replace(/^./, c => c.toUpperCase()) || "Tell it what to do."];
+  $("#card").className = `${title === "Not done" ? "stopped" : which} ${state?.doing != null ? "moves" : thinks ? "thinks" : ""}`;
   $("#asked").textContent = turn && !off ? `“${plain(turn.text)}”` : "";
   $("#now span").textContent = title;
-  $("#now time").textContent = !turn || off ? "" : works ? secs(state.now + (Date.now() - heardState) / 1000 - turn.began) : `took ${secs(turn.ended - turn.began)}`;
+  $("#now time").textContent = !turn || off ? "" : works ? "for " + secs(state.now + (Date.now() - heardState) / 1000 - turn.began) : `took ${secs(turn.ended - turn.began)}`;
   if ($("#why").textContent !== why) $("#why").textContent = why, draw();
+  $("#asked").onclick = () => $("#asked").classList.toggle("all");
   $("#act").textContent = title === "Moving" && last ? `Right now: ${doing(state.doing || "start")}` : "";
 
   if (which === "stopped") pressed = 0;
@@ -186,9 +189,9 @@ function show() {
   box.placeholder = off ? "No link to the arm" : !state.names ? "It can't take orders: start it with --names" : state.awake === false ? "It is waking up, you can write already"
     : state.asks ? "Your answer" : works ? "Change or add something" : "Tell it what to do";
   if (which === "late") return;
-  const label = offer ? offer[1] : order.replace(/^./, c => c.toUpperCase()), go = $("#go");
-  go.hidden = !offer && !order, go.className = offer ? "moves" : "";
-  go.what = offer ? { go: offer } : { order };
+  const held = which === "stopped" && works, label = offer ? offer[1] : held || /^go on: /.test(order) ? "Go on" : order.replace(/^./, c => c.toUpperCase()), go = $("#go");
+  go.hidden = !offer && !order && !held, go.className = offer || held ? "moves" : "";
+  go.what = offer ? { go: offer } : held ? { go: "order" } : { order };  // "order": somebody has said that it may go on
   if (offered !== JSON.stringify(go.what)) {
     offered = JSON.stringify(go.what), go.textContent = label, go.disabled = true;
     setTimeout(() => { go.disabled = false; }, 400);  // whoever presses it by then meant the one before
@@ -196,6 +199,8 @@ function show() {
 }
 setInterval(() => {
   show();
+  const old = Math.round((Date.now() - seen) / 1000);
+  $("#age").textContent = old < 3 ? "live" : `picture is ${secs(old)} old`, $("#age").className = old < 3 ? "" : "old", $("#age").hidden = !seen;
   if (Date.now() - heard > 6000 && Date.now() - began > 6000) connect();
 }, 500);
 

@@ -185,7 +185,7 @@ Two more pictures come from the camera on the wrist: the jaws shut, then 4 cm ap
 also takes three pixels of the last picture as `fingers`: the end of the finger that stayed, the end of the one that moved, and the
 middle of the hand they grow out of."""
 
-CLEAR = "Go on, the way is clear"
+GO_ON = "Go on, the way is clear"
 STOPPED = "Somebody stopped the arm. It holds where it is. Ask them before you go on. The next program then waits until they press Go on, on its page."
 
 
@@ -395,7 +395,7 @@ class Robot:
         """Somebody has said what they want. With --alone that is as good as Go on, after a stop."""
         if self.args.alone:
             self.halted = False
-            if self.page and self.page.offer and self.page.offer[0][1] == CLEAR:
+            if self.page and self.page.offer and self.page.offer[0][1] == GO_ON:
                 self.page.press(self.page.offer[0])
 
     def interrupt(self, key):
@@ -536,7 +536,7 @@ class Robot:
             if self.halted or first:
                 if first:
                     self.say(first)
-                self.click(CLEAR)
+                self.click(GO_ON)
                 self.halted = self.hands.stopped
             self.fold(back=True)  # after a stop or a bump: otherwise it is folded
             self.cool()

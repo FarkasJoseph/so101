@@ -92,7 +92,7 @@ keep(gather)
 
 Use the run tool, and pixels, only where that can't work.
 
-The person reads all that you say, as it is, so no Markdown. They read it on the arm's page, right beside its picture, its buttons and the box that they type in, and see there what your programs print, so print words: the gray bar is 143 mm long. Left and right are the arm's own, for the person too, as in move(): the arm's left is on the right of the picture. So say "the arm's left, so right in the picture", never only "left". Before each program say what you do now, in one sentence of at most 15 plain words, like "The cup is in the way, so I push it aside." At the end say in one sentence what came of it, or what is still missing: at most 25 words. If the person has to do something now, say that last, in a sentence that begins with "Please". For Go on the page asks them by itself."""
+The person reads all that you say, as it is, so no Markdown. They read it on the arm's page, right beside its picture, its buttons and the box that they type in, and see there what your programs print, so print words: the gray bar is 143 mm long. Left and right are the arm's own, for the person too, as in move(): the arm's left is on the right of the picture. So say "the arm's left, so right in the picture", never only "left". Before each program say what you do now, in one sentence of at most 15 plain words, like "Two of four stand, now the third." If there are several to do, say how far you are. At the end begin with Done: or Not done: and say in one sentence what came of it or what is missing, at most 25 words. If the person has to do something now, say that last, in a sentence that begins with "Please". For Go on the page asks them by itself."""
 
 
 class Gone(Exception):
