@@ -1,5 +1,5 @@
-def stand_up(name, thing=None, to=None, swing=None):
-    "Stands a long thing that lies on the desk, like a glue stick or a domino, up on its end: at a bare place that it looks for, or at to=(x, y) mm, 28 to 39 cm from the base: look_around() says where there is room. thing: how the one that is meant lies, by outlines() or look_closer(). swing: 1 or -1 to come in from the arm's left or right, away from what stands there. Returns whether it stands."
+def stand_up(name, thing=None, to=None, swing=None, gap=0):
+    "Stands a long thing that lies on the desk, like a glue stick or a domino, up on its end: at a bare place that it looks for, or at to=(x, y) mm, 28 to 39 cm from the base: look_around() says where there is room. thing: how the one that is meant lies, by outlines() or look_closer(). swing: 1 or -1 to come in from the arm's left or right, away from what stands there. gap: if something stands at that place already, it goes that many mm nearer to the base, and so on. Returns whether it stands, and with gap at the how manieth place."
     import numpy as np
     o = thing or outline(name)
     if o["high"] > o["long"]:
@@ -33,7 +33,19 @@ def stand_up(name, thing=None, to=None, swing=None):
         reach(200 * np.cos(side), 200 * np.sin(side), 130)
     reach(far * np.cos(side), far * np.sin(side), 110, 90)  # level: what pointed ahead points up now. The hand swings out for that, so not over what stands there
     reach(x, y, 110, 90)
-    low = sink(o["long"] / 2 + off - 4)
+    want, place = o["long"] / 2 + off - 4, 1
+    while (low := sink(want)) > want + 12:  # it came down on something
+        reach(x, y, 110, 90)
+        far, place = far - gap, place + 1
+        if not gap or far < 274:
+            x, y = max(far, 280) * np.cos(side), max(far, 280) * np.sin(side)
+            reach(x, y, 110, 90)
+            sink(want)
+            jaws(wide + 20)
+            reach(x, y, 110, 90)
+            raise RuntimeError(f"there is no room to stand the {name} up: something is there already")
+        x, y = far * np.cos(way), far * np.sin(way)
+        reach(x, y, 110, 90)
     jaws(wide + 9)  # not more, for its neighbours in a row
     x, y = (x, y) + 3.5 * np.array([-np.sin(way), np.cos(way)])  # the finger that stays still away from it, or it would drag it over
     reach(x, y, low + 1, 90)
@@ -58,4 +70,4 @@ def stand_up(name, thing=None, to=None, swing=None):
         if stands:
             break
     print(f"the {name} " + ("stands" if stands else "has fallen over, or can't be seen to stand"))
-    return stands
+    return place * stands

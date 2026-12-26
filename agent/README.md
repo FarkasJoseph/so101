@@ -40,7 +40,7 @@ has them all.
 | `find out how to hold the compass` | takes something new again and again until it knows which grips hold |
 | `stand the glue stick up`, `unscrew the candle's lid` | moves that Opus has worked out before |
 | `let's play noughts and crosses`, `draw a Christmas tree` | games that lie ready in `moves/`. It can also copy what you build |
-| `set these up like dominoes and knock the first one over` | Opus puts it together from the moves `stand_up`, `push_over`, `drag`, `look_around` and `look_closer` |
+| `dump the cup out, knock the dominoes down in a row, and put it all back` | three moves that it knows, one after the other: `pour_cup`, `topple_row` and `pack_cup`. What fails it does once more by itself, before it wakes anybody |
 | anything else | wakes Opus |
 
 You can go on talking while it moves. `no, on the yellow one` changes what it is doing within about two seconds, and `when you're done, hand me the
