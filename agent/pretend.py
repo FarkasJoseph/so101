@@ -50,7 +50,7 @@ class Outlines(names.Names):
 
     def see(self, im):
         """The simulator's outline of everything in the picture, each a bit off."""
-        bus, self.known, self.asked = self.hands.bus, {}, ()
+        bus, asked, self.known, self.asked = self.hands.bus, self.asked, {}, ()
         bus.eye.enable_segmentation_rendering()
         camera = "wrist" if self.eye.bent else "eye"
         bus.eye.update_scene(bus.d, camera)
@@ -67,6 +67,7 @@ class Outlines(names.Names):
             mask = cv2.morphologyEx(np.uint8((glass if clear else body) == i), cv2.MORPH_CLOSE if clear else cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))  # the simulator mixes things up at their edges
             mask = (cv2.dilate if grown > 0 else cv2.erode)(mask, np.ones((more + 1, more + 1), np.uint8))
             self.seen[name] = cv2.warpAffine(mask, np.float32([[1, 0, x], [0, 1, y]]), mask.shape[::-1], flags=cv2.INTER_NEAREST)
+        self.ask(asked)
 
     def fits_in(self, asked):
         things = self.hands.bus.named

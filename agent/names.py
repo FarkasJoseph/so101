@@ -66,7 +66,8 @@ class Names(Sight):
         self.watch = None  # watch.py's, if there is a webcam
 
     def look(self, im, eye):
-        self.held = self.hands.tip() if self.hands.held else None
+        self.tip = self.hands.tip()
+        self.held = self.tip if self.hands.held else None
         super().look(im, eye)
         self.around()  # even if nothing has changed: grip() and spot() have left something out
         if self.watch is not None:
@@ -77,6 +78,10 @@ class Names(Sight):
         self.top = cv2.dilate(self.tops(*but), np.ones((2 * BODY + 1, 2 * BODY + 1), np.uint8))
         self.low = cv2.dilate(self.top, np.ones((31, 31), np.uint8)) == 0  # where it can come down, with some room to leave again
         self.hands.clear = lambda x, y, z: self.top[cell(x, y)] < max(z - OVER, 1)
+
+    def tall(self, x, y):
+        """How tall what stands around there is (mm), as far as the arm minds it."""
+        return round(float(self.top[cell(x, y)]))
 
     def refuse(self, why):
         """Minds everything tall again, also what it would have taken: whoever asked may go on without another look."""

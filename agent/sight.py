@@ -27,6 +27,7 @@ HIGH = 6  # mm over the desk: the map is right for things about that high
 READS = .65  # of the heights that the network sees are true, on the arm itself
 LOW = .8  # and to take a thing it goes by that much of its height: too low does little harm, and too high makes it miss
 FLAT = 30  # mm: the arm needn't mind what is lower
+QUICK = 672  # pixels: things look so large to the wrist's camera that this does, and it takes 0.2 s where SAM 3's own 1008 takes 0.5
 WRONG = 20  # mm at most between where a thing is and where it was thought to be
 
 
@@ -109,18 +110,27 @@ def times(n, x):
 
 class Sight:
     asked = ()  # the names that somebody has asked for since the last picture came in
+    known = {}  # what all() has found in it, by name
 
     def __init__(self, sim=None):
         """sim: a simulated desk, table.py's. Its plain pictures mean nothing to the depth network, but it knows how near things are."""
         self.sim = sim
         self.words = AutoProcessor.from_pretrained(SAM)
         self.sam = AutoModel.from_pretrained(SAM, dtype=torch.float16).to("cuda").eval()
+        less, n = copy.deepcopy(self.sam.config), QUICK // 14
+        less.vision_config.backbone_config.image_size, less.vision_config.backbone_feature_sizes = QUICK, [[4 * n] * 2, [2 * n] * 2, [n] * 2]
+        self.quick = AutoProcessor.from_pretrained(SAM), AutoModel.from_pretrained(SAM, config=less, dtype=torch.float16)
+        self.quick[0].image_processor.size = dict(height=QUICK, width=QUICK)
+        self.quick[1].load_state_dict(self.sam.state_dict(), assign=True)  # the same weights, not a second time
+        self.quick[1].to("cuda").eval()
+        self.read = None, None  # the picture that it has read last, and what came of it
         self.depth = sim or AutoModelForDepthEstimation.from_pretrained(DEPTH, dtype=torch.float16).to("cuda").eval()
         self.x, self.y = np.mgrid[:SHAPE[0], :SHAPE[1]] - BASE[:, None, None]
         self.inside = (np.hypot(self.x, self.y) < REACH) & (self.x > 0)
         self.im, self.before = None, None  # the picture that it knows all about, and the one from a second ago
         self.looking = threading.Lock()  # one look at a time
         self.held = None  # where the arm has hold of something (mm): that can look like a hand
+        self.tip = None  # where its fingertips were at the last look (mm)
         self.pointed = {}  # {name: outline}: what called() was shown, and where the arm has put things
         self.wide = None  # the things that wider() has found, until the next look
         self.met = {}  # {name: dict(note, size: its three sides (mm), word: what the finder knows it by, looks, grips)}, of the things it knows something about
@@ -130,11 +140,16 @@ class Sight:
         if self.im is not None and self.wide is None and eye is self.eye and not changes(self.im, im, eye.reach()) and self.steady(im):
             return False
         self.im, self.wide = None, None  # no picture, until it is through with this one
+        self.asked = {*self.asked, *[name for name, found in self.known.items() if found and min(self.size(name) or [0]) > FLAT]}  # it has to know where that is now
         self.through(eye)
         self.see(im)
         self.bare = cv2.morphologyEx(np.uint8(self.cover(DESK, SURE) & ~self.cover(ANY, HARDLY)), cv2.MORPH_CLOSE, np.ones((3, 3))) > 0  # without specks
         self.paper, self.hand = self.cover(PAPER, SURE), self.reaching()
         self.high = self.heights(self.near(im))
+        for name, found in self.known.items():  # the camera sees right through a clear cup
+            for sure, mask in found:
+                if sure > SURE and self.size(name):
+                    self.high[mask], self.bare[mask] = np.maximum(self.high[mask], min(self.size(name))), False
         self.im = im
         return True
 
@@ -155,15 +170,17 @@ class Sight:
     def other(self, im, eye, *names):
         """For a while all() and find() go by another picture than the last look()'s, from there. The rest stays as it was. names: what will be asked for in it."""
         with self.looking:
-            before = self.eye, self.ahead, self.map, self.shown, self.seen, self.known, self.asked
+            before = self.eye, self.ahead, self.map, self.shown, self.seen, self.known, self.asked, self.words, self.sam
             try:
+                if eye.bent:  # the wrist's
+                    self.words, self.sam = self.quick
                 if eye is not self.eye:
                     self.through(eye)
                 self.asked = names
                 self.see(im)
                 yield
             finally:
-                self.eye, self.ahead, self.map, self.shown, self.seen, self.known, self.asked = before
+                self.eye, self.ahead, self.map, self.shown, self.seen, self.known, self.asked, self.words, self.sam = before
 
     def close(self, im, eye, name, near):
         """The thing of that name nearest to there, by a picture from the wrist's camera."""
@@ -175,24 +192,51 @@ class Sight:
 
     def round(self, im, eye, name):
         """How all of that name lies in a picture from the wrist's camera, the nearest to the arm first: as Thing.outline() says it, but also where the desk's camera
-        and the map end. whole: whether it is all in the picture. alone: whether none of the others touches it."""
+        and the map end. whole: whether it is all in the picture. alone: whether none of the others touches it. beside: how the things of any other kind lie that are near."""
         size, out = sorted(self.size(name) or [HIGH]), []
         high, soft = size[0], bool(self.met.get(name, {}).get("soft"))
         with self.other(im, eye):
-            masks = [m for s, m in self.fits_in([name])[0] if s > SURE and m.sum() > 200 and self.its(name, m > 0, im)]
-        for m in masks:
+            named, things, desk = self.fits_in([name, *ANY, DESK[0]])
+        masks = [m for s, m in named if s > SURE and m.sum() > 200 and self.its(name, m > 0, im)]
+
+        def edge_and_box(m):
+            """Its edge in the picture, and the rectangle that it covers on the desk (mm)."""
             edge = max(cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea)[:, 0]
             top, foot = [cv2.convexHull(np.float32([eye.place(p, z) for p in edge[::len(edge) // 60 + 1]])) for z in (high, 0)]
             shared, both = cv2.intersectConvexConvex(top, foot)  # its sides stick out towards the camera in one, and away from it in the other
-            box = (x, y), (long, wide), turn = cv2.minAreaRect(both if shared > 60 else top)
+            return edge, cv2.minAreaRect(both if shared > 60 else top)
+
+        def is_as_large(long, wide):
+            return len(size) < 3 or -12 < long - size[2] < 7 and -6 < wide - size[1] < 5  # round edges get lost
+        if len(size) == 3:  # what is that much broader is something else, even where it stands nearer to the camera
+            masks = [m for m in masks if min(edge_and_box(m)[1][1]) < 2 * size[1]]
+        # all that isn't desk is a thing too, whatever it is called: SAM 3 knows no domino by its blank back
+        bare = np.any([m > 0 for s, m in desk if s > SURE] or [np.ones(im.shape[:2], bool)], 0) | (cv2.dilate(np.max([np.zeros(im.shape[:2], np.uint8), *masks], 0), np.ones((9, 9))) > 0)
+        _, parts, sizes, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(np.uint8(~bare), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8)))
+        things = [m for s, m in things if m.sum() > 200] + [np.uint8(parts == i + 1) for i in np.flatnonzero(sizes[1:, cv2.CC_STAT_AREA] > 200)]
+        rest = []
+        for m in things:
+            if m.sum() < m.size / 12 and not any((m & o).any() for o in masks):  # larger than that is the gripper itself
+                edge, box = edge_and_box(m)
+                full = m.sum() > .85 * np.prod(cv2.minAreaRect(edge)[1])  # which a ring isn't
+                if len(size) == 3 and full and is_as_large(max(box[1]), min(box[1])) and self.its(name, m > 0, im):
+                    masks.append(m)
+                else:
+                    rest.append((m, box))
+        rest = [box for m, box in rest if not any((m & o).any() for o in masks)]
+        for m in masks:
+            edge, box = edge_and_box(m)
+            (x, y), (long, wide), turn = box
             if np.hypot(x, y) < 70:  # the arm's own foot
                 continue
             if long < wide:
                 long, wide, turn = wide, long, turn + 90
             whole = bool(edge.min() > 3 and (edge.max(0) < np.array(eye.size) - 4).all())
             lies = {k: round(float(v)) for k, v in dict(x=x, y=y, long=long, wide=wide, high=high, turn=(turn + 90) % 180 - 90, same=180).items()}
-            fits = len(size) < 3 or abs(long - size[2]) < 7 and abs(wide - size[1]) < 5
-            out.append((lies | dict(whole=whole, fits=fits, soft=soft), (box[0], (box[1][0] + 5, box[1][1] + 5), box[2])))
+            fits = is_as_large(long, wide)
+            beside = [dict(x=round(b[0][0]), y=round(b[0][1]), long=round(max(b[1])), wide=round(min(b[1])), high=high, turn=round(b[2] + 90 * (b[1][0] < b[1][1])))
+                      for b in rest if np.hypot(b[0][0] - x, b[0][1] - y) < 60 + max(b[1]) / 2]
+            out.append((lies | dict(whole=whole, fits=fits, soft=soft, beside=beside), (box[0], (box[1][0] + 5, box[1][1] + 5), box[2])))
         for lies, box in out:
             lies["alone"] = not any(cv2.rotatedRectangleIntersection(box, other)[0] for _, other in out if other is not box)
         return sorted([lies for lies, _ in out], key=lambda o: np.hypot(o["x"], o["y"]))
@@ -236,8 +280,10 @@ class Sight:
     def see(self, im):
         """The picture that all() goes by from now on. What was asked for in the last one it finds right away, some words at once: that takes a third of the time."""
         self.known = {}
-        with torch.inference_mode():
-            self.seen = self.sam.get_vision_features(self.words(images=im[..., ::-1].copy(), return_tensors="pt", device="cuda").pixel_values.to("cuda", torch.float16))
+        if self.read[0] is not im:
+            with torch.inference_mode():
+                self.read = im, self.sam.get_vision_features(self.words(images=im[..., ::-1].copy(), return_tensors="pt", device="cuda").pixel_values.to("cuda", torch.float16))
+        self.seen = self.read[1]
         for names in batched(self.asked, 4):  # more at once is hardly quicker, and fills the card
             self.ask(names)
         self.asked = ()
@@ -307,21 +353,22 @@ class Sight:
         was, now = getattr(name, "looks", None) or self.met.get(name, {}).get("looks"), self.looks(mask)
         return was and min(1, 1.5 * min(now["area"] / was["area"], was["area"] / now["area"])) * sum(min(v, now["colours"].get(int(i), 0)) for i, v in was["colours"].items()) or 0
 
-    def coloured(self, name, mask, im=None):
+    def coloured(self, name, mask, im=None, now=None):
         """How well its colours are those of that thing, also in other light (0 to 1). An eraser as it was at noon: .6 by a lamp, .3 for the wrist's camera, and
-        .04 for what is white or teal."""
+        .04 for what is white or teal. now: its looks, if they are known already."""
         def soft(colours):
             share = np.zeros(192)
             share[[int(i) for i in colours]] = [*colours.values()]
             blurred = cv2.GaussianBlur(np.moveaxis(share.reshape(3, 8, 8), 0, 2), (5, 5), 1, borderType=cv2.BORDER_CONSTANT) @ (np.eye(3) + np.eye(3, k=1) / 2 + np.eye(3, k=-1) / 2)
             return blurred / np.linalg.norm(blurred)
         was = getattr(name, "looks", None) or self.met.get(name, {}).get("looks")
-        return float((soft(was["colours"]) * soft(self.looks(mask, im)["colours"])).sum()) if was else 1
+        return float((soft(was["colours"]) * soft((now or self.looks(mask, im))["colours"])).sum()) if was else 1
 
     def its(self, name, mask, im):
         """Are those the colours of that thing, and not rather those of another one that it has met?"""
-        mine = self.coloured(name, mask, im)
-        return mine > .2 and all(self.coloured(other, mask, im) < mine + .2 for other, known in self.met.items() if known.get("looks") and other != name)
+        now = self.looks(mask, im)
+        mine = self.coloured(name, mask, im, now)
+        return mine > .2 and all(self.coloured(other, mask, im, now) < mine + .2 for other, known in self.met.items() if known.get("looks") and other != name)
 
     def fits(self, name, mask):
         """Not if its colours are other ones: "eraser" fits many a small thing. Nor if it looks different and the finder knows only a word that stands in for the name."""
@@ -450,6 +497,9 @@ class Sight:
             x, y = self.eye.place(self.eye.pixel(self.held), HIGH)
             no += [m for s, m in self.all(*ANY) if np.hypot(self.x - x, self.y - y)[m].min() < 40 * self.eye.at[2] / (self.eye.at[2] - self.held[2])]
         high[grow(self.cover(ITSELF, SURE), 25) | (high < FLAT) | np.any([np.zeros(SHAPE, bool), *[grow(m, 12) for m in no]], 0)] = 0  # 25: the wrist's cable
+        if self.tip is not None and self.tip[2] > 150:  # nothing on the desk is as tall as the hand, where the hand is: that hangs in it, or on it
+            x, y = self.eye.place(self.eye.pixel(self.tip), HIGH)
+            high[(np.hypot(self.x - x, self.y - y) < 100 * self.eye.at[2] / (self.eye.at[2] - self.tip[2])) & (high > self.tip[2] - 80)] = 0
         i, j = np.nonzero(high)
         up, out = high[i, j], np.zeros(SHAPE, np.float32)
         x, y = [v + (c - v) * up / self.eye.at[2] for v, c in zip((self.x[i, j], self.y[i, j]), self.eye.at)]  # the camera sees a top further back than it is
