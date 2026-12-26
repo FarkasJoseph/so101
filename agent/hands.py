@@ -133,6 +133,7 @@ class Hands:
         self.held, self.wide = None, 0  # or a Held, and how wide the last thing was that it held (mm)
         self.home = PARK  # where park() goes
         self.low = -np.inf  # mm: how far down the tip has been since the last clear look at the desk
+        self.runs = 0  # how many moves it has made, of the jaws too
         self.pace = 1.  # 2: everything in half the time
         self.up = []  # the way up from what it has just taken or let go of, while it is still down there: the next move begins with that
         self.clear = lambda x, y, z: True  # may the tip be there, z over the desk? names.py knows what is tall
@@ -142,6 +143,7 @@ class Hands:
         held."""
         if limp := [m for m, on in self.bus.sync_read("Torque_Enable", num_retry=3).items() if not on]:
             raise Refused(f"{', '.join(limp)} has let go or lost power: hold the arm up and start the server again")
+        self.runs += 1
         tick, k, lost = self.clock.perf_counter(), 0, 0
         while not self.stopped:
             if self.enough and (self.held or not self.grip.closed) and self.tip()[2] > OVER - 20:  # not with the fingers down among the things
@@ -335,15 +337,27 @@ class Hands:
         return False
 
     def way(self, was, q, must=False):
-        """From one place over the desk to another: straight there, or else up, round and down again. Refused if something tall is in both ways, unless it must."""
-        for way in ([q], [np.r_[was[0], UP, was[4]], np.r_[q[0], UP, q[4]], q]):
+        """From one place over the desk to another: straight there, or else up, round and down again, or straight up from between things that stand close and straight
+        down again. Refused if something tall is in all of these ways, unless it must."""
+        over = [np.r_[was[0], UP, was[4]], np.r_[q[0], UP, q[4]], q]
+        for way in ([q], over, [*self.column(was), *self.column(q)[::-1], q]):
             tips = [self.kin.fk(p)[0].copy() for a, b in zip([was, *way], way) for p in np.linspace(a, b, 15)]
             ends = np.array([tips[0], tips[-1]])[:, :2]  # they are fine, and so is straight up from there: it is there, and it was or can be there
             if all(self.clear(x, y, z - self.high(x, y)) or np.linalg.norm(ends - (x, y), axis=1).min() < 10 for x, y, z in tips[3:-3]):
                 return way
         if must:
-            return way
+            return over
         raise Refused("something tall is in the way")
+
+    def column(self, q):
+        """The poses straight up from there, until it is over all that may stand on the desk or can't go further."""
+        rows, (x, y, z) = [], self.kin.fk(q)[0]
+        for up in np.arange(z + 25, 2 * OVER + 10, 25):
+            q, off = self.kin.ik((x, y, up), self.kin.pitch(q), q)
+            if off > 2:
+                break
+            rows.append(q)
+        return rows
 
     def here(self):
         """Where its next move sets out from."""
@@ -580,14 +594,19 @@ class Hands:
             raise Refused("the arm would hit itself")
         return np.array(rows), points
 
-    def reach(self, q):
-        rows = np.vstack([self.here(), *self.way(self.here(), q)])
+    def path(self, was, q):
+        """The poses to go through from one place to another, the last one is q."""
+        rows = np.vstack([was, *self.way(was, q)])
         for a, b in zip(rows, rows[1:]):
             for p in np.linspace(a, b, 12)[2:]:
                 if why := self.hits(p):
                     raise Refused(f"{why} on the way there")
-        yield from self.go(rows[1:])
-        yield from self.settle(q)
+        return [*rows[1:]]
+
+    def reach(self, rows):
+        """Through them in one go, and still at the last."""
+        yield from self.go(rows)
+        yield from self.settle(rows[-1])
 
     def sink(self, high):
         """Straight down with the gripper as it is, to `high` mm over the desk, or as low as it can, or until something stops it. Returns how high the fingertip is then."""
@@ -598,8 +617,16 @@ class Hands:
             if off > 2 or self.hits(q):
                 break
             rows.append(q)
-        if rows:
-            yield from self.go(rows, max(.4, abs(z - end) / DOWN * 1.5), BLOCKED, keep=True)
+        *most, last = rows or [None]
+        blocked = False
+        if most:  # friction has it drift by some mm on the way: it corrects that before the fingers are down beside the thing
+            blocked = yield from self.go(most, max(.4, abs(z - end) / DOWN * 1.5), BLOCKED, keep=True)
+            if not blocked:
+                yield from self.settle(most[-1])
+        if rows and not blocked:
+            blocked = yield from self.go(last, .3, BLOCKED, keep=True)
+            if not blocked:
+                yield from self.settle(last, 3)
         return self.tip()[2] - self.high(x, y)
 
     def feel(self, q):

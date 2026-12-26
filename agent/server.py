@@ -16,6 +16,7 @@ import contextlib
 import ctypes
 import dis
 import functools
+import inspect
 import json
 import math
 import os
@@ -42,7 +43,7 @@ import arm  # noqa: E402
 import eyes  # noqa: E402
 import grain  # noqa: E402
 import skills.gripper  # noqa: E402
-from hands import OVER, PARK, SPEED, Bumped, Hands, Left, Refused, Stopped, alongside, turned  # noqa: E402
+from hands import OVER, PARK, SPEED, WIDEST, Bumped, Hands, Left, Refused, Stopped, alongside, turned  # noqa: E402
 from kinematics import Kinematics  # noqa: E402
 from sim_arm import SimClock  # noqa: E402
 from table import HEIGHT, WIDTH, Table  # noqa: E402
@@ -150,8 +151,10 @@ outline(name, at=None, wrist=False)  How a thing lies: a dict of x, y, long, wid
                          thin end if it has one, like the blades of scissors. top_x, top_y: the middle of its top, for tall things. wrist: by the wrist's camera, from 10 cm over the thing: go there first
 outlines(name, wrist=False)  The same for all of that name, the nearest first. wrist: what the wrist's camera sees from here, also beyond the desk camera's
                          picture, to 45 cm. whole: all of it is in the picture. alone: no other one touches it. fits: as large as that
-                         thing is when it lies flat. soft: only for jaws(0, gently=True)
+                         thing is when it lies flat. soft: only for jaws(0, gently=True). beside: what else lies near it, of any other kind, as dicts of x, y, long, wide and turn
 bare(places)             Whether the wrist's camera sees bare desk at each of [(x, y), ...]: True, False, or None if that is out of its picture
+tall(x, y)               How tall what stands within 45 mm of there is, by the last look with the arm out of the way. 0: nothing over 3 cm. A level hand has its wrist 8 cm over the desk
+                         all the way out from the base, so mind what is taller than 4 cm on that line
 reach(x, y, z, tilt=0, roll=-90)  Go there, with what it holds. tilt: 0 points the fingers straight down and 90 straight ahead, away from the base. What
                          pointed ahead on a thing it holds points up then. Level it gets 27 to 36 cm out, with z over 45. Pointing down it gets up to
                          z 110 at 12 cm from its base, 160 at 20 and 130 at 30. roll: the wrist, -135 to
@@ -365,6 +368,8 @@ class Robot:
             self.eye, self.hands.shut, self.fingers = eyes.Eye(saved["camera"], saved["desk"], saved["size"]), saved["shut"], saved.get("fingers")
             self.hands.desk, self.hands.bend = self.eye.desk, saved.get("bend", 0.)
         self.small, self.stuck, self.bumps, self.halted = None, 0, 0, args.ask
+        self.stood = -1, 0, None  # after how many moves it took the last picture with the wrist's camera, when, and that
+        self.ahead = []  # the poses that the arm still has to go through, see reach()
         self.out, self.stowed = None, False  # since when the arm has been waiting out over the desk, and whether it is folded up for good
         self.views = []  # of the desk, by the wrist's camera, since straighten()
         if args.policy:
@@ -592,7 +597,10 @@ class Robot:
         if self.names:
             world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, practice=self.practice, code=self.code, change=self.change, keep=self.keep, about=self.about, called=self.called, back=self.back, moved=self.moved,
                           changed=self.news, give=self.give, outline=self.outline, outlines=self.outlines, bare=self.bare, reach=self.reach, feel=self.feel, stroke=self.stroke, twist=self.twist, sink=self.sink,
-                          jaws=self.jaws, snap=self.snap, stow=self.stow)
+                          jaws=self.jaws, snap=self.snap, stow=self.stow, tall=self.tall)
+            here = "reach", "print", "mm", "pixel", "tall", "code", "change", "keep", "about"  # these don't mind where the arm is
+            world |= {name: self.once_there(f) for name, f in world.items() if inspect.ismethod(f) and name not in here}
+            self.ahead = []
             for f in self.moves.glob("*.py"):
                 exec(compile(f.read_text("utf-8"), f.name, "exec"), world)
                 world[f.stem] = self.kept(world[f.stem])
@@ -613,11 +621,14 @@ class Robot:
             if names:
                 self.fresh()
             exec(compile(program, "<program>", "exec"), world)
+            self.arrive()
         except (Exception, SystemExit) as e:
             trace = traceback.extract_tb(e.__traceback__)
             line = [f.lineno for f in trace if f.filename == "<program>"] or [getattr(e, "lineno", "?")]
             inside = [f", line {f.lineno} of {f.name}()" for f in trace if f.filename in self.defined]
             self.say(f"Line {line[-1]}{''.join(inside[-1:])}: {e if isinstance(e, Refused) else repr(e)}. The program ended there.")
+            with contextlib.suppress(Refused):  # it may have meant to get out of the way
+                self.arrive()
         finally:  # also after a bump
             self.worked_out = {k: v for k, v in world.items() if k not in self.given and isinstance(v, (int, float, str, tuple, list, dict, np.ndarray, np.generic))}
         if world["notes"] or notes.exists():
@@ -1181,9 +1192,29 @@ class Robot:
     def bare(self, places):
         return self.names.bare_at(self.still(), self.carried(), places)
 
+    def tall(self, x, y):
+        return self.names.tall(x, y)
+
     def reach(self, x, y, z, tilt=0, roll=-90):
         self.aim(f"go to {z / 10:.0f} cm over the desk" + ", with the gripper level" * (tilt > 60), self.pixel(x, y, z))
-        self.hands.run(self.hands.reach(self.hands.pose((x, y), z, tilt, roll, max(0, self.hands.width()))))
+        q = self.hands.pose((x, y), z, tilt, roll, max(0, self.hands.width()))
+        self.ahead += self.hands.path(self.ahead[-1] if self.ahead else self.hands.here(), q)
+        if z < OVER - 20:  # down there it has to be just so. Higher up it needn't stop, if the program goes on from there
+            self.arrive()
+
+    def arrive(self):
+        """Goes where reach() has sent it since it last stood still, without a stop on the way."""
+        rows, self.ahead = self.ahead, []
+        if rows:
+            self.hands.run(self.hands.reach(rows))
+
+    def once_there(self, f):
+        """f, but only once the arm is where reach() has sent it."""
+        @functools.wraps(f)
+        def run(*args, **kwargs):
+            self.arrive()
+            return f(*args, **kwargs)
+        return run
 
     def sink(self, z=0):
         self.aim("go down", self.pixel(*self.hands.tip()[:2]))
@@ -1194,6 +1225,8 @@ class Robot:
     def jaws(self, mm, gently=False, thin=False):
         self.begin("open the jaws" if mm else "close the jaws")
         if mm:
+            if self.hands.holding():  # any less wouldn't let go of it
+                mm = max(mm, min(self.hands.width() + 6, WIDEST))
             self.hands.run(self.hands.jaw(mm))
             self.hands.held = None
             return mm
@@ -1237,7 +1270,7 @@ class Robot:
         there = self.hands.pose((x, y), z, tilt, np.clip(turned(180 - thin), self.hands.kin.lo[4] + 1, self.hands.kin.hi[4] - 1), wide)
         self.aim("hold it out", self.pixel(x, y, z))
         try:
-            self.hands.run(alongside(self.hands.reach(there), self.mind(None, None, -np.inf)))
+            self.hands.run(alongside(self.hands.reach(self.hands.path(self.hands.here(), there)), self.mind(None, None, -np.inf)))
         except Upset:  # their hand is there already: then right where it is
             pass
         if not self.hands.holding():
@@ -1252,6 +1285,8 @@ class Robot:
 
     def still(self):
         """The wrist camera's picture once the arm has stopped swinging, for up to a second after a move. Until then it is blurred."""
+        if self.stood[0] == self.hands.runs and time.monotonic() - self.stood[1] < 1:  # it hasn't moved since: what looks at the same picture needn't read it again
+            return self.stood[2]
         a, b = self.wrist(), self.wrist()
         for _ in range(15):
             self.wait(.02)
@@ -1260,6 +1295,7 @@ class Robot:
                 break
         if self.sits and not self.sim and 80 < self.hands.tip()[2] < 200:
             self.views = [*self.views[-15:], (b.copy(), self.carried())]
+        self.stood = self.hands.runs, time.monotonic(), b
         return b
 
     def snap(self, wrist=False):
