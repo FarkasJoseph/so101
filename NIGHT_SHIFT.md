@@ -24,6 +24,21 @@ the evening new things to learn ([G](#plan)). The work was done on branch `night
 - **The wrist camera sees up to the edge of its picture.** There the old lens formula was off by 51 mm in the middle case, on real
   pictures. Now it is 1.8 mm.
 - **Sonnet as system 2 wasn't faster than Opus**: 17.5 s against 16, four runs each, all right.
+- **Skills practise now.** `agent/practice.py` runs a move on random simulated desks, Opus mends it from what went wrong, and a new
+  version only stays if it does better on desks that neither has seen. `stack_flat()` went from 5 to 10 of 16 in 23 minutes. With
+  one shape only, or the same desks each round, a move learnt those desks and not the job.
+- **`stand_up()` had never worked by itself**: 0 of 18, because it put things where the level hand can't reach. Only the domino
+  move, which told it where, had hidden that.
+- **A clear plastic cup, on the real arm.** From one sentence it measured the cup by its two rings (72 mm high), pulled it nearer
+  and put five of five dominoes in, in 170 s. From the next one it poured them out and stood the cup up again.
+- **What didn't work on the real arm:** a cup upside down over a tower, two rounds of dominoes in a row (21 minutes), and a gate of
+  three dominoes (31 minutes, both feet stood, the top never stayed). It is 5 to 7 mm off when it puts things down out there.
+- **It crushed one of the cups.** The jaws squeezed everything at 78% of the motor's load. `jaws(0, gently=True)` holds a domino at
+  8%, and `about(name, note, soft=True)` has a thing taken like that from then on.
+- **`--alone`**: after it has run into something the arm goes on by itself, and asks after the fourth time in a row. A person's stop
+  holds until they say something or press Go on.
+- **`agent/phone.py`** shows the arm on a phone in the same wifi and takes orders there. Only who has the link gets in.
+- **Haiku passes on an order whole** if any part of it is for Opus. It had done the first half and left the rest.
 
 Local branches that are not merged. They are only on this PC, and the `grow-` ones are experiments that are not checked yet:
 
