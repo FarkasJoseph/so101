@@ -399,12 +399,13 @@ class Hands:
         self.grip.goal(now)  # or it would push on, and burn
         raise Refused("the jaws are stuck: somebody has to pull them apart")
 
-    def squeeze(self):
-        """Lets the jaws shut hard on what is between them. On nothing they only just press: shut too far, the finger has jammed in its socket."""
-        self.grip.least = steps(self.shut - 1, self.grip.cal)
+    def squeeze(self, thin=False):
+        """Lets the jaws shut hard on what is between them. On nothing they only just press: shut too far, the finger has jammed in its socket. thin: there is
+        something, but not much more than nothing."""
+        self.grip.least = steps(self.shut - (4 if thin else 1), self.grip.cal)
         self.grip.toggle()
 
-    def clamp(self, gently=False):
+    def clamp(self, gently=False, thin=False):
         """squeeze(), until they stop. gently: shuts them slowly until something holds them back a little, and squeezes no more than that."""
         if gently and not self.grip.closed:
             goal, late = gap(self.grip.read("Present_Position"), self.grip.cal), 0
@@ -418,7 +419,7 @@ class Hands:
             yield from self.wait(.2)
             return
         if not self.grip.closed:
-            self.squeeze()
+            self.squeeze(thin)
         seen = deque(maxlen=HZ // 10)
         for k in range(2 * HZ):
             seen.append(self.grip.read("Present_Position"))

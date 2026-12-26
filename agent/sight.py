@@ -168,21 +168,23 @@ class Sight:
     def round(self, im, eye, name):
         """How all of that name lies in a picture from the wrist's camera, the nearest to the arm first: as Thing.outline() says it, but also where the desk's camera
         and the map end. whole: whether it is all in the picture. alone: whether none of the others touches it."""
-        high, out = min(self.size(name) or [HIGH]), []
+        size, out = sorted(self.size(name) or [HIGH]), []
+        high, soft = size[0], bool(self.met.get(name, {}).get("soft"))
         with self.other(im, eye):
-            masks = [m for s, m in self.fits_in([name])[0] if s > SURE and m.sum() > 200 and self.coloured(name, m > 0, im) > .2]
+            masks = [m for s, m in self.fits_in([name])[0] if s > SURE and m.sum() > 200 and self.its(name, m > 0, im)]
         for m in masks:
             edge = max(cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea)[:, 0]
             top, foot = [cv2.convexHull(np.float32([eye.place(p, z) for p in edge[::len(edge) // 60 + 1]])) for z in (high, 0)]
-            size, both = cv2.intersectConvexConvex(top, foot)  # its sides stick out towards the camera in one, and away from it in the other
-            box = (x, y), (long, wide), turn = cv2.minAreaRect(both if size > 60 else top)
+            shared, both = cv2.intersectConvexConvex(top, foot)  # its sides stick out towards the camera in one, and away from it in the other
+            box = (x, y), (long, wide), turn = cv2.minAreaRect(both if shared > 60 else top)
             if np.hypot(x, y) < 70:  # the arm's own foot
                 continue
             if long < wide:
                 long, wide, turn = wide, long, turn + 90
             whole = bool(edge.min() > 3 and (edge.max(0) < np.array(eye.size) - 4).all())
             lies = {k: round(float(v)) for k, v in dict(x=x, y=y, long=long, wide=wide, high=high, turn=(turn + 90) % 180 - 90, same=180).items()}
-            out.append((lies | dict(whole=whole), (box[0], (box[1][0] + 5, box[1][1] + 5), box[2])))
+            fits = len(size) < 3 or abs(long - size[2]) < 7 and abs(wide - size[1]) < 5
+            out.append((lies | dict(whole=whole, fits=fits, soft=soft), (box[0], (box[1][0] + 5, box[1][1] + 5), box[2])))
         for lies, box in out:
             lies["alone"] = not any(cv2.rotatedRectangleIntersection(box, other)[0] for _, other in out if other is not box)
         return sorted([lies for lies, _ in out], key=lambda o: np.hypot(o["x"], o["y"]))
@@ -307,6 +309,11 @@ class Sight:
             return blurred / np.linalg.norm(blurred)
         was = getattr(name, "looks", None) or self.met.get(name, {}).get("looks")
         return float((soft(was["colours"]) * soft(self.looks(mask, im)["colours"])).sum()) if was else 1
+
+    def its(self, name, mask, im):
+        """Are those the colours of that thing, and not rather those of another one that it has met?"""
+        mine = self.coloured(name, mask, im)
+        return mine > .2 and all(self.coloured(other, mask, im) < mine + .2 for other, known in self.met.items() if known.get("looks") and other != name)
 
     def fits(self, name, mask):
         """Not if its colours are other ones: "eraser" fits many a small thing. Nor if it looks different and the finder knows only a word that stands in for the name."""

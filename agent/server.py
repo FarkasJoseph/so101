@@ -149,11 +149,12 @@ left and z over the desk, for the middle between the ends of its two fingers, as
 outline(name, at=None, wrist=False)  How a thing lies: a dict of x, y, long, wide, high, and turn: the direction of its long side, deg from x towards y, and to its
                          thin end if it has one, like the blades of scissors. wrist: by the wrist's camera, from 10 cm over the thing: go there first
 outlines(name, wrist=False)  The same for all of that name, the nearest first. wrist: what the wrist's camera sees from here, also beyond the desk camera's
-                         picture, to 45 cm. whole: all of it is in the picture. alone: no other one touches it
+                         picture, to 45 cm. whole: all of it is in the picture. alone: no other one touches it. fits: as large as that
+                         thing is when it lies flat. soft: only for jaws(0, gently=True)
 bare(places)             Whether the wrist's camera sees bare desk at each of [(x, y), ...]: True, False, or None if that is out of its picture
 reach(x, y, z, tilt=0, roll=-90)  Go there, with what it holds. tilt: 0 points the fingers straight down and 90 straight ahead, away from the base. What
                          pointed ahead on a thing it holds points up then. Level it gets 27 to 36 cm out, with z over 45. Pointing down it gets up to
-                         z 110 at 12 cm from its base, 160 at 20 and 130 at 30. roll: the wrist, -110 to
+                         z 110 at 12 cm from its base, 160 at 20 and 130 at 30. roll: the wrist, -135 to
                          40. At -90 the jaws close level with the desk, whatever the tilt. Pointing down, they close along roll + atan2(y, x)
 sink(z)                  Straight down to z, or as low as it can, or until something stops it. Returns how high it is then. With jaws(0): how high a flat thing is, to 2 mm
 feel(x, y, z, tilt=0, roll=-90)  Slowly and straight there, until something stops it that doesn't give way. Returns how many mm were left then, or 0
@@ -161,8 +162,8 @@ stroke(points, tilt=0, roll=-90, speed=40)  In one go through [(x, y, z), ...], 
 twist(deg)               Turn what it holds on the spot, anticlockwise from above, or go back round what it has just let go of: for lids and knobs.
                          From roll -109 it can do 145 at a time, so a whole turn takes jaws(80), twist(-145), jaws(0), twist(145) again. Returns
                          how far it got: less if that is stuck. Something tall: go in over it from 5 cm higher, then feel() down around it
-jaws(mm, gently=False)   Open or shut them that far, up to 95. 0 takes hold of what is between them. gently=True: with the least squeeze, for all that is
-                         thin, hollow or soft: a full one broke a plastic cup. Returns how wide that is, and 0 is nothing. From 60
+jaws(mm, gently=False, thin=False)   Open or shut them that far, up to 95. 0 takes hold of what is between them. gently=True: with the least squeeze, for all that is
+                         hollow or soft: a full one broke a plastic cup. thin=True: firmly on a thin edge, like a cup's rim. Returns how wide that is, and 0 is nothing. From 60
                          on, the finger that moves ends higher up than the other: by 1 cm at 65, 2 at 80. So take something that wide that much lower
 snap(wrist=False)        One more picture for you, of right now: from the desk's camera, or from the one on the wrist. At most four in a program. The
                          program gets it too, as look() returns it
@@ -300,13 +301,26 @@ def store(file, source):
     file.write_text(source.strip() + "\n", "utf-8")
 
 
+def tried(file, went=None):
+    """The last ten times that move ran on the real arm, whether it went through. went: how it went just now. A move that has changed starts anew."""
+    counts, source = file.parent.with_name("tried.json"), zlib.crc32(file.read_text("utf-8").encode())
+    known = json.loads(counts.read_text("utf-8")) if counts.exists() else {}
+    runs = known[file.stem]["runs"] if known.get(file.stem, {}).get("source") == source else []
+    if went is not None:
+        runs = [*runs, bool(went)][-10:]
+        save(counts, known | {file.stem: dict(source=source, runs=runs)})
+    return runs
+
+
 def practised(file):
-    """How often that move worked when practice.py last tried it in simulation, in words. Nothing if it has changed since."""
+    """How often that move has worked lately, in words: on the real arm, and when practice.py last tried it in simulation. Nothing of what was before it changed."""
+    runs = tried(file)
+    real = f"On the real arm it went through {sum(runs)} of the last {len(runs)} times. " + "Use another way. " * (len(runs) > 3 and sum(runs) < len(runs) * .7) if runs else ""
     counts = file.parent.with_name("practised.json")
     known = json.loads(counts.read_text("utf-8")).get(file.stem) if counts.exists() else None
     if known and known["source"] == zlib.crc32(file.read_text("utf-8").encode()):
-        return f"In practice it worked on {known['worked']} of {known['desks']} simulated desks, {known['date']}"
-    return ""
+        return real + f"In practice it worked on {known['worked']} of {known['desks']} simulated desks, {known['date']}"
+    return real.strip()
 
 
 class Upset(Refused):
@@ -339,7 +353,8 @@ class Robot:
         if args.left is not None:
             kin.lo[0] = max(kin.lo[0], -args.left)
         if args.wrist is not None:
-            kin.lo[4], kin.hi[4] = np.clip([kin.lo[4], kin.hi[4]], -110, 40)  # deg. At -145 the camera's cable came out
+            kin.lo[4], kin.hi[4] = np.clip([kin.lo[4], kin.hi[4]], -135, 50)  # deg. At -145 the camera's cable came out
+            kin.hi[0] = min(kin.hi[0], 65)  # and at 77 to its right
         self.file, self.eye, self.said, self.places, self.moves = Path(args.eye), None, [], None, HERE / "moves"
         self.fingers = None  # where they are in the wrist camera's picture, for policy.py
         sits = self.file.with_name("wrist.json")  # how that camera sits in the gripper, for eyes.carried()
@@ -555,7 +570,8 @@ class Robot:
         except Bumped as e:
             self.stuck, self.bumps = self.stuck + 1, self.bumps + 1
             self.halted = self.halted or not self.sim and (not self.args.alone or self.bumps > 3)  # somebody may be reaching in
-            self.say(f"{e}. The next program first works it loose and folds it back" + ", once somebody has looked and pressed Go on, on its page" * self.halted + ".")
+            line = [f"Line {f.lineno}: " for f in traceback.extract_tb(e.__traceback__) if f.filename == "<program>"]
+            self.say(f"{''.join(line[-1:])}{e}. The next program first works it loose and folds it back" + ", once somebody has looked and pressed Go on, on its page" * self.halted + ".")
         except Stopped:
             self.say(STOPPED)
         except Left:
@@ -1086,7 +1102,16 @@ class Robot:
         """A move from an earlier program. For the live page it is a fact once it is through. Nobody has checked that, unless it looks at the desk at its end."""
         @functools.wraps(skill)
         def run(*args, **kwargs):
-            facts, got = self.facts, skill(*args, **kwargs)
+            facts, went = self.facts, False
+            try:
+                got = skill(*args, **kwargs)
+                went = got is not False
+            except (Stopped, Left, ConnectionError):  # that says nothing about the move
+                went = None
+                raise
+            finally:
+                if went is not None and not self.sim:
+                    tried(self.moves / f"{skill.__name__}.py", went)
             named = ", ".join(a for a in args if isinstance(a, str))
             self.facts = facts + [[f"{skill.__name__.replace('_', ' ')} {named}".strip(), True if {"look", "watch"} & {*self.steps[-1][1].split()} else None]]
             return got
@@ -1156,13 +1181,13 @@ class Robot:
         self.say(f"sink: {z:.0f} mm over the desk")
         return round(z)
 
-    def jaws(self, mm, gently=False):
+    def jaws(self, mm, gently=False, thin=False):
         self.begin("open the jaws" if mm else "close the jaws")
         if mm:
             self.hands.run(self.hands.jaw(mm))
             self.hands.held = None
             return mm
-        self.hands.run(self.hands.clamp(gently))
+        self.hands.run(self.hands.clamp(gently, thin))
         if not (held := self.hands.holding()):
             self.say("jaws: there is nothing between them")
             return 0
