@@ -169,7 +169,7 @@ class Sight:
         and the map end. whole: whether it is all in the picture. alone: whether none of the others touches it."""
         high, out = min(self.size(name) or [HIGH]), []
         with self.other(im, eye):
-            masks = [m for s, m in self.fits_in([name])[0] if s > SURE and m.sum() > 200]
+            masks = [m for s, m in self.fits_in([name])[0] if s > SURE and m.sum() > 200 and self.coloured(name, m > 0, im) > .2]
         for m in masks:
             edge = max(cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea)[:, 0]
             top, foot = [cv2.convexHull(np.float32([eye.place(p, z) for p in edge[::len(edge) // 60 + 1]])) for z in (high, 0)]
@@ -285,9 +285,9 @@ class Sight:
     def size(self, name):
         return self.met.get(name, {}).get("size")
 
-    def looks(self, mask):
-        """What is there, by its looks: how much of it has which colour, and how large it is (mm2)."""
-        lab = np.clip(cv2.cvtColor(cv2.remap(self.im, self.map, None, cv2.INTER_LINEAR), cv2.COLOR_BGR2LAB)[mask], (0, 64, 64), (255, 191, 191))  # strong colours count too
+    def looks(self, mask, im=None):
+        """What is there, by its looks: how much of it has which colour, and how large it is (mm2). im: the picture that the outline is in, if that isn't the map."""
+        lab = np.clip(cv2.cvtColor(cv2.remap(self.im, self.map, None, cv2.INTER_LINEAR) if im is None else im, cv2.COLOR_BGR2LAB)[mask], (0, 64, 64), (255, 191, 191))  # strong colours count too
         share = np.histogramdd(lab, bins=(3, 8, 8), range=((0, 256), (64, 192), (64, 192)))[0].ravel() / mask.sum()
         return dict(colours={int(i): round(share[i], 3) for i in np.flatnonzero(share > .01)}, area=int(mask.sum()))
 
@@ -296,19 +296,20 @@ class Sight:
         was, now = getattr(name, "looks", None) or self.met.get(name, {}).get("looks"), self.looks(mask)
         return was and min(1, 1.5 * min(now["area"] / was["area"], was["area"] / now["area"])) * sum(min(v, now["colours"].get(int(i), 0)) for i, v in was["colours"].items()) or 0
 
-    def coloured(self, name, mask):
-        """How well its colours are those of that thing, also in other light (0 to 1): the same eraser at noon and by a lamp has .6, and white or teal .04."""
+    def coloured(self, name, mask, im=None):
+        """How well its colours are those of that thing, also in other light (0 to 1). An eraser as it was at noon: .6 by a lamp, .3 for the wrist's camera, and
+        .04 for what is white or teal."""
         def soft(colours):
             share = np.zeros(192)
             share[[int(i) for i in colours]] = [*colours.values()]
             blurred = cv2.GaussianBlur(np.moveaxis(share.reshape(3, 8, 8), 0, 2), (5, 5), 1, borderType=cv2.BORDER_CONSTANT) @ (np.eye(3) + np.eye(3, k=1) / 2 + np.eye(3, k=-1) / 2)
             return blurred / np.linalg.norm(blurred)
         was = getattr(name, "looks", None) or self.met.get(name, {}).get("looks")
-        return float((soft(was["colours"]) * soft(self.looks(mask)["colours"])).sum()) if was else 1
+        return float((soft(was["colours"]) * soft(self.looks(mask, im)["colours"])).sum()) if was else 1
 
     def fits(self, name, mask):
         """Not if its colours are other ones: "eraser" fits many a small thing. Nor if it looks different and the finder knows only a word that stands in for the name."""
-        return self.coloured(name, mask) > .35 and (not self.met.get(name, {}).get("word") or self.like(name, mask) > .1)
+        return self.coloured(name, mask) > .2 and (not self.met.get(name, {}).get("word") or self.like(name, mask) > .1)
 
     def recognised(self, name):
         """The outline of a thing that it has met, recognised by its looks alone: words don't always work. If called() has found one that does, that decides."""
