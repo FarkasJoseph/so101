@@ -363,7 +363,7 @@ class Robot:
             self.names, self.looks = Names(self.hands, bus if self.sim else None), ThreadPoolExecutor(1)
         self.log = Path(args.log or HERE / "logs" / time.strftime("%Y-%m-%d_%H%M%S"))
         self.log.mkdir(parents=True, exist_ok=True)
-        self.typist, self.program, self.defined = None, "", {}  # defined: what the programs so far have, as source
+        self.typist, self.program, self.defined, self.worked_out = None, "", {}, {}  # defined: what the programs so far have, as source. worked_out: their numbers and lists
         self.steps, self.facts = [[time.time(), "", []]], []  # for the live page: [since when, what it does, what it said about that], and [what it sees to, is it so]. None: nobody has looked
         self.then, self.wanted = "", False  # what it does next, and whether somebody waits for it to end its watching
         if not self.sim and args.wrist is None:  # for the keys the wrist has to turn further than the camera's cable goes
@@ -579,8 +579,13 @@ class Robot:
         world["notes"] = json.loads(notes.read_text("utf-8")) if notes.exists() else {}
         self.given, self.world = dict(world), world
         try:
-            for name, code in self.defined.items():  # by the earlier programs
-                exec(compile(code, name, "exec"), world)
+            world |= self.worked_out
+            for name, code in [*self.defined.items()]:  # by the earlier programs
+                try:
+                    exec(compile(code, name, "exec"), world)
+                except Exception as e:  # or it would stop every program from now on
+                    self.say(f"{name} is gone: {e!r}")
+                    del self.defined[name]
             self.defined |= definitions(program)
             if names:
                 self.fresh()
@@ -590,6 +595,8 @@ class Robot:
             line = [f.lineno for f in trace if f.filename == "<program>"] or [getattr(e, "lineno", "?")]
             inside = [f", line {f.lineno} of {f.name}()" for f in trace if f.filename in self.defined]
             self.say(f"Line {line[-1]}{''.join(inside[-1:])}: {e if isinstance(e, Refused) else repr(e)}. The program ended there.")
+        finally:  # also after a bump
+            self.worked_out = {k: v for k, v in world.items() if k not in self.given and isinstance(v, (int, float, str, tuple, list, dict, np.ndarray, np.generic))}
         if world["notes"] or notes.exists():
             save(notes, world["notes"])
         self.fold()
