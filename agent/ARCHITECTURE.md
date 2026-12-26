@@ -20,6 +20,7 @@ Models write the programs. They don't steer.
 | | SAM 3 and the depth network | only for new words, lost things, and to confirm | outlines and heights |
 | 1, Haiku | reads what you say | 0.6 s a sentence | facts like `("eraser", "on", "note")`, or one change to the job that is running |
 | 2, Opus | works out what the arm can't do yet | when a check failed twice, or a word or a move is missing | a program, which from then on runs without it |
+| | reads Haiku's plan while the arm is at it | 1.5 s for each plan | nothing if it is right, or what is wrong with it, and then the plan ends early |
 
 ## Your questions
 
@@ -49,7 +50,7 @@ never a coordinate.
 | Now | where each thing is, how old that is, seen, covered, held or gone, what lies on what | the eyes, the jaws | everything that moves |
 | Diary | each change: when, from where to where, by the arm or a person, for which order | code | "undo that", "put it all back", "where was it?" |
 | Things | words that the finder knows, size, a note, which grips held | code counts, Opus writes the notes | the planner; Haiku gets the names |
-| Moves | the program, what must hold before and after, its last ten results | Opus writes, code counts | Haiku gets one line for each |
+| Moves | the program, what must hold before and after, its last ten results | Opus writes, code counts | Haiku gets one line for each that needs no coordinates |
 | Promises | what has to stay true, and until when | from your words | the runner |
 
 Not seen isn't gone: only a place that is seen bare is. What is covered stays where it was. What the jaws hold moves with them. Two look-alikes swapped while covered can't be told apart, and then

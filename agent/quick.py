@@ -54,7 +54,13 @@ Only if the person says that it has to stay so, or happen whenever they put some
 give("red pen")
 job(("every key", "on", "tray"), keep=10)
 
-Where it goes is "on", "next to", "away from", "left of", "right of", "in front of" or "behind". With "far " before the last four it goes at least 13 cm away. A camera finds the things by the words you give it: use the person's own, with a colour if they said one, but without "the" or "my". Left and right are the arm's own, and the person means that too. You may be told of more moves that it has learnt. Use them just like that one. You may also be told the names of things that it has met. It takes anything else just as well.
+Where it goes is "on", "next to", "away from", "left of", "right of", "in front of" or "behind". With "far " before the last four it goes at least 13 cm away. A camera finds the things by the words you give it: use the person's own, with a colour if they said one, but without "the" or "my". Left and right are the arm's own, and the person means that too. You may be told of more moves that it has learnt. Use them just like that one. Each of them looks at the desk by itself and finds its things and a free place, so never wake Opus only because you don't know where something lies. And one of them often does several steps of an order: read what it says it does, and leave out whatever it does anyway. If it had learnt coin_tower(name): "Stacks all of that name into a tower and knocks it over", then "empty the box, stack the coins up, topple them, and put the pen on the tray" would be
+
+empty_box()
+coin_tower("coin")
+move("pen", "on", "tray")
+
+You may also be told the names of things that it has met. It takes anything else just as well.
 
 Opus, the other half, is slow, but it can see and think. Answer only {LOOK} to wake it, if the person wants anything that isn't made of such moves, or if it takes a look at the desk to know which thing or place they mean, like "the biggest one", "here" or "in front of me". A thing that you have never heard of is no reason for that: give the move with their words for it, and the camera looks. Never make do with a move that is only something like it, or with a part of the order: if any of it is for Opus, then all of it is. After {LOOK} comes a colon and why, in a few plain words, since the person reads them: "{LOOK}: I can't see which one is the biggest".
 
@@ -79,7 +85,7 @@ First do what they asked, by what you see: tell move() with at= which one they m
 They wait for every line that you write, so write little. What a program defines, imports and works out is still there in all your next ones, also its numbers and lists: never write a function out twice. To mend one, change(f, "a piece of it", "what is to stand there instead"), and call it. That goes for the moves that it knows too: print(code(f)) shows how one is made, and change() and keep() make it better for good. Reuse and mend them before you write your own.
 
 Haiku is blind, and learns from you. Once they have what they asked for, leave it what you found out:
-- For what may be asked for again, a function whose parameters are names of things, with one line that says what it does, step by step. It gets all places, sizes and angles when it runs, from outline() and find(), and none from your pictures. At its end it looks whether that worked, and raises an error in plain words if it didn't: move() and job() do that themselves. Once a picture shows that it worked, keep() it. That can be in a program that only defines it.
+- For what may be asked for again, a function whose parameters are names of things, with one line that says what it does. Haiku picks it by that line alone, so say in everyday words all that it does from start to end, and that it finds things by itself. It gets all places, sizes and angles when it runs, from outline() and find(), and none from your pictures. At its end it looks whether that worked, and raises an error in plain words if it didn't: move() and job() do that themselves. Once a picture shows that it worked, keep() it. That can be in a program that only defines it.
 - For a thing that was new or gave you trouble, about(): its sides, and what one has to mind with it.
 
 For example:
@@ -94,6 +100,18 @@ keep(gather)
 Use the run tool, and pixels, only where that can't work.
 
 The person reads all that you say, as it is, so no Markdown. They read it on the arm's page, right beside its picture, its buttons and the box that they type in, and see there what your programs print, so print words: the gray bar is 143 mm long. Left and right are the arm's own, for the person too, as in move(): the arm's left is on the right of the picture. So say "the arm's left, so right in the picture", never only "left". Before each program say what you do now, in one sentence of at most 15 plain words, like "Two of four stand, now the third." If there are several to do, say how far you are. At the end begin with Done: or Not done: and say in one sentence what came of it or what is missing, at most 25 words. If the person has to do something now, say that last, in a sentence that begins with "Please". For Go on the page asks them by itself."""
+
+
+WATCH = f"""You watch over a robot arm at a desk. Haiku, which can't see, turns what a person says into a program, and the arm is at that already when you get to read it. Nobody waits for you, and you move nothing: you only see to it that a wrong plan ends early.
+
+Will the plan do all that the person asked for, in that order, with the right things, and with nothing that they wouldn't want? Each move looks at the desk by itself, finds the things by their names and a free place for them, tries again if it slips, and says so if it fails. So where things lie, what is hidden, and whether a grip will hold are none of your business, and neither is what the person did before.
+
+If the plan is right, or if you aren't sure, answer only OK. If something that the person asked for surely won't come of it, answer WRONG, a colon, and in one short sentence that the person can understand what is missing or wrong. The plan then ends after what the arm is at, and Opus takes over with what you said.
+
+These are the moves:
+
+{QUICK[QUICK.index('move("red pen"'):QUICK.index(" You may be told of more")]}"""
+PLACES = "x y z x2 y2 z2 c d g n r at to img rim path side turn deg roll heading close away thing corners places lines".split()  # what a move calls these
 
 
 class Gone(Exception):
@@ -181,17 +199,45 @@ def split(program, said):
     return "", ""
 
 
+def blindly(move):
+    """Can somebody call that move who doesn't see the desk? Not if it has to be told where something lies, in numbers. move: how it is called, a colon, and what it does."""
+    args = ast.parse(f"def {move[:move.index('): ') + 1]}: 0").body[0].args
+    needs = [a.arg for a in args.args[:len(args.args) - len(args.defaults)] + [args.vararg] * bool(args.vararg)]
+    return not any(a in PLACES or f"{a}=(x, y)" in move for a in needs)
+
+
 async def knows(arm):
     """What Opus has found out, for Haiku."""
     said = (await arm.call_tool("look", {})).content[0].text
     met = ", ".join(re.findall("^It has met the (.*?):", said, re.M))
-    return [f"(The arm also knows this move: {k})" for k in re.findall("^It knows (.*)", said, re.M)] + [f"(Things that it has met, though it takes any other too: {met})"] * bool(met)
+    return [f"(The arm also knows this move: {k})" for k in re.findall("^It knows (.*)", said, re.M) if blindly(k)] + [f"(Things that it has met, though it takes any other too: {met})"] * bool(met)
 
 
-async def do(arm, quick, slow, tell, now, order):
+async def do(arm, quick, slow, watch, tell, now, order):
     """tell(layer, got=...) says that this one is at work from now on, and what it was given for that. tell(layer, text) or tell(layer, program=...) says what
     it came up with, tell(0) that the code runs that, and tell(0, text, pictures=...) what came back from it. now: see meanwhile()."""
-    ask, tries, step, rest = order, 0, "", ""
+    ask, tries, step, rest, redone = order, 0, "", "", []
+
+    def once_more(said):
+        """What to run again at once, before anybody has to think: moves look at the desk anew, and most fail by bad luck. Each step only once."""
+        if not step or step in redone or over(said) or "still holds" in said:
+            return ""
+        redone.append(step)
+        return f"{step}\n{rest}".strip()
+
+    async def read(program):
+        """What is wrong with Haiku's plan. Opus reads it while the arm is at it already, so a wrong one ends early and nobody has waited for a right one."""
+        asked = order
+        try:
+            said = await asyncio.to_thread(watch.ask, f"The person said: {asked}\nThe arm is at this now:\n{program}")
+        except Gone:
+            return ""
+        if not said.startswith("WRONG") or asked != order:  # they want something else by now
+            return ""
+        if now.runs:
+            await arm.call_tool("enough", {})
+        return said[len("WRONG:"):].strip()
+
     if not re.match(r"\W*(done\W+)?go on\b", order, re.I):  # that is still the order that was stopped
         await arm.call_tool("order", dict(words=order))  # for the memory: what follows is all for that
     for again in range(3):
@@ -208,6 +254,7 @@ async def do(arm, quick, slow, tell, now, order):
         if program == "job()" and not now.held and not again:  # that ends what runs, and nothing does
             ask = "The arm isn't at anything, and you can't know that it is so already. Answer with the move that sees to it"
             continue
+        reads = asyncio.create_task(read(program)) if not again and not now.held else None  # later ones may do only what is left
         while program:
             if now.held:
                 program = resumed(program)
@@ -223,6 +270,14 @@ async def do(arm, quick, slow, tell, now, order):
             if program:
                 order = now.words
                 await arm.call_tool("order", dict(words=order))
+            else:
+                program = once_more(said)
+        wrong = reads and await reads
+        if wrong and not re.search("Somebody stopped|pressed Go on", said):
+            tell(2, f"That plan isn't right: {wrong}")
+            slow.news.append(f"(You had read that plan while it ran, and found: {wrong})")
+            step = rest = ""
+            break
         ask = f"That ended with: {said}"
         if over(said):
             quick.news.append(f"({ask})")
@@ -242,18 +297,23 @@ If they can't work any more, do all the rest yourself, and begin your answer wit
         said = await asyncio.to_thread(slow.ask, mend, tell, (await arm.call_tool("look", {})).content)
         if not rest or re.match(r"\W*(I did all the rest|Not done)\b", said):
             break
-        tell(1, program=rest)
-        tell(0)
-        now.runs, program = rest, rest
-        said = (await arm.call_tool("run_by_name", dict(program=program))).content[0].text
-        now.runs, now.held = "", "Somebody stopped" in said or "still holds" in said
-        tell(0, said)
-        slow.news.append(f"(After that this ran:\n{program}\nand ended with: {said})")
-        if over(said):
-            quick.news.append(f"(Opus mended a step, and your plan went on. That ended with: {said})")
-            return
-        step, rest = split(program, said)
-    quick.news += [f"(Opus took that over. It says: {said})", *await knows(arm)]
+        program = rest
+        while program:
+            tell(1, program=program)
+            tell(0)
+            now.runs = program
+            said = (await arm.call_tool("run_by_name", dict(program=program))).content[0].text
+            now.runs, now.held = "", "Somebody stopped" in said or "still holds" in said
+            tell(0, said)
+            slow.news.append(f"(After that this ran:\n{program}\nand ended with: {said})")
+            if over(said):
+                quick.news.append(f"(Opus mended a step, and your plan went on. That ended with: {said})")
+                return
+            step, rest = split(program, said)
+            program = once_more(said)
+    known = await knows(arm)
+    quick.news += [f"(Opus took that over. It says: {said})", *known]
+    watch.news += known
 
 
 async def meanwhile(arm, quick, now, text, tell):
@@ -298,10 +358,12 @@ async def layers(port, tell):
         quick = Half("haiku", QUICK)
         slow = Half("opus", SLOW, "--mcp-config", json.dumps(dict(mcpServers=dict(arm=dict(type="http", url=url, timeout=3600000)))), "--allowedTools", "mcp__arm",
                     "--thinking-display", "summarized")  # or its thoughts come empty. Claude's own SDK has it as `display`
-        await asyncio.gather(*[asyncio.to_thread(half.ask, "Nobody is there yet.") for half in (quick, slow)])  # their first answer takes seconds
-        quick.news += await knows(arm)
+        watch = Half("opus", WATCH)
+        await asyncio.gather(*[asyncio.to_thread(half.ask, "Nobody is there yet.") for half in (quick, slow, watch)])  # their first answer takes seconds
+        quick.news += (known := await knows(arm))
+        watch.news += known
         now = types.SimpleNamespace(runs="", next="", words="", held=False)
-        yield functools.partial(do, arm, quick, slow, told, now), functools.partial(arm.call_tool, "stop", {}), functools.partial(meanwhile, arm, quick, now)
+        yield functools.partial(do, arm, quick, slow, watch, told, now), functools.partial(arm.call_tool, "stop", {}), functools.partial(meanwhile, arm, quick, now)
 
 
 async def main():

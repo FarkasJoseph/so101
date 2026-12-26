@@ -581,7 +581,7 @@ class Robot:
         except Stopped:
             self.say(STOPPED)
         except Left:
-            self.say(f"The {'watching' if self.wanted else 'program'} ended there, because somebody wants something else now.")
+            self.say(f"The {'watching' if self.wanted else 'program'} ended there, because something else is wanted now.")
         except ConnectionError as e:
             self.say(f"Lost the arm: {e}")
             self.bus.disconnect(False)  # tick() connects again

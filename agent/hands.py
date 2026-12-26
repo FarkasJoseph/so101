@@ -131,6 +131,7 @@ class Hands:
         self.desk, self.shut = np.zeros(3), 0.  # the desk's height, for level(), and what the jaws read shut on nothing (mm)
         self.bend = 0.  # mm that the fingers give as they squeeze something. In simulation they don't
         self.held, self.wide = None, 0  # or a Held, and how wide the last thing was that it held (mm)
+        self.opening = False  # the jaws may still have hold of something thin then, like the rim of a cup
         self.home = PARK  # where park() goes
         self.low = -np.inf  # mm: how far down the tip has been since the last clear look at the desk
         self.runs = 0  # how many moves it has made, of the jaws too
@@ -143,10 +144,10 @@ class Hands:
         held."""
         if limp := [m for m, on in self.bus.sync_read("Torque_Enable", num_retry=3).items() if not on]:
             raise Refused(f"{', '.join(limp)} has let go or lost power: hold the arm up and start the server again")
-        self.runs += 1
+        self.runs, self.opening = self.runs + 1, False
         tick, k, lost = self.clock.perf_counter(), 0, 0
         while not self.stopped:
-            if self.enough and (self.held or not self.grip.closed) and self.tip()[2] > OVER - 20:  # not with the fingers down among the things
+            if self.enough and not self.opening and (self.held or not self.grip.closed) and self.tip()[2] > OVER - 20:  # not with the fingers down among the things
                 skill.close()
                 raise Left
             try:
@@ -409,10 +410,11 @@ class Hands:
     def jaw(self, mm):
         """The jaws to mm apart, without a squeeze. Returns once they are nearly there, or after a moment if something holds them back a little."""
         cal, now = self.grip.cal, self.grip.read("Present_Position")
-        self.grip.closed, self.grip.squeezed = False, None
+        self.grip.closed, self.grip.squeezed, self.opening = False, None, True
         for goal in np.linspace(now, steps(mm, cal), max(2, round(abs(mm - gap(now, cal)))))[1:]:  # a mm a tick at any pace: the motor isn't faster
             self.grip.goal(round(goal))
             yield {}
+        self.opening = False
         for k in range(HZ // 2):  # the motor lags behind, and more on a long way
             if mm - gap(now := self.grip.read("Present_Position"), cal) < (5 if k < HZ // 5 else STUCK):
                 return

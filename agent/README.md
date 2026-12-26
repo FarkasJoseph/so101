@@ -13,8 +13,10 @@ Three layers share the work, and each one wakes the next only when it is at its 
 | **1, Haiku** | turns your sentence into moves for layer 0. It can't see | 0.6 s |
 | **2, Opus** | looks, thinks, and writes a program for what the other two can't do. If that works it keeps it, and layer 1 has one more move | a minute or more, the first time |
 
-So the big model is only there for what is new. The first time it stood my glue stick up it took 77 s. Since then that takes 19 s, and
-Opus sleeps. Why it is built like this, and what was tried against it, is in [ARCHITECTURE.md](ARCHITECTURE.md).
+So the big model is only there for what is new. The first time it stood my glue stick up it took 77 s. Since then that takes 19 s without it.
+
+Nobody waits for a second opinion, but there is one: a second Opus reads each plan of Haiku's while the arm is at it already, in about 1.5 s.
+If the plan leaves something out, it ends as soon as the arm is up, and Opus takes over. Why it is built like this, and what was tried against it, is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Try it
 
