@@ -1,5 +1,5 @@
-def topple_row(name="domino", most=5, way=None, swing=-1):
-    "Stands up to five dominoes that lie about in a row that leads straight away from the arm, the farthest place first, and tips that one towards the arm so that all fall. Finds them and a bare strip in one sweep, and looks again only after something went wrong. What touches others or lies too far out it first lays on a free place, and what has fallen it takes out of the row again. way: deg to the arm's left for the row. swing: 1 to bring them in from the arm's left, -1 from its right."
+def topple_row(name="domino", most=5, way=None, swing=-1, knock=False):
+    "Lines dominoes up, standing in a row. knock=True: and then knocks them all down in one go, like a chain. They may lie about anywhere: it finds up to five and a bare strip for the row by itself, stands the farthest up first, and tips that one towards the arm. What touches others or lies too far out it first lays on a free place, and what has fallen it takes out of the row again. way: deg to the arm's left for the row. swing: 1 to bring them in from the arm's left, -1 from its right."
     first, gap = 347, 17.5  # mm: the farthest place that a hand gets behind, and from one to the next. The nearest that a level hand gets is 276
     strip = {}
 
@@ -76,7 +76,8 @@ def topple_row(name="domino", most=5, way=None, swing=-1):
             continue
         falls += 1
         if falls > 8:
-            raise RuntimeError(f"{falls} times one fell over or couldn't be taken")
+            print(f"{falls} times one fell over or couldn't be taken, so I leave it at the {k} that stand")
+            break
         if stands is None:  # nothing has fallen: that one only has to lie elsewhere
             try:
                 aside(d, seen)
@@ -101,6 +102,8 @@ def topple_row(name="domino", most=5, way=None, swing=-1):
         print(f"{k} stand")
     if k < 2:
         raise RuntimeError(f"only {k} stand")
+    if not knock:
+        return
     jaws(0)
     reach(*pol(200, way, 130))
     snap(wrist=True)

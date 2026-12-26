@@ -1,5 +1,5 @@
 def stand_up(name, thing=None, to=None, swing=None, gap=0):
-    "Stands a long thing that lies on the desk, like a glue stick or a domino, up on its end: at a bare place that it looks for, or at to=(x, y) mm, 28 to 39 cm from the base: look_around() says where there is room. thing: how the one that is meant lies, by outlines() or look_closer(). swing: 1 or -1 to come in from the arm's left or right, away from what stands there. gap: if something stands at that place already, it goes that many mm nearer to the base, and so on. Returns whether it stands, and with gap at the how manieth place."
+    "Stands a long thing that lies on the desk, like a glue stick or a domino, up on its end: at a bare place that it looks for, or at to=(x, y) mm, 28 to 39 cm from the base: look_around() says where there is room. thing: how the one that is meant lies, by outlines() or look_closer(). swing: 1 or -1 to come in from the arm's left or right, away from what stands there. gap: only for topple_row(), how far to go on if one stands there already. Returns whether it stands."
     import numpy as np
     o = thing or outline(name)
     if o["high"] > o["long"]:
