@@ -152,7 +152,7 @@ reach(x, y, z, tilt=0, roll=-90)  Go there, with what it holds. tilt: 0 points t
                          pointed ahead on a thing it holds points up then. Level it gets 27 to 36 cm out, with z over 45. Pointing down it gets up to
                          z 110 at 12 cm from its base, 160 at 20 and 130 at 30. roll: the wrist, -110 to
                          40. At -90 the jaws close level with the desk, whatever the tilt. Pointing down, they close along roll + atan2(y, x)
-sink(z)                  Straight down to z, or as low as it can, or until something stops it. Returns how high it is then
+sink(z)                  Straight down to z, or as low as it can, or until something stops it. Returns how high it is then. With jaws(0): how high a flat thing is, to 2 mm
 feel(x, y, z, tilt=0, roll=-90)  Slowly and straight there, until something stops it that doesn't give way. Returns how many mm were left then, or 0
 stroke(points, tilt=0, roll=-90, speed=40)  In one go through [(x, y, z), ...], at that many mm/s: for drawing, wiping and stirring
 twist(deg)               Turn what it holds on the spot, anticlockwise from above, or go back round what it has just let go of: for lids and knobs.
