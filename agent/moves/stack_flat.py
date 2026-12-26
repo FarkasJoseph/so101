@@ -70,7 +70,10 @@ def stack_flat(name="domino"):
 
     high = 0  # of the tower so far
     for i, f in enumerate(found, 1):
-        d = f if i == 1 else closer(f)  # feeling may have shoved it a little
+        try:
+            d = f if i == 1 else closer(f)  # feeling may have shoved it a little
+        except RuntimeError:  # the wrist's camera misses a blank white one now and then: then as the survey saw it
+            d = f
         if apart(d, f) > 25:
             raise RuntimeError(f"I lost sight of {name} number {i}")
         d = within(d)
