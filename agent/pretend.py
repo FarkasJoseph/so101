@@ -7,6 +7,7 @@ import builtins
 import contextlib
 import gc
 import io
+import re
 import shutil
 import sys
 import tempfile
@@ -21,6 +22,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 sys.modules["torch"] = MagicMock(Tensor=type("Tensor", (), {}), __spec__=ModuleSpec("torch", None))  # nothing here needs it, and it takes seconds and 2 GB
+import eyes  # noqa: E402
 import server  # noqa: E402
 sys.modules["transformers"] = MagicMock()
 import names  # noqa: E402
@@ -30,6 +32,7 @@ from table import RGB, Thing  # noqa: E402
 
 HERE = Path(__file__).parent
 OFF = 1  # mm: how far off an outline is, each way
+SET = 1.5  # and how far off the cameras are set, for one desk
 SLIPPERY = .22  # friction, as smooth plastic has on varnished wood
 np.seterr(invalid="ignore")  # places behind a camera
 LONGEST = 90  # s of ours for one desk
@@ -113,9 +116,16 @@ def trial(job):
         m, bus = robot.bus.m, robot.bus
         for g in np.flatnonzero(np.isin(m.geom_bodyid, [*bus.at.values()]) | (np.arange(m.ngeom) == m.geom("desk").id)):
             m.geom_friction[g, 0] = SLIPPERY
-        eye = m.camera("wrist").id
-        sits = Rotation.from_quat(m.cam_quat[eye], scalar_first=True).as_matrix() @ np.diag([1, -1, -1])
-        robot.sits = [*Rotation.from_matrix(sits).as_rotvec(), *(m.cam_pos[eye] - TIP) * 1000, np.log(360 / np.tan(np.radians(m.cam_fovy[eye] / 2))), 1e-9]  # and hardly bent
+        # the arm and both cameras are a mm or two off, another way at each desk, or a skill would learn to make up for that
+        def camera(name, turned, at):
+            fov = m.cam_fovy[m.camera(name).id]
+            return [*Rotation.from_matrix(turned @ np.diag([1, -1, -1])).as_rotvec(), *at + rng.normal(0, SET, 3), np.log(360 / np.tan(np.radians(fov / 2)))]
+        eye, wrist = m.camera("eye").id, m.camera("wrist").id
+        robot.eye = eyes.Eye(camera("eye", bus.d.cam_xmat[eye].reshape(3, 3), bus.d.cam_xpos[eye] * 1000 - bus.kin.origin), robot.eye.desk, robot.eye.size)
+        robot.sits = [*camera("wrist", Rotation.from_quat(m.cam_quat[wrist], scalar_first=True).as_matrix(), (m.cam_pos[wrist] - TIP) * 1000), 1e-9]  # and hardly bent
+        robot.hands.bend = 5  # mm: the fingers give way that much, and the real arm knows by how much its own do
+        bus.kin.offsets = bus.true + rng.normal(0, SET / 5, 5)
+        robot.names.met = {re.sub(r" \d+$", "", name): dict(note="", size=[float(v) for v in thing.size]) for name, thing in bus.named.items()}  # as the real arm knows its things
         robot.moves = Path(shutil.copytree(server.HERE / "moves", Path(log) / "moves"))  # what is kept in here is for nobody else
         def timed(*what, say=robot.say):
             say(*what)
