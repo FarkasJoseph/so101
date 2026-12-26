@@ -77,6 +77,12 @@ def changes(before, now, where):
     return [tuple(int(2 * v) for v in at) for at, blob in zip(middles[1:], blobs[1:]) if blob[4] > 75]
 
 
+def shift(before, now):
+    """How far the whole picture has moved in between (pixels)."""
+    small = [np.float32(cv2.cvtColor(im[::2, ::2], cv2.COLOR_BGR2GRAY)) for im in (before, now)]
+    return 2 * np.hypot(*cv2.phaseCorrelate(*small)[0])
+
+
 def show(hands, picture):
     """Takes the tip to each of SHOWN. Returns a picture from each, and the arm's idea of where its tip was."""
     hands.run(hands.park())

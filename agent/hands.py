@@ -345,14 +345,14 @@ class Hands:
 
     def settle(self, q, blocked=None):
         """Gets the arm nearer q than friction leaves it: asks for more by what the encoders say is missing. blocked: if the tip is still that
-        many mm too high after the second time, something is under it. Then it stops pushing, and returns True."""
+        many mm too high at the end, something is under it. Not before: it springs back by some mm when it stops. Then it stops pushing, and returns True."""
         yield from self.wait(LAG * (self.pace - 1))  # at 2 it is only now where go() has sent it. At 1 a wait makes it worse: once it stands still, friction holds it
         for i in range(5):
             now = read_arm(self.bus)
             off = self.kin.fk(now)[0] - self.kin.fk(q)[0]
             if np.linalg.norm(off) < CLOSE:
                 return False
-            if blocked and i > 1 and off[2] > blocked:
+            if blocked and i > 3 and off[2] > blocked:
                 self.extra = np.zeros(5)
                 yield self.goals(now)
                 return True

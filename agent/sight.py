@@ -112,14 +112,15 @@ class Sight:
         self.im, self.before = None, None  # the picture that it knows all about, and the one from a second ago
         self.looking = threading.Lock()  # one look at a time
         self.held = None  # where the arm has hold of something (mm): that can look like a hand
-        self.pointed = {}  # {name: outline}: what called() was shown
+        self.pointed = {}  # {name: outline}: what called() was shown, and where the arm has put things
+        self.wide = None  # the things that wider() has found, until the next look
         self.met = {}  # {name: dict(note, size: its three sides (mm), word: what the finder knows it by, looks, grips)}, of the things it knows something about
 
     def look(self, im, eye):
         """Takes a new picture in, unless nothing has changed on the desk. Returns whether it did."""
-        if self.im is not None and eye is self.eye and not changes(self.im, im, eye.reach()) and self.steady(im):
+        if self.im is not None and self.wide is None and eye is self.eye and not changes(self.im, im, eye.reach()) and self.steady(im):
             return False
-        self.im = None  # no picture, until it is through with this one
+        self.im, self.wide = None, None  # no picture, until it is through with this one
         self.through(eye)
         self.see(im)
         self.bare = cv2.morphologyEx(np.uint8(self.cover(DESK, SURE) & ~self.cover(ANY, HARDLY)), cv2.MORPH_CLOSE, np.ones((3, 3))) > 0  # without specks
@@ -139,12 +140,13 @@ class Sight:
         places = np.c_[x, y, level(eye.desk, x, y) + HIGH]
         self.eye, self.ahead = eye, ((places - eye.at) @ eye.R[:, 2]).reshape(SHAPE)
         self.map = np.float32(np.where(self.ahead[..., None] > 20, eye.pixel(places).reshape(*SHAPE, 2), -1))  # what is behind it is in no picture
+        self.shown = (self.map > 0).all(2) & (self.map < eye.size).all(2)
 
     @contextmanager
     def other(self, im, eye, *names):
         """For a while all() and find() go by another picture than the last look()'s, from there. The rest stays as it was. names: what will be asked for in it."""
         with self.looking:
-            before = self.eye, self.ahead, self.map, self.seen, self.known, self.asked
+            before = self.eye, self.ahead, self.map, self.shown, self.seen, self.known, self.asked
             try:
                 if eye is not self.eye:
                     self.through(eye)
@@ -152,7 +154,7 @@ class Sight:
                 self.see(im)
                 yield
             finally:
-                self.eye, self.ahead, self.map, self.seen, self.known, self.asked = before
+                self.eye, self.ahead, self.map, self.shown, self.seen, self.known, self.asked = before
 
     def close(self, im, eye, name, near):
         """The thing of that name nearest to there, by a picture from the wrist's camera."""
@@ -184,6 +186,16 @@ class Sight:
             lies["alone"] = not any(cv2.rotatedRectangleIntersection(box, other)[0] for _, other in out if other is not box)
         return sorted([lies for lies, _ in out], key=lambda o: np.hypot(o["x"], o["y"]))
 
+    def wider(self, im, eye, name):
+        """Until the next look, all of that name in a picture from the wrist's camera counts too, and so does the bare desk in it that the desk's camera can't see."""
+        with self.other(im, eye, name, *DESK, *ANY):
+            found, bare = [t for t in self.all(name) if t[0] > SURE], self.cover(DESK, SURE) & ~self.cover(ANY, HARDLY)
+        same = [any((m & o).any() for _, o in found) for _, m in self.all(name)]  # these are cut off here, and whole there
+        lay = np.any([np.zeros(SHAPE, bool), *[grow(m, 4) for (_, m), is_same in zip(self.all(name), same) if is_same]], 0)  # which isn't something beside it
+        self.bare |= bare & ~self.shown | lay
+        self.known[name] = sorted(found + [t for t, is_same in zip(self.all(name), same) if not is_same], key=lambda t: -t[0])
+        self.wide = [Thing(m, min(self.size(name)), eye.at, True) for _, m in found]
+
     def bare_at(self, im, eye, places):
         """Whether a picture from the wrist's camera shows bare desk at each of those places (mm). None: it doesn't show that place."""
         with self.other(im, eye):
@@ -197,8 +209,7 @@ class Sight:
         """How far that thing is from where it was thought to be (mm), by a picture from the wrist's camera, which may miss a part of it."""
         with self.other(im, eye, name, *ITSELF):
             found = [Thing(m, was.high, eye.at, True).foot for s, m in self.all(name) if s > SURE]
-            width, height = eye.size
-            open = (self.map > 0).all(2) & (self.map < (width, height)).all(2) & ~grow(self.cover(ITSELF, HARDLY), 3)
+            open = self.shown & ~grow(self.cover(ITSELF, HARDLY), 3)
         (i, j), (h, w) = [f(np.argwhere(was.foot), axis=0) for f in (np.min, np.ptp)]
         if not found or i < WRONG or j < WRONG:
             return np.zeros(2)
@@ -259,6 +270,14 @@ class Sight:
             self.ask([name])
         return self.known[name]
 
+    def anything(self):
+        """The outlines of all things, also of what SAM 3 has no word for, white on white say: that is neither desk nor paper nor arm."""
+        found = [m for _, m in self.all(*ANY)]
+        rest = self.inside & self.shown & (np.hypot(self.x, self.y) > 110) & ~self.cover((*DESK, *PAPER), SURE) & ~self.cover(ITSELF, HARDLY)
+        _, parts, sizes, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(np.uint8(rest), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8)))
+        more = [parts == i for i in np.flatnonzero(sizes[1:, cv2.CC_STAT_AREA] > 200) + 1]
+        return found + [m for m in more if not any((m & o).any() for o in found)]
+
     def cover(self, names, sure):
         """Everything that any of those names fits."""
         return np.any([np.zeros(SHAPE, bool), *[m for name in names for s, m in self.all(name) if s > sure]], axis=0)
@@ -292,7 +311,7 @@ class Sight:
     def there(self):
         """All that lies there, for somebody who can't see it: [(the names it goes by, its size, colour and pixel in words)]."""
         own, colours, out = self.cover(ITSELF, SURE), cv2.remap(self.im, self.map, None, cv2.INTER_LINEAR), []
-        for _, m in self.all(*ANY):
+        for m in self.anything():
             if (m & own).sum() < .3 * m.sum():
                 names = [name for name in self.met if any(sure > SURE and (m & o).sum() > .5 * (m | o).sum() for sure, o in self.all(name)) and self.fits(name, m)]
                 it, (b, g, r) = Thing(m, max(0, LOW * np.percentile(self.high[m], 80)), self.eye.at), np.median(colours[m], axis=0).astype(int)
@@ -303,7 +322,7 @@ class Sight:
     def called(self, name, pixel):
         """That name is for the thing at that pixel from now on. It knows it by its looks then, and by a plain word if one fits it and nothing else here."""
         at, fits = cell(*self.eye.place(pixel, HIGH)), {}
-        off, _, it = min(((np.linalg.norm(np.argwhere(m) - at, axis=1).min(), m.sum(), m) for _, m in self.all(*ANY)), key=lambda t: t[:2], default=(np.inf, 0, None))
+        off, _, it = min(((np.linalg.norm(np.argwhere(m) - at, axis=1).min(), m.sum(), m) for m in self.anything()), key=lambda t: t[:2], default=(np.inf, 0, None))
         if off > 10:  # mm. The middle of a ring isn't on it
             raise Refused(f"there is no thing at the pixel {tuple(pixel)}")
         for words in batched(PLAIN, 4):  # see see()
@@ -328,9 +347,9 @@ class Sight:
         masks = [m for s, m in self.all(name) if s > max(SURE, best - .25)] or self.recognised(name)  # not what it is much less sure of
         masks = [m for m in masks if self.fits(name, m)]
         masks += self.recognised(name) * hasattr(name, "spot")  # memory.py knows how that very one looks
-        if not masks and name in self.pointed and not hasattr(name, "spot"):  # it only looks different, in the arm's shadow: what still lies there is that one
-            was = self.pointed[name]
-            masks = [m for _, m in self.all(*ANY) if (m & was).sum() > .6 * (m | was).sum()][:1]
+        was = None if hasattr(name, "spot") else self.pointed.get(name)
+        if was is not None and not any((m & was).any() for m in masks):  # it only looks different, in the arm's shadow or
+            masks += [m for m in self.anything() if (m & was).sum() > .6 * (m | was).sum()][:1]  # on white paper: what still lies there is that one
         if len(masks) > 1 and self.met.get(name, {}).get("looks"):  # not what is more like another thing that it has met
             others = [other for other in self.met if {*other.split()} & {*name.split()} not in ({*other.split()}, {*name.split()})]  # a "blue pen" is a pen too
             masks = [m for m in masks if max([self.like(other, m) for other in others], default=0) < max(.3, self.like(name, m))]
@@ -339,7 +358,7 @@ class Sight:
         for m in masks:
             if any((m & t.seen).sum() > .6 * min(m.sum(), t.seen.sum()) for t in found):  # only a part of that one
                 continue
-            found.append(self.thing(m, sides))
+            found.append(next((t for t in self.wide or () if (t.seen & m).sum() > .8 * m.sum()), None) or self.thing(m, sides))
         return [t for t in found if self.inside[cell(*t.at)]]
 
     def line(self, mask):
