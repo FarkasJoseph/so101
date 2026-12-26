@@ -368,7 +368,7 @@ class Sight:
         """Are those the colours of that thing, and not rather those of another one that it has met?"""
         now = self.looks(mask, im)
         mine = self.coloured(name, mask, im, now)
-        return mine > .2 and all(self.coloured(other, mask, im, now) < mine + .2 for other, known in self.met.items() if known.get("looks") and other != name)
+        return mine > .6 or mine > .2 and all(self.coloured(other, mask, im, now) < mine + .2 for other, known in self.met.items() if known.get("looks") and other != name)  # a white side in the shade is as grey as a compass
 
     def fits(self, name, mask):
         """Not if its colours are other ones: "eraser" fits many a small thing. Nor if it looks different and the finder knows only a word that stands in for the name."""
