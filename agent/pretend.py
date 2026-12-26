@@ -117,6 +117,10 @@ def trial(job):
         sits = Rotation.from_quat(m.cam_quat[eye], scalar_first=True).as_matrix() @ np.diag([1, -1, -1])
         robot.sits = [*Rotation.from_matrix(sits).as_rotvec(), *(m.cam_pos[eye] - TIP) * 1000, np.log(360 / np.tan(np.radians(m.cam_fovy[eye] / 2))), 1e-9]  # and hardly bent
         robot.moves = Path(shutil.copytree(server.HERE / "moves", Path(log) / "moves"))  # what is kept in here is for nobody else
+        def timed(*what, say=robot.say):
+            say(*what)
+            robot.said[-1] = f"{bus.clock.t - began:.0f} s: {robot.said[-1]}"
+        robot.say, began = timed, bus.clock.t
         before, late = lie(bus), threading.Timer(LONGEST, _thread.interrupt_main)
         late.start()
         try:
@@ -127,7 +131,7 @@ def trial(job):
             late.cancel()
         done = str(getattr(robot, "world", {}).get("came", False)) != "False"
         after = lie(bus)
-        out = dict(desk=seed, done=done, right=judge(right, before, after), before=before, after=after, said="\n".join(robot.said)[-1800:], arm=round(bus.clock.t))
+        out = dict(desk=seed, call=call, done=done, right=judge(right, before, after), before=before, after=after, said="\n".join(robot.said)[-2200:], arm=round(bus.clock.t - began))
         bus.disconnect()
     del robot, bus, m
     gc.collect()  # 300 MB, and Python doesn't see that by itself
