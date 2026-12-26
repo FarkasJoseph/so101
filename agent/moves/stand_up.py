@@ -13,6 +13,8 @@ def stand_up(name, thing=None, to=None, swing=None):
     for again in (0, 1, 2):
         way = np.degrees(np.arctan2(o["y"], o["x"]))
         roll = (o["turn"] + 90 - way + 110) % 180 - 110  # so that the jaws close across it. What points along way + roll + 90 then will point up
+        if 38 < roll and roll - 180 > -122:
+            roll = -109  # a few deg aslant: the jaws straighten it
         shut, ahead = [np.array([np.cos(a), np.sin(a)]) for a in np.radians([way + roll, way + roll + 90])]
         off = max(0, 41.5 - o["long"] / 2)  # beyond its middle: the level hand comes down on the desk itself when it holds something lower than that
         middle, half = np.array([o["x"], o["y"]]) + off * ahead, o["wide"] / 2 * shut

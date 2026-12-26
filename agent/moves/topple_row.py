@@ -17,7 +17,7 @@ def topple_row(name="domino", gap=26, leave=(), done=0, way=None):
         every, seen = [], []
         for y in (-90, 0, 90):
             reach(230, y, 130)
-            every += outlines(name, wrist=True)
+            every += [d for d in outlines(name, wrist=True) if 185 < np.hypot(d['x'], d['y']) < 415]  # what is further out may be something else
         for d in sorted(every, key=lambda d: not d.get("whole", True)):
             if all(np.hypot(d["x"] - e["x"], d["y"] - e["y"]) > 20 for e in seen) and all(np.hypot(d["x"] - x, d["y"] - y) > 25 for x, y in leave):
                 seen.append(d)
