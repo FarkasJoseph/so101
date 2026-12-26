@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#151413">
+<title>The arm</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --back: #151413; --field: #211f1d; --line: #393631; --ink: #f0ece5; --mid: #b3ada3; --dim: #8b857b; --now: #f0b04f; --no: #ff8273; --stop: #cc3426; --go: #63cf90;
+    color-scheme: dark; font: 16px/1.45 system-ui, sans-serif; color: var(--ink); background: var(--back); }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  [hidden] { display: none !important; }
+  body { position: fixed; inset: 0 0 auto; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+  button, input { font: inherit; color: inherit; border: 0; border-radius: 12px; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  button { min-height: 48px; min-width: 48px; user-select: none; }
+
+  #eyes { position: relative; flex: 0 1 auto; min-height: 90px; width: 100%; aspect-ratio: 16 / 9; max-height: 40%; margin-top: env(safe-area-inset-top); background: var(--field); }
+  #eyes img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  #eyes img.small { inset: 6px 6px auto auto; width: 30%; height: auto; max-height: 60%; z-index: 1; border-radius: 6px; box-shadow: 0 0 0 2px var(--back); }
+  #eyes img:not([src]) { display: none; }
+  #eyes p { position: absolute; inset: 0; display: grid; place-content: center; color: var(--dim); }
+  #eyes:has(img[src]) p { display: none; }
+
+  #now { display: flex; align-items: center; gap: 8px; padding: 7px 12px; white-space: nowrap; border-bottom: 1px solid var(--line); --is: var(--now); }
+  #now.ready { --is: var(--go); }
+  #now:is(.stopped, .bumped, .lost, .late) { --is: var(--no); }
+  #now.off { --is: var(--dim); }
+  #now::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 5px; background: var(--is); }
+  #now b { color: var(--is); }
+  #now b:empty { display: none; }
+  #now span { overflow: hidden; text-overflow: ellipsis; color: var(--mid); }
+
+  #talk { flex: 1 1 0; min-height: 0; overflow: hidden auto; list-style: none; padding: 4px 12px 8px; font-size: 17px; overflow-wrap: anywhere; }
+  #talk li { padding: 7px 0; }
+  #talk p { white-space: pre-line; }
+  .order > .asked { color: var(--mid); }
+  .order > .asked::before { content: "› "; color: var(--dim); }
+  .note > .asked { border-left: 3px solid var(--now); padding-left: 10px; }
+  .state > .asked, time, .came { color: var(--dim); font-size: 14px; }
+  time { margin-left: 8px; }
+  .who { color: var(--mid); }
+  .doing { color: var(--now); }
+  summary { min-height: 48px; display: flex; align-items: center; gap: 8px; color: var(--mid); cursor: pointer; font-size: 15px; }
+  summary::before { content: "▸"; color: var(--dim); }
+  [open] > summary::before { content: "▾"; }
+  pre { max-height: 220px; overflow: auto; padding: 8px 10px; border-radius: 8px; background: var(--field); font: 13px/1.5 ui-monospace, monospace; white-space: pre-wrap; color: var(--mid); }
+  .drop { margin-left: 8px; background: var(--field); color: var(--mid); vertical-align: middle; }
+
+  #foot { padding: 8px 10px max(10px, env(safe-area-inset-bottom)); display: grid; gap: 8px; border-top: 1px solid var(--line); }
+  #need { white-space: pre-line; padding: 8px 12px; border-radius: 12px; background: #f0b04f1f; box-shadow: inset 0 0 0 1px #f0b04f80; max-height: 18dvh; overflow: auto; }
+  #warn { padding: 6px 12px; border-radius: 12px; box-shadow: inset 0 0 0 2px var(--stop); font-size: 15px; }
+  form, #buttons { display: flex; gap: 8px; }
+  input { flex: 1; min-width: 0; height: 48px; padding: 0 14px; font-size: 17px; background: var(--field); box-shadow: inset 0 0 0 1px var(--line); outline: 0; }
+  input:focus { box-shadow: inset 0 0 0 1px var(--dim); }
+  #send { padding: 0 16px; background: var(--line); }
+  #go { flex: 1; min-width: 0; padding: 4px 10px; font-weight: 600; line-height: 1.2; overflow: hidden; background: var(--field); box-shadow: inset 0 0 0 1px var(--mid); }
+  #go.moves { color: #06210f; background: var(--go); box-shadow: none; }
+  #go:disabled { opacity: .4; }
+  #stop { flex: 1; min-height: 60px; font-size: 24px; font-weight: 700; letter-spacing: .08em; color: #fff; background: var(--stop); }
+  #stop:active, #stop.pressed { background: #8f1f15; }
+  @media (orientation: landscape) and (max-height: 500px) { #eyes { max-height: 34%; } }
+  @media (max-height: 480px) { #need { max-height: 48px; } #eyes { max-height: 30%; } }
+</style>
+
+<section id="eyes"><p>no picture</p><img alt="the desk"><img class="small" alt="from the wrist"></section>
+<div id="now" class="off"><b></b><span>connecting</span></div>
+<ol id="talk"></ol>
+<div id="foot">
+  <p id="need" hidden></p>
+  <p id="warn" hidden></p>
+  <form><input enterkeyhint="send" autocomplete="off" maxlength="1000" placeholder="tell it what to do" aria-label="what the arm should do"><button id="send">Send</button></form>
+  <div id="buttons"><button id="go" hidden></button><button id="stop">STOP</button></div>
+</div>
+
+<script>
+const $ = what => document.querySelector(what), WHO = ["Code", "Haiku", "Opus"];
+const make = (tag, props = {}, ...inside) => { const el = Object.assign(document.createElement(tag), props); el.append(...inside); return el; };
+const box = $("input"), talk = $("#talk"), views = [...document.querySelectorAll("#eyes img")];  // from the desk, from the wrist
+let line, heard = 0, state = null, up = false, pressed = 0, offered = "";
+const entries = new Map();  // id → { e: what was said last, li }
+const tell = what => line?.readyState === 1 && (line.send(JSON.stringify(what)), true);
+
+// --- the pictures: each is answered with "got", and only then comes the next ---
+function picture(data) {
+  const place = new Uint8Array(data, 0, 1)[0], img = views[place], old = img.src;
+  img.onload = img.onerror = () => { URL.revokeObjectURL(old); tell({ got: place }); };
+  img.src = URL.createObjectURL(new Blob([new Uint8Array(data, 1)], { type: "image/jpeg" }));
+}
+$("#eyes").onclick = () => views.forEach(img => img.classList.toggle("small"));
+
+// --- the conversation ---
+const doing = what => what.replace(/^(\w+?)e?\b/, (_, verb) => `${verb}${/^(put|grab)$/.test(verb) ? verb.at(-1) : ""}ing`).replace(/ look$/, " looking");  // as on the big page
+const thinking = p => p.layer === 1 ? "is turning that into moves" : "is working out how to do that";
+const said = (who, text) => make("p", {}, make("span", { className: "who", textContent: who ? `${who}: ` : "" }), text);
+const fold = (key, gist, text) => make("details", { id: key }, make("summary", { textContent: gist }), make("pre", { textContent: text }));
+function draw(e, li) {
+  const open = [...li.querySelectorAll("details[open]")].map(d => d.id), waits = e.kind === "order" && !e.began;
+  const first = e.kind === "program" ? null : make("p", { className: "asked" }, e.text, make("time", { textContent: waits ? "waits until that is done" : e.at }));
+  if (waits) first.append(make("button", { className: "drop", textContent: "×", title: "never mind", onclick: () => tell({ drop: e.id }) }));
+  const rest = e.parts.flatMap((p, i) => {
+    const who = WHO[p.layer], out = [], key = `${e.id}.${i}`;
+    if (p.code) out.push(fold(key, `${e.kind === "program" ? "From elsewhere" : who ?? "you"}: ${p.says}`, p.code.trimEnd()));
+    else if (p.thinks) out.push(fold(key, `${who} thought about it`, p.text));
+    else if (p.text && !(e.ended && p.text === e.answer)) out.push(said(who, p.text));
+    else if (!p.ended && !e.ended) out.push(make("p", { className: "doing", textContent: `${who} ${thinking(p)}` }));
+    if (p.came) out.push(make("p", { className: "came", textContent: `came back: ${p.came}` }));
+    return out;
+  });
+  if (e.kind === "order" && e.ended && e.answer) rest.push(said(WHO[e.by] === "Code" ? "" : WHO[e.by], e.answer));
+  li.className = e.kind;
+  li.replaceChildren(...[first, ...rest].filter(Boolean));
+  for (const d of li.querySelectorAll("details")) d.open = open.includes(d.id);
+}
+function conversation(news) {
+  const follow = talk.scrollHeight - talk.scrollTop - talk.clientHeight < 60;  // or somebody has scrolled up to read
+  for (const e of news) {
+    const it = entries.get(e.id) ?? { li: make("li") };
+    entries.set(e.id, Object.assign(it, { e }));
+    if (e.kind === "dropped") { it.li.remove(); continue; }
+    draw(e, it.li);
+    if (!it.li.parentNode) talk.append(it.li);
+  }
+  for (const [id, { li }] of [...entries].slice(0, -60)) li.remove(), entries.delete(id);
+  if (follow) talk.scrollTop = talk.scrollHeight;
+}
+new ResizeObserver(() => { talk.scrollTop = talk.scrollHeight; }).observe(talk);  // the keyboard opens or shuts
+
+// --- what it is doing now, and what it needs from somebody ---
+function show() {
+  const silent = Date.now() - heard > 4500, off = silent || !up || !state || state.status?.[0] === "off";
+  const [which, word, todo, order] = off ? ["off", silent ? "no link" : "the arm's server isn't running", "", ""] : state.status;
+  const turn = [...entries.values()].map(it => it.e).findLast(e => e.began && !e.ended), p = turn?.parts.at(-1);
+  const waits = ["off", "late", "lost", "stopped", "bumped", "you"].includes(which);
+  const [who, what] = waits ? ["", word] : state.doing != null ? ["Code", doing(state.doing || "start")] : p && !p.ended ? [WHO[p.layer], thinking(p)] : ["", word];
+  $("#now").className = which;
+  $("#now b").textContent = who;
+  $("#now span").textContent = what;
+
+  if (which === "stopped") pressed = 0;
+  const deaf = pressed && Date.now() - pressed > 1500 && Date.now() - pressed < 8000 && which !== "stopped";
+  const warn = silent ? "No link to this computer: STOP can't reach the arm. Pull its 12 V plug." : off ? "No link to the arm: STOP may not work. Pull its 12 V plug."
+    : which === "late" || deaf ? "The arm hasn't answered. If it moves on, pull its 12 V plug." : "";
+  $("#warn").hidden = !warn, $("#warn").textContent = warn;
+  box.placeholder = off ? "no link to the arm" : !state.names ? "it can't take orders: start it with --names" : state.awake === false ? "it is waking up, you can write already"
+    : state.asks ? "your answer" : state.busy ? "say what comes next" : "tell it what to do";
+  if (which === "late") return;
+  const offer = which === "you" && state.button, label = offer ? offer[1] : order.replace(/^./, c => c.toUpperCase()), go = $("#go");
+  $("#need").hidden = !todo, $("#need").textContent = todo;
+  go.hidden = !offer && !order, go.className = offer ? "moves" : "";
+  go.what = offer ? { go: offer } : { order };
+  if (offered !== JSON.stringify(go.what)) {
+    offered = JSON.stringify(go.what), go.textContent = label, go.disabled = true;
+    setTimeout(() => { go.disabled = false; }, 400);  // whoever presses it by then meant the one before
+  }
+}
+setInterval(() => {
+  show();
+  if (Date.now() - heard > 6000 && Date.now() - began > 6000) connect();
+}, 500);
+
+// --- the buttons ---
+function stop() {  // two ways at once: the open line, and a new connection in case that one has died
+  tell("stop");
+  fetch("stop", { method: "POST", keepalive: true }).catch(() => {});
+  pressed = Date.now();
+  $("#stop").classList.add("pressed"), setTimeout(() => $("#stop").classList.remove("pressed"), 300);
+}
+$("#stop").onpointerdown = e => { e.preventDefault(); stop(); };  // on touch, not on letting go
+$("#stop").onclick = e => { if (!e.detail) stop(); };  // a screen reader, or a keyboard
+$("#send").onpointerdown = e => e.preventDefault();  // the keyboard stays
+$("#go").onclick = () => { tell($("#go").what); $("#go").disabled = true; setTimeout(() => { $("#go").disabled = false; }, 1000); };
+$("form").onsubmit = e => {
+  e.preventDefault();
+  if (!box.value.trim() || !up || !state?.names || !tell({ order: box.value })) return;
+  box.value = "";
+  talk.scrollTop = talk.scrollHeight;
+};
+box.onfocus = () => { if (state?.names) tell({ order: "" }); };  // gets Haiku and Opus ready
+
+// --- the line to phone.py, and the phone itself ---
+let began = 0;
+function connect() {
+  if (line) line.onmessage = line.onclose = null, line.close();
+  began = Date.now();
+  line = new WebSocket(`ws://${location.host}/feed`);
+  line.binaryType = "arraybuffer";
+  line.onmessage = ({ data }) => {
+    heard = Date.now();
+    if (typeof data !== "string") return picture(data);
+    const m = JSON.parse(data);
+    if ("arm" in m) {
+      up = m.arm;
+      if (up) entries.clear(), talk.replaceChildren();  // it all comes again
+      else state = null, views.forEach(img => img.removeAttribute("src"));
+    } else if (m.talk) conversation(m.talk);
+    else state = m;
+    show();
+  };
+  line.onclose = () => { up = false, heard = 0, show(), setTimeout(connect, 1000); line.onclose = null; };
+}
+const awake = () => navigator.wakeLock?.request("screen").catch(() => {});  // browsers only allow this over https or on localhost
+document.onvisibilitychange = () => {
+  if (document.hidden) return;
+  awake();
+  if (Date.now() - heard > 1500) connect();  // back from sleep
+};
+document.addEventListener("pointerdown", awake, { once: true });
+const fit = () => { document.body.style.height = `${visualViewport.height}px`, document.body.style.top = `${visualViewport.offsetTop}px`; };  // an iPhone's keyboard lies over the page
+visualViewport.onresize = visualViewport.onscroll = fit;
+connect();
+</script>
