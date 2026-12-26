@@ -109,6 +109,12 @@ When the page has no link to the server it takes Stop away and says so. Then use
 Whoever has the page can move the arm, so it only answers this computer, at `localhost`. It has a layout for a phone too, but there you
 need a tunnel that ends at a `localhost` of the phone's own, like `ssh -L 8020:localhost:8020`.
 
+`uv run agent/phone.py` is the way in for a phone on the same wifi: it prints a link, and saves it as a QR picture in `calibration/phone.png`.
+The phone gets the desk and wrist cameras, what is at work, the conversation, a box for orders, Go on and Stop. `live.py` still only answers
+this computer, and `phone.py` passes things on to it, so you can start and stop it while the arm is working. Only who has the link gets in:
+delete `calibration/phone.key` for a new one. It is plain http, so anyone who can read your wifi's traffic can read the link too, and the
+phone's browser won't let the page keep the screen on.
+
 ## What it remembers
 
 All of this stays on this PC, in files that you can read:
@@ -147,6 +153,7 @@ an email on your keyboard. A small model under it that has learnt from the arm's
 - `watch.py` watches the desk while the arm moves, and `memory.py` keeps the diary.
 - `hands.py` moves the arm, and `glide.py` keeps it from stopping at every corner. `eyes.py` has the camera's maths and calibration.
 - `live.py` is the arm's page and `page/` what that is made of. `tell.py` goes between it and the server.
+- `phone.py` and `phone.html` are the page for a phone.
 - `table.py` is the simulated desk, and `tasks.py` what to ask for at it.
 - `practice.py` has moves practise in simulation, at the desks of `pretend.py`.
 - `typist.py`, `overlay.py`, `policy.py`, `exam.py` and `programs/` belong to [the other ways](MORE.md).
