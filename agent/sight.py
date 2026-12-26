@@ -52,7 +52,7 @@ class Thing:
 
     def __init__(self, seen, high, camera, sure=False):
         """seen: its outline on the map, as the camera sees it. high: how tall it is (mm), and whether that is sure. camera: where that is (mm)."""
-        self.seen, (x, y) = (seen := solid(seen)), camera[:2] + BASE
+        self.seen, self.camera, (x, y) = (seen := solid(seen)), camera, camera[:2] + BASE
 
         def foot(high):
             """What it stands on, if it is that tall: its top seems further from the camera than that."""
@@ -85,7 +85,15 @@ class Thing:
         """How it lies, in numbers: see server.py's outline()."""
         turn, same = self.way()
         long, wide = np.ptp(np.argwhere(self.foot) @ np.c_[along(turn), along(turn + 90)], axis=0) + 1
-        return {k: round(float(v)) for k, v in dict(x=self.at[0], y=self.at[1], long=long, wide=wide, high=self.high, turn=turn, same=same).items()}
+        out = dict(x=self.at[0], y=self.at[1], long=long, wide=wide, high=self.high, turn=turn, same=same)
+        if self.high > FLAT:  # the top is what is furthest from the camera, and as deep as all of it is wide, if it is about round: a cup's foot is narrower
+            p = np.argwhere(self.seen) - BASE - self.camera[:2]
+            away = p.mean(0) / np.linalg.norm(p.mean(0))
+            side = np.array([-away[1], away[0]])
+            low, high = np.percentile(p @ side, (.5, 99.5))
+            top = ((p @ away).max() - (high - low) / 2) * away + (low + high) / 2 * side
+            out |= dict(zip(("top_x", "top_y"), self.camera[:2] + top * (self.camera[2] - self.high) / (self.camera[2] - HIGH)))
+        return {k: round(float(v)) for k, v in out.items()}
 
     def misfit(self, sides):
         """How far its foot is from what it would be, for a thing with those three sides (mm) that is as tall as this one."""

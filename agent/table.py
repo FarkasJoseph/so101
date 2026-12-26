@@ -37,10 +37,12 @@ class Thing:
     y: float = 0
     turn: float = 0
     z: float = 0  # what it stands on
-    shape: str = "box"  # box, rod (lying down), disc, pad, keyboard, or chest: it has a drawer, that opens the way it is turned
+    shape: str = "box"  # box, rod (lying down), disc, pad, cup (open, thin and clear), keyboard, or chest: it has a drawer, that opens the way it is turned
 
     @property
     def grams(self):
+        if self.shape == "cup":
+            return 8
         volume = np.prod(self.size) * (np.pi / 4 if self.shape in ("rod", "disc") else 1)
         return min(40, volume / 1000 * .9)
 
@@ -64,7 +66,8 @@ class Table(SimBus):
     def __init__(self, things, camera="stand", **sim):
         self.things, self.camera, self.drawn, self.letters, self.text = things, camera, {}, {}, ""
         super().__init__(**sim)
-        self.eye = mujoco.Renderer(self.m, HEIGHT, WIDTH)
+        self.eye, self.glass = mujoco.Renderer(self.m, HEIGHT, WIDTH), mujoco.MjvOption()
+        self.glass.geomgroup[4] = 1  # what is clear is only drawn for people: depth and outlines go through it
         self.at, self.named = {t.name: self.m.body(t.name).id for t in things}, {t.name: t for t in things}
         self.start = {name: self.place(name) for name in self.at}
         if any(t.shape == "keyboard" for t in things):
@@ -105,6 +108,9 @@ class Table(SimBus):
                 self.keyboard(body, long, wide, high)
                 continue
             body.add_freejoint(name=t.name)
+            if t.shape == "cup":
+                self.cup(body, t)
+                continue
             look |= dict(mass=t.grams / 1000, friction=[1, .01, .0005], condim=6, solref=[.004, 1])  # .0005: a pen rolls, but not for ever
             if t.shape == "rod":
                 body.add_geom(type=geom.mjGEOM_CYLINDER, size=[high, long, 0], euler=[0, np.pi / 2, 0], **look)
@@ -119,6 +125,17 @@ class Table(SimBus):
         at, to = np.array(at) + 10 * rng.normal(size=3), np.array(to) + 8 * rng.normal(size=3)  # about 1 cm and 1 deg off, for calibrating to find
         w.add_camera(name="eye", pos=o + at / 1000, quat=facing(at - to, [0, 0, 1]), fovy=fovy)
         spec.body("gripper").add_camera(name="wrist", pos=[.0025, -.068, -.005], quat=facing([0, -.42, .91], [0, -1, 0]), fovy=65)  # on the arm makers' own mount
+
+    def cup(self, body, t, sides=20, wall=.0006):
+        """Open at its top, and narrower at its foot."""
+        rim, foot, high = t.size[0] / 2000, t.size[0] * .31 / 1000, t.size[2] / 1000
+        lean, long = np.arctan2(rim - foot, high), np.hypot(rim - foot, high) / 2
+        look = dict(rgba=[*RGB[t.color], .3], group=4, mass=t.grams / 1000 / (sides + 1), friction=[.6, .01, .0005], condim=4, solref=[.004, 1])
+        for a in np.arange(sides) * 2 * np.pi / sides:
+            r, turn = (rim + foot) / 2, Rotation.from_euler("ZY", [a, lean]).as_quat()
+            body.add_geom(name=t.name if not a else "", type=mujoco.mjtGeom.mjGEOM_BOX, pos=[r * np.cos(a), r * np.sin(a), 0], quat=[turn[3], *turn[:3]],
+                          size=[wall, rim * np.tan(np.pi / sides), long], **look)
+        body.add_geom(type=mujoco.mjtGeom.mjGEOM_CYLINDER, pos=[0, 0, .001 - high / 2], size=[foot, .001, 0], **look)
 
     def chest(self, body, name, color):
         """7 x 7 x 4 cm. Its drawer comes out 45 mm, and has a fin on its front to pull it by."""
@@ -181,7 +198,7 @@ class Table(SimBus):
 
     def picture(self, camera="eye"):
         """What a camera sees, (720, 1280, 3), BGR: the one that looks at the desk, or the "wrist" one, for policy.py."""
-        self.eye.update_scene(self.d, camera)
+        self.eye.update_scene(self.d, camera, self.glass)
         return self.eye.render()[..., ::-1]
 
     def near(self):

@@ -52,15 +52,19 @@ class Outlines(names.Names):
         """The simulator's outline of everything in the picture, each a bit off."""
         bus, self.known, self.asked = self.hands.bus, {}, ()
         bus.eye.enable_segmentation_rendering()
-        bus.eye.update_scene(bus.d, "wrist" if self.eye.bent else "eye")
+        camera = "wrist" if self.eye.bent else "eye"
+        bus.eye.update_scene(bus.d, camera)
         geom = bus.eye.render()[..., 0].copy()
+        bus.eye.update_scene(bus.d, camera, bus.glass)
+        glass = np.r_[bus.m.geom_bodyid, 0][bus.eye.render()[..., 0]]
         bus.eye.disable_segmentation_rendering()
         body = np.r_[bus.m.geom_bodyid, 0][geom]  # -1 is nothing at all
         mm = self.eye.f / self.eye.at[2]  # pixels
         self.seen = {"desk": body == 0, "robot arm": ~np.isin(body, [0, *bus.at.values()])}
         for name, i in bus.at.items():
             (x, y), more = OFF * mm * self.rng.normal(size=2), round(abs(grown := OFF * mm * self.rng.uniform(-1, 1)))
-            mask = cv2.morphologyEx(np.uint8(body == i), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))  # the simulator mixes things up at their edges
+            clear = bus.named[name].shape == "cup"
+            mask = cv2.morphologyEx(np.uint8((glass if clear else body) == i), cv2.MORPH_CLOSE if clear else cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))  # the simulator mixes things up at their edges
             mask = (cv2.dilate if grown > 0 else cv2.erode)(mask, np.ones((more + 1, more + 1), np.uint8))
             self.seen[name] = cv2.warpAffine(mask, np.float32([[1, 0, x], [0, 1, y]]), mask.shape[::-1], flags=cv2.INTER_NEAREST)
 

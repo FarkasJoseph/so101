@@ -147,7 +147,7 @@ For what move() and job() can't do, a program for run_by_name has the gripper it
 left and z over the desk, for the middle between the ends of its two fingers, as far open as they are then: so open them first.
 
 outline(name, at=None, wrist=False)  How a thing lies: a dict of x, y, long, wide, high, and turn: the direction of its long side, deg from x towards y, and to its
-                         thin end if it has one, like the blades of scissors. wrist: by the wrist's camera, from 10 cm over the thing: go there first
+                         thin end if it has one, like the blades of scissors. top_x, top_y: the middle of its top, for tall things. wrist: by the wrist's camera, from 10 cm over the thing: go there first
 outlines(name, wrist=False)  The same for all of that name, the nearest first. wrist: what the wrist's camera sees from here, also beyond the desk camera's
                          picture, to 45 cm. whole: all of it is in the picture. alone: no other one touches it. fits: as large as that
                          thing is when it lies flat. soft: only for jaws(0, gently=True)

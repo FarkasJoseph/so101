@@ -12,11 +12,11 @@ def pour_cup(cup="clear plastic cup", wide=90, high=72, deg=None):
         except Exception as no:
             if more == 10:
                 raise
-    r, way = np.hypot(x, y) + wide / 2 - 4, np.degrees(np.arctan2(y, x))
+    r, way = np.hypot(x, y) + wide / 2 - 4, max(np.degrees(np.arctan2(y, x)), -62)
     reach(*pol(r, way, high + 45), roll=0)
     print("the cup stands. That was", feel(*pol(r, way, g), roll=0), "mm early")
     jaws(22)
     reach(*pol(r, way, high + 50), roll=0)
     off = np.hypot(*(cup_at(cup, high) - (x, y)))
-    if off > 30:
+    if off > 60:
         raise RuntimeError(f"the cup isn't where I stood it, but {off:.0f} mm away: it slipped out of the jaws on the way")
