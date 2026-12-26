@@ -11,6 +11,28 @@ Nothing below has run on the real arm yet. The order was always the same: pour t
 them all down, put them and the eraser back into the cup. Every desk is laid out at random, and what counts is where the simulator
 says the things are at the end.
 
+**Put right in the morning: the counts below are too kind**
+
+They only looked at whether everything was back in the cup, and took the arm's word for the row. Counted in the simulator, the code of that night had
+all five dominoes standing, falling and back in the cup at 30 of 64 desks, in one try each. The arm said "5 of 5" when fewer had fallen.
+On 24 desks that no fix had seen:
+
+| one try each | that night | now | now, `--pace 2` |
+|---|---|---|---|
+| all of it right | 9 | 16 | 13 |
+| five stood and fell | 10 | 19 | 14 |
+| the arm counted its row right | 13 of 24 | 22 of 23 | 21 of 23 |
+| middle time | 176 s | 149 s | 133 s |
+
+- **A domino that lay far out was held askew**, because the hand can't point straight down there. It stood 10 to 17 degrees off and took the row
+  with it. `reach()` now tilts what the hand holds, and not the hand.
+- **One that stood on its long edge** was left out, or stood across the row. The jaws feel that now, and `tip_flat()` tips it over.
+- **It counts the row before it knocks it down**, and builds it up again if some have fallen.
+- **Packing looks round once for everything**, where it had looked five times. That took 64 s in the middle case, and takes 54.
+- **On 8 real pictures of rows the count was right twice.** The arm had met a compass, and the side of a domino in the shade is as grey as that. So it
+  threw the domino out, and would have thrown out more with every thing it met. Now it is right on all 8.
+- **The real desk camera sees 24 cm ahead of the arm, the simulated one 37.** So the wrist's camera still looks wherever something lay further out.
+
 **It fails less**
 
 - **The whole order works at 21 of 24 desks, up from 11 of 24.** Those are the same 24 desks for the old and the new code, and no fix had
