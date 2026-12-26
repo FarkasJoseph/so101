@@ -533,7 +533,7 @@ class Hands:
         down as it was or half way round, whichever suits the wrist. stay: see pick(). Returns how far over the desk the tip was when it let go (mm)."""
         if not self.holding():
             raise Refused("it isn't holding anything")
-        wide, was, _, lean = self.held
+        wide, was, _, lean, _ = self.held
         high = high - PRESS if lean else high and high + 2  # what stands has to stand firmly before they open, and on a stack they mustn't shove what is under it
         rows, turn = self.down(at, was + (turn or 0), wide / 2 + FINGER, high, turn is not None, lean)
         height, _ = yield from self.lower(rows)
