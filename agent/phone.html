@@ -21,33 +21,44 @@
   #eyes p { position: absolute; inset: 0; display: grid; place-content: center; color: var(--dim); }
   #eyes:has(img[src]) p { display: none; }
 
-  #now { display: flex; align-items: center; gap: 8px; padding: 7px 12px; white-space: nowrap; border-bottom: 1px solid var(--line); --is: var(--now); }
-  #now.ready { --is: var(--go); }
-  #now:is(.stopped, .bumped, .lost, .late) { --is: var(--no); }
-  #now.off { --is: var(--dim); }
-  #now::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 5px; background: var(--is); }
-  #now b { color: var(--is); }
-  #now b:empty { display: none; }
-  #now span { overflow: hidden; text-overflow: ellipsis; color: var(--mid); }
+  #card { flex: none; padding: 10px 14px 12px; border-bottom: 1px solid var(--line); --is: var(--now); }
+  #card.ready { --is: var(--go); }
+  #card:is(.stopped, .bumped, .lost, .late) { --is: var(--no); }
+  #card.off { --is: var(--dim); }
+  #asked { color: var(--mid); font-size: 15px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  #asked:empty, #why:empty { display: none; }
+  #now { display: flex; align-items: baseline; gap: 9px; margin-top: 6px; font-size: 21px; font-weight: 650; line-height: 1.25; color: var(--is); }
+  #now::before { content: ""; flex: none; width: 11px; height: 11px; border-radius: 6px; background: var(--is); }
+  #card:is(.moves, .thinks) #now::before { animation: beat 1.2s ease-in-out infinite; }
+  @keyframes beat { 50% { opacity: .25; } }
+  #now time { margin-left: auto; font-size: 15px; font-weight: 400; color: var(--mid); white-space: nowrap; }
+  #why { margin-top: 4px; font-size: 17px; max-height: 24dvh; overflow: auto; white-space: pre-line; }
 
-  #talk { flex: 1 1 0; min-height: 0; overflow: hidden auto; list-style: none; padding: 4px 12px 8px; font-size: 17px; overflow-wrap: anywhere; }
-  #talk li { padding: 7px 0; }
-  #talk p { white-space: pre-line; }
-  .order > .asked { color: var(--mid); }
-  .order > .asked::before { content: "› "; color: var(--dim); }
-  .note > .asked { border-left: 3px solid var(--now); padding-left: 10px; }
-  .state > .asked, time, .came { color: var(--dim); font-size: 14px; }
-  time { margin-left: 8px; }
-  .who { color: var(--mid); }
-  .doing { color: var(--now); }
-  summary { min-height: 48px; display: flex; align-items: center; gap: 8px; color: var(--mid); cursor: pointer; font-size: 15px; }
-  summary::before { content: "▸"; color: var(--dim); }
-  [open] > summary::before { content: "▾"; }
+  #act { margin-top: 5px; font-size: 15px; color: var(--mid); }
+  #act:empty { display: none; }
+
+  #talk { flex: 1 1 0; min-height: 0; overflow: hidden auto; padding: 4px 14px 14px; overflow-wrap: anywhere; }
+  h2 { margin: 12px 0 2px; font-size: 14px; font-weight: 600; color: var(--dim); }
+  details { border-bottom: 1px solid #2a2724; }
+  summary { min-height: 48px; padding: 9px 0; display: grid; grid-template-columns: 22px 1fr auto; column-gap: 8px; cursor: pointer; list-style: none; font-size: 16px; line-height: 1.4; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: "✓"; color: var(--go); font-weight: 700; }
+  .runs > summary::before { content: "●"; color: var(--now); }
+  .failed > summary::before { content: "✕"; color: var(--no); }
+  .past > summary::before { content: "›"; color: var(--dim); }
+  .waits > summary::before { content: "…"; color: var(--now); }
+  summary b { font-weight: 400; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  [open] > summary b { display: block; }
+  summary time { color: var(--dim); font-size: 14px; }
+  summary i { grid-column: 2 / -1; font-style: normal; font-size: 15px; color: var(--mid); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .failed > summary i { color: var(--no); }
+  .in { padding: 0 0 12px 30px; color: var(--mid); font-size: 15px; white-space: pre-line; }
+  .in h3 { margin: 8px 0 2px; font-size: 13px; font-weight: 600; color: var(--dim); }
   pre { max-height: 220px; overflow: auto; padding: 8px 10px; border-radius: 8px; background: var(--field); font: 13px/1.5 ui-monospace, monospace; white-space: pre-wrap; color: var(--mid); }
-  .drop { margin-left: 8px; background: var(--field); color: var(--mid); vertical-align: middle; }
+  #key { margin-top: 16px; font-size: 14px; color: var(--dim); white-space: pre-line; }
+  .drop { background: var(--field); color: var(--mid); padding: 0 12px; }
 
   #foot { padding: 8px 10px max(10px, env(safe-area-inset-bottom)); display: grid; gap: 8px; border-top: 1px solid var(--line); }
-  #need { white-space: pre-line; padding: 8px 12px; border-radius: 12px; background: #f0b04f1f; box-shadow: inset 0 0 0 1px #f0b04f80; max-height: 18dvh; overflow: auto; }
   #warn { padding: 6px 12px; border-radius: 12px; box-shadow: inset 0 0 0 2px var(--stop); font-size: 15px; }
   form, #buttons { display: flex; gap: 8px; }
   input { flex: 1; min-width: 0; height: 48px; padding: 0 14px; font-size: 17px; background: var(--field); box-shadow: inset 0 0 0 1px var(--line); outline: 0; }
@@ -59,14 +70,18 @@
   #stop { flex: 1; min-height: 60px; font-size: 24px; font-weight: 700; letter-spacing: .08em; color: #fff; background: var(--stop); }
   #stop:active, #stop.pressed { background: #8f1f15; }
   @media (orientation: landscape) and (max-height: 500px) { #eyes { max-height: 34%; } }
-  @media (max-height: 480px) { #need { max-height: 48px; } #eyes { max-height: 30%; } }
+  @media (max-height: 560px) { #eyes { max-height: 26%; } #why { max-height: 50px; } #asked { -webkit-line-clamp: 1; } #stop { min-height: 48px; } }
 </style>
 
 <section id="eyes"><p>no picture</p><img alt="the desk"><img class="small" alt="from the wrist"></section>
-<div id="now" class="off"><b></b><span>connecting</span></div>
-<ol id="talk"></ol>
+<section id="card" class="off">
+  <p id="asked"></p>
+  <div id="now"><span>Connecting</span><time></time></div>
+  <p id="why"></p>
+  <p id="act"></p>
+</section>
+<div id="talk"></div>
 <div id="foot">
-  <p id="need" hidden></p>
   <p id="warn" hidden></p>
   <form><input enterkeyhint="send" autocomplete="off" maxlength="1000" placeholder="tell it what to do" aria-label="what the arm should do"><button id="send">Send</button></form>
   <div id="buttons"><button id="go" hidden></button><button id="stop">STOP</button></div>
@@ -76,8 +91,8 @@
 const $ = what => document.querySelector(what), WHO = ["Code", "Haiku", "Opus"];
 const make = (tag, props = {}, ...inside) => { const el = Object.assign(document.createElement(tag), props); el.append(...inside); return el; };
 const box = $("input"), talk = $("#talk"), views = [...document.querySelectorAll("#eyes img")];  // from the desk, from the wrist
-let line, heard = 0, state = null, up = false, pressed = 0, offered = "";
-const entries = new Map();  // id → { e: what was said last, li }
+let line, heard = 0, heardState = 0, state = null, up = false, pressed = 0, offered = "";
+const entries = new Map();  // id → what was said of that order last
 const tell = what => line?.readyState === 1 && (line.send(JSON.stringify(what)), true);
 
 // --- the pictures: each is answered with "got", and only then comes the next ---
@@ -88,64 +103,90 @@ function picture(data) {
 }
 $("#eyes").onclick = () => views.forEach(img => img.classList.toggle("small"));
 
-// --- the conversation ---
+// --- what has happened: of each order the steps, the newest first ---
+const secs = s => s < 60 ? `${Math.max(1, Math.round(s))} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
 const doing = what => what.replace(/^(\w+?)e?\b/, (_, verb) => `${verb}${/^(put|grab)$/.test(verb) ? verb.at(-1) : ""}ing`).replace(/ look$/, " looking");  // as on the big page
-const thinking = p => p.layer === 1 ? "is turning that into moves" : "is working out how to do that";
-const said = (who, text) => make("p", {}, make("span", { className: "who", textContent: who ? `${who}: ` : "" }), text);
-const fold = (key, gist, text) => make("details", { id: key }, make("summary", { textContent: gist }), make("pre", { textContent: text }));
-function draw(e, li) {
-  const open = [...li.querySelectorAll("details[open]")].map(d => d.id), waits = e.kind === "order" && !e.began;
-  const first = e.kind === "program" ? null : make("p", { className: "asked" }, e.text, make("time", { textContent: waits ? "waits until that is done" : e.at }));
-  if (waits) first.append(make("button", { className: "drop", textContent: "×", title: "never mind", onclick: () => tell({ drop: e.id }) }));
-  const rest = e.parts.flatMap((p, i) => {
-    const who = WHO[p.layer], out = [], key = `${e.id}.${i}`;
-    if (p.code) out.push(fold(key, `${e.kind === "program" ? "From elsewhere" : who ?? "you"}: ${p.says}`, p.code.trimEnd()));
-    else if (p.thinks) out.push(fold(key, `${who} thought about it`, p.text));
-    else if (p.text && !(e.ended && p.text === e.answer)) out.push(said(who, p.text));
-    else if (!p.ended && !e.ended) out.push(make("p", { className: "doing", textContent: `${who} ${thinking(p)}` }));
-    if (p.came) out.push(make("p", { className: "came", textContent: `came back: ${p.came}` }));
-    return out;
-  });
-  if (e.kind === "order" && e.ended && e.answer) rest.push(said(WHO[e.by] === "Code" ? "" : WHO[e.by], e.answer));
-  li.className = e.kind;
-  li.replaceChildren(...[first, ...rest].filter(Boolean));
-  for (const d of li.querySelectorAll("details")) d.open = open.includes(d.id);
+const short = text => text.split(/(?<=[.!?])\s/).find(s => s.length > 28) ?? text;  // its first sentence that isn't only "Thanks, going on."
+const plain = text => text.replace(/^go on: /i, "").replace(/^./, c => c.toUpperCase());
+function reason(came) {  // why a program ended early, in as few words as that takes
+  if (/Somebody stopped/.test(came)) return "Somebody pressed Stop.";
+  if (/ran into something/.test(came)) return "The arm ran into something.";
+  const last = came.match(/Line \d+[^:]*: (.*?)\.? The program ended there/s)?.[1] ?? "It didn't work.";
+  if (/^(Name|Type|Syntax|Index|Key|Attribute|Value|UnboundLocal)Error/.test(last)) return "A slip in its own program. It corrects that.";
+  return plain(last.replace(/^\w+\((['"])(.*)\1\)$/s, "$2")) + ".";
+}
+function steps(e) {
+  const out = [];
+  let why = "", thoughts = "", from = 0;
+  for (const p of e.parts) {
+    from ||= p.began;
+    if (p.thinks) thoughts = p.text;
+    else if (!p.code && p.text) {
+      if (p.layer === 1 && /hands it over/.test(p.text)) out.push({ title: "Haiku can't do this one, so Opus takes over", from, to: p.ended, why: "", more: [["Why", plain(p.text.replace(/.*?hands it over[^:]*:? ?/s, ""))]] }), from = 0;
+      else why = p.text;
+    } else if (p.code) {
+      const last = out.at(-1), more = [...why !== short(why) ? [["All it said", why]] : [], ...thoughts ? [["What it thought", thoughts]] : [], ...p.came ? [["What the arm reported", p.came.text]] : [], ["Program", p.code.trimEnd(), true]];
+      const step = !why && p.layer === 2 && last?.layer === 2 ? last : { title: short(why || plain(p.says)), from, layer: p.layer, more: [] };  // without a word it is still at the same
+      if (step !== last) out.push(step);
+      Object.assign(step, { to: p.over, why: p.came?.wrong ? reason(p.came.text) : "", failed: p.came?.wrong, runs: !p.came && !e.ended });
+      step.more.push(...more);
+      why = thoughts = "", from = 0;
+    }
+  }
+  return out;
+}
+function fold(key, kind, title, time, under, more, open) {
+  const el = make("details", { id: key, className: kind, open }, make("summary", {}, make("b", { textContent: title }), make("time", { textContent: time }), ...under ? [make("i", { textContent: under })] : []));
+  el.append(make("div", { className: "in" }, ...more.flatMap(m => m instanceof Node ? [m] : [make("h3", { textContent: m[0] }), make(m[2] ? "pre" : "p", { textContent: m[1] })])));
+  return el;
+}
+function draw() {
+  const all = [...entries.values()], turn = all.findLast(e => e.kind === "order" && e.began), open = new Set([...talk.querySelectorAll("details[open]")].map(d => d.id));
+  const each = e => steps(e).map((s, i) => fold(`${e.id}.${i}`, s.runs ? "runs" : s.failed ? "failed" : "", s.title, s.to ? secs(s.to - s.from) : "", s.why, s.more, open.has(`${e.id}.${i}`))).reverse();
+  const next = all.filter(e => e.kind === "order" && !e.began).map(e => fold(`w${e.id}`, "waits", plain(e.text), "", "Waits until this is done", [make("button", { className: "drop", textContent: "Never mind", onclick: () => tell({ drop: e.id }) })], open.has(`w${e.id}`)));
+  const now = turn ? each(turn).filter(el => el.querySelector("b").textContent !== $("#why").textContent) : [], past = all.filter(e => e !== turn && e.ended && e.kind === "order").reverse()
+    .map(e => fold(`o${e.id}`, "past", plain(e.text), e.at, short(e.answer), [make("p", { textContent: e.answer }), ...each(e)], open.has(`o${e.id}`)));
+  const list = (title, what) => what.length ? [make("h2", { textContent: title }), ...what] : [];
+  talk.replaceChildren(...list("Next", next), ...list("Steps, newest first", now), ...list("Earlier orders", past),
+    make("p", { id: "key", textContent: "✓ ran without an error, ✕ ended early. Tap a step for its details.\nHaiku is the quick model: it reads, but can't see. Opus is slower, sees the camera pictures and writes new skills." }));
 }
 function conversation(news) {
-  const follow = talk.scrollHeight - talk.scrollTop - talk.clientHeight < 60;  // or somebody has scrolled up to read
-  for (const e of news) {
-    const it = entries.get(e.id) ?? { li: make("li") };
-    entries.set(e.id, Object.assign(it, { e }));
-    if (e.kind === "dropped") { it.li.remove(); continue; }
-    draw(e, it.li);
-    if (!it.li.parentNode) talk.append(it.li);
-  }
-  for (const [id, { li }] of [...entries].slice(0, -60)) li.remove(), entries.delete(id);
-  if (follow) talk.scrollTop = talk.scrollHeight;
+  for (const e of news) e.kind === "dropped" ? entries.delete(e.id) : entries.set(e.id, e);
+  for (const id of [...entries.keys()].slice(0, -40)) entries.delete(id);
+  draw();
 }
-new ResizeObserver(() => { talk.scrollTop = talk.scrollHeight; }).observe(talk);  // the keyboard opens or shuts
 
 // --- what it is doing now, and what it needs from somebody ---
 function show() {
   const silent = Date.now() - heard > 4500, off = silent || !up || !state || state.status?.[0] === "off";
-  const [which, word, todo, order] = off ? ["off", silent ? "no link" : "the arm's server isn't running", "", ""] : state.status;
-  const turn = [...entries.values()].map(it => it.e).findLast(e => e.began && !e.ended), p = turn?.parts.at(-1);
-  const waits = ["off", "late", "lost", "stopped", "bumped", "you"].includes(which);
-  const [who, what] = waits ? ["", word] : state.doing != null ? ["Code", doing(state.doing || "start")] : p && !p.ended ? [WHO[p.layer], thinking(p)] : ["", word];
-  $("#now").className = which;
-  $("#now b").textContent = who;
-  $("#now span").textContent = what;
+  const [which, word, todo, order] = off ? ["off", silent ? "No link to the computer" : "The arm is switched off", "", ""] : state.status;
+  const turn = [...entries.values()].findLast(e => e.kind === "order" && e.began), works = turn && !turn.ended, p = turn?.parts.at(-1);
+  const last = works && turn.parts.findLast(p => p.text && !p.thinks && !p.code && !/hands it over/.test(p.text))?.text, offer = which === "you" && state.button;
+  const thinks = works && p && !p.ended && state?.doing == null, who = WHO[p?.layer] ?? "Haiku";
+  const [title, why] = off || ["late", "lost"].includes(which) ? [plain(word), todo]
+    : offer ? ["Waiting for you", "Look at the arm. If nothing is in its way, press the green button. It moves at once."]
+    : which === "you" ? ["It asks you something", todo]
+    : which === "bumped" ? ["It ran into something", todo]
+    : which === "stopped" ? ["Stopped", works ? "Nothing moves until you write something or press Go on." : todo]
+    : state.doing != null ? ["Moving", last && short(last) || plain(doing(state.doing || "start"))]
+    : thinks ? [`${who} is thinking`, last && short(last) || (who === "Opus" ? "It looks at the pictures and writes the next move." : "It turns your order into moves.")]
+    : works ? ["Working", last || ""] : ["Ready", turn?.answer || "Tell it what to do."];
+  $("#card").className = `${which} ${state?.doing != null ? "moves" : thinks ? "thinks" : ""}`;
+  $("#asked").textContent = turn && !off ? `“${plain(turn.text)}”` : "";
+  $("#now span").textContent = title;
+  $("#now time").textContent = !turn || off ? "" : works ? secs(state.now + (Date.now() - heardState) / 1000 - turn.began) : `took ${secs(turn.ended - turn.began)}`;
+  if ($("#why").textContent !== why) $("#why").textContent = why, draw();
+  $("#act").textContent = title === "Moving" && last ? `Right now: ${doing(state.doing || "start")}` : "";
 
   if (which === "stopped") pressed = 0;
   const deaf = pressed && Date.now() - pressed > 1500 && Date.now() - pressed < 8000 && which !== "stopped";
-  const warn = silent ? "No link to this computer: STOP can't reach the arm. Pull its 12 V plug." : off ? "No link to the arm: STOP may not work. Pull its 12 V plug."
+  const warn = silent ? "STOP can't reach the arm. Pull its 12 V plug if it still moves." : off ? "STOP may not work. Pull its 12 V plug if it still moves."
     : which === "late" || deaf ? "The arm hasn't answered. If it moves on, pull its 12 V plug." : "";
   $("#warn").hidden = !warn, $("#warn").textContent = warn;
-  box.placeholder = off ? "no link to the arm" : !state.names ? "it can't take orders: start it with --names" : state.awake === false ? "it is waking up, you can write already"
-    : state.asks ? "your answer" : state.busy ? "say what comes next" : "tell it what to do";
+  box.placeholder = off ? "No link to the arm" : !state.names ? "It can't take orders: start it with --names" : state.awake === false ? "It is waking up, you can write already"
+    : state.asks ? "Your answer" : works ? "Change or add something" : "Tell it what to do";
   if (which === "late") return;
-  const offer = which === "you" && state.button, label = offer ? offer[1] : order.replace(/^./, c => c.toUpperCase()), go = $("#go");
-  $("#need").hidden = !todo, $("#need").textContent = todo;
+  const label = offer ? offer[1] : order.replace(/^./, c => c.toUpperCase()), go = $("#go");
   go.hidden = !offer && !order, go.className = offer ? "moves" : "";
   go.what = offer ? { go: offer } : { order };
   if (offered !== JSON.stringify(go.what)) {
@@ -173,7 +214,7 @@ $("form").onsubmit = e => {
   e.preventDefault();
   if (!box.value.trim() || !up || !state?.names || !tell({ order: box.value })) return;
   box.value = "";
-  talk.scrollTop = talk.scrollHeight;
+  talk.scrollTop = 0;
 };
 box.onfocus = () => { if (state?.names) tell({ order: "" }); };  // gets Haiku and Opus ready
 
@@ -193,7 +234,7 @@ function connect() {
       if (up) entries.clear(), talk.replaceChildren();  // it all comes again
       else state = null, views.forEach(img => img.removeAttribute("src"));
     } else if (m.talk) conversation(m.talk);
-    else state = m;
+    else state = m, heardState = heard;
     show();
   };
   line.onclose = () => { up = false, heard = 0, show(), setTimeout(connect, 1000); line.onclose = null; };

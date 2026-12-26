@@ -344,10 +344,12 @@ class Story:
             self.awake = False
             threading.Thread(target=lambda: asyncio.run(self.think()), daemon=True).start()
         if text and self.layout:
-            entry = self.add("order", text)
+            entry, halt = self.add("order", text), re.match(r"\W*((please|no|wait)\W+)*(stop|halt|freeze)\b", text, re.I)
+            if not halt:
+                self.send("order")  # with --alone that ends a stop
             if self.turn and self.into:
                 asyncio.run_coroutine_threadsafe(self.meanwhile(entry), self.loop)
-            elif re.match(r"\W*((please|no|wait)\W+)*(stop|halt|freeze)\b", text, re.I):  # something else moves the arm, or Haiku isn't awake yet: that can't wait in line
+            elif halt:  # something else moves the arm, or Haiku isn't awake yet: that can't wait in line
                 threading.Thread(target=self.stop).start()
                 entry |= dict(began=time.time(), answer="It has stopped.")
                 entry["ended"] = entry["began"]
@@ -581,7 +583,7 @@ class Story:
         if s["stopped"]:
             elsewhere = self.running and self.running[0]["kind"] == "program"  # Claude, in a terminal
             first = ("Say what next" if s["names"] else "Send a text") + (", or let it go on." if go else ", or tell Claude to go on." if elsewhere else ".")
-            return "stopped", "stopped", "" if self.turn else (self.asks or first) + " Before it moves, it asks whether the way is clear." * bool(go), go
+            return "stopped", "stopped", "" if self.turn else (self.asks or first) + " Before it moves, it asks whether the way is clear." * (bool(go) and not s["alone"]), go
         if s["button"]:  # it may have said what for
             if not s["button"][1].startswith(("Go on", "Done", "Let it come")):
                 return you("What it goes for is marked in the picture.")

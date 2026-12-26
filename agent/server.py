@@ -185,6 +185,7 @@ Two more pictures come from the camera on the wrist: the jaws shut, then 4 cm ap
 also takes three pixels of the last picture as `fingers`: the end of the finger that stayed, the end of the one that moved, and the
 middle of the hand they grow out of."""
 
+CLEAR = "Go on, the way is clear"
 STOPPED = "Somebody stopped the arm. It holds where it is. Ask them before you go on. The next program then waits until they press Go on, on its page."
 
 
@@ -344,7 +345,7 @@ class Robot:
             saved = json.loads(self.file.read_text())
             self.eye, self.hands.shut, self.fingers = eyes.Eye(saved["camera"], saved["desk"], saved["size"]), saved["shut"], saved.get("fingers")
             self.hands.desk, self.hands.bend = self.eye.desk, saved.get("bend", 0.)
-        self.small, self.stuck, self.halted = None, 0, args.ask
+        self.small, self.stuck, self.bumps, self.halted = None, 0, 0, args.ask
         if args.policy:
             if args.policy.is_dir():
                 if (args.policy / "small.pt").exists():  # vla/small.py's
@@ -389,6 +390,13 @@ class Robot:
     def stop(self):
         """By somebody's hand. Then nothing moves until that somebody presses Go on."""
         self.hands.stopped = self.halted = True
+
+    def spoken(self):
+        """Somebody has said what they want. With --alone that is as good as Go on, after a stop."""
+        if self.args.alone:
+            self.halted = False
+            if self.page and self.page.offer and self.page.offer[0][1] == CLEAR:
+                self.page.press(self.page.offer[0])
 
     def interrupt(self, key):
         self.say(f"write: the key {key!r} went down, and not by the finger. So somebody pressed it, or the keyboard has moved: then use moved=True")
@@ -528,16 +536,19 @@ class Robot:
             if self.halted or first:
                 if first:
                     self.say(first)
-                self.click("Go on, the way is clear")
+                self.click(CLEAR)
                 self.halted = self.hands.stopped
             self.fold(back=True)  # after a stop or a bump: otherwise it is folded
             self.cool()
-            return job()
+            done = job()
+            self.bumps = 0
+            return done
         except Refused as e:
             self.say(f"{e}.")
         except Bumped as e:
-            self.stuck, self.halted = self.stuck + 1, self.halted or not self.sim  # somebody may be reaching in
-            self.say(f"{e}. The next program first works it loose and folds it back" + ", once somebody has looked and pressed Go on, on its page" * (not self.sim) + ".")
+            self.stuck, self.bumps = self.stuck + 1, self.bumps + 1
+            self.halted = self.halted or not self.sim and (not self.args.alone or self.bumps > 3)  # somebody may be reaching in
+            self.say(f"{e}. The next program first works it loose and folds it back" + ", once somebody has looked and pressed Go on, on its page" * self.halted + ".")
         except Stopped:
             self.say(STOPPED)
         except Left:
@@ -1408,6 +1419,7 @@ def main():
     ap.add_argument("--camera", type=webcam, help="which webcam looks at the desk: a part of its name in Windows, or its number. Without one the real arm can only type")
     ap.add_argument("--serial", help="the servo board's serial port (default: the only one plugged in)")
     ap.add_argument("--id", default="makecu", help="lerobot-calibrate's --robot.id for this arm (default makecu)")
+    ap.add_argument("--alone", action="store_true", help="go on without asking after it has run into something, up to three times in a row, and after a stop as soon as somebody says what they want")
     ap.add_argument("--ask", action=argparse.BooleanOptionalAction, help="wait for a click on the page before each move. The real arm does, unless --no-ask")
     ap.add_argument("--task", choices=TASKS, default="tidy", help="which of tasks.py's desks the simulated arm is at")
     ap.add_argument("--seed", type=int, default=0, help="another number puts the things elsewhere")

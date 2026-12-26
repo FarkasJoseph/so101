@@ -64,7 +64,7 @@ def cut(line, most):
 def state(robot, heard, thread):
     h, t, page = robot.hands, robot.typist, robot.page
     busy, line = at_line(thread)
-    s = dict(real=not robot.sim, up=robot.bus.is_connected, busy=busy, line=line, stopped=h.stopped, bumped=robot.stuck > 0,
+    s = dict(real=not robot.sim, up=robot.bus.is_connected, busy=busy, line=line, stopped=h.stopped, bumped=robot.stuck > 0 and robot.halted, alone=robot.args.alone,
              button=(page.offer or [None])[0], said=[cut(line, 500) for line in robot.said[-40:]], heard=heard,
              run=robot.steps[0][0], facts=robot.facts, then=robot.then, holds=bool(h.held),  # and the last steps: the page has the ones before that
              steps=[[since, what, [cut(line, 300) for line in said[-8:]]] for since, what, said in robot.steps[-12:]])
@@ -91,7 +91,7 @@ def tell(robot, thread):
                 data, sender = line.recvfrom(1 << 16)
                 if sender == page:
                     what = json.loads(data)
-                    robot.stop() if what == "stop" else robot.page.press(what)
+                    robot.stop() if what == "stop" else robot.spoken() if what == "order" else robot.page.press(what)
             except Exception:  # Windows raises here whenever send() found no page. Stop has to work after that too
                 time.sleep(.001)
 

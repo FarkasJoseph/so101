@@ -47,11 +47,11 @@ def slim(m):
     """Of live.py's message only what the phone shows. All of it, 30 times a second, is too much for wifi."""
     if "talk" in m:
         return dict(talk=[{k: e.get(k) for k in ("id", "kind", "at", "text", "answer", "by", "began", "ended")}
-                          | dict(parts=[{k: p[k] for k in ("layer", "text", "thinks", "code", "says", "ended", "over")}
-                                        | dict(came=p["came"] and p["came"][0]) for p in e["parts"]]) for e in m["talk"]])
+                          | dict(parts=[{k: p[k] for k in ("layer", "text", "thinks", "code", "says", "began", "ended", "over")}
+                                        | dict(came=p["came"] and dict(text=p["came"][1][-900:], wrong=p["came"][3])) for p in e["parts"]]) for e in m["talk"]])
     if "status" in m:
         s = m["state"] or {}
-        return dict(status=m["status"], busy=m["busy"], awake=m["awake"], asks=m["asks"], names=s.get("names"), real=s.get("real"), button=s.get("button"),
+        return dict(status=m["status"], now=round(m["now"]), busy=m["busy"], awake=m["awake"], asks=m["asks"], names=s.get("names"), real=s.get("real"), button=s.get("button"),
                     doing=s["steps"][-1][1] if s.get("busy") else None)
 
 
