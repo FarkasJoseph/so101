@@ -138,10 +138,11 @@ class Hands:
         self.clear = lambda x, y, z: True  # may the tip be there, z over the desk? names.py knows what is tall
 
     def run(self, skill):
-        """Runs a skill to its end and returns what it returns. Once `stopped` is set nothing moves, until it is cleared."""
+        """Runs a skill to its end and returns what it returns. Once `stopped` is set nothing moves, until it is cleared. Refused as soon as it has lost what it
+        held."""
         if limp := [m for m, on in self.bus.sync_read("Torque_Enable", num_retry=3).items() if not on]:
             raise Refused(f"{', '.join(limp)} has let go or lost power: hold the arm up and start the server again")
-        tick, k = self.clock.perf_counter(), 0
+        tick, k, lost = self.clock.perf_counter(), 0, 0
         while not self.stopped:
             if self.enough and (self.held or not self.grip.closed) and self.tip()[2] > OVER - 20:  # not with the fingers down among the things
                 skill.close()
@@ -153,8 +154,14 @@ class Hands:
             if goals:
                 self.bus.sync_write("Goal_Position", goals)
             self.grip.tick()
-            if self.watch and k % (HZ // 10) == 0:
-                self.watch(read_arm(self.bus))
+            if k % (HZ // 10) == 0:
+                lost = lost + 1 if self.held and self.grip.closed and self.width() < LEAST else 0
+                if lost > 1:
+                    self.held = None
+                    skill.close()
+                    raise Refused("it has slipped out of the jaws on the way")
+                if self.watch:
+                    self.watch(read_arm(self.bus))
             if self.tape:
                 self.tape()
             k += 1

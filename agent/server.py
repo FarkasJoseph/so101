@@ -42,7 +42,7 @@ import arm  # noqa: E402
 import eyes  # noqa: E402
 import grain  # noqa: E402
 import skills.gripper  # noqa: E402
-from hands import OVER, SPEED, Bumped, Hands, Left, Refused, Stopped, alongside, turned  # noqa: E402
+from hands import OVER, PARK, SPEED, Bumped, Hands, Left, Refused, Stopped, alongside, turned  # noqa: E402
 from kinematics import Kinematics  # noqa: E402
 from sim_arm import SimClock  # noqa: E402
 from table import HEIGHT, WIDTH, Table  # noqa: E402
@@ -156,6 +156,7 @@ reach(x, y, z, tilt=0, roll=-90)  Go there, with what it holds. tilt: 0 points t
                          pointed ahead on a thing it holds points up then. Level it gets 27 to 36 cm out, with z over 45. Pointing down it gets up to
                          z 110 at 12 cm from its base, 160 at 20 and 130 at 30. roll: the wrist, -135 to
                          40. At -90 the jaws close level with the desk, whatever the tilt. Pointing down, they close along roll + atan2(y, x)
+stow()                   Folds the arm up, low over its base, until the next order. Last in a program
 sink(z)                  Straight down to z, or as low as it can, or until something stops it. Returns how high it is then. With jaws(0): how high a flat thing is, to 2 mm
 feel(x, y, z, tilt=0, roll=-90)  Slowly and straight there, until something stops it that doesn't give way. Returns how many mm were left then, or 0
 stroke(points, tilt=0, roll=-90, speed=40)  In one go through [(x, y, z), ...], at that many mm/s: for drawing, wiping and stirring
@@ -364,7 +365,7 @@ class Robot:
             self.eye, self.hands.shut, self.fingers = eyes.Eye(saved["camera"], saved["desk"], saved["size"]), saved["shut"], saved.get("fingers")
             self.hands.desk, self.hands.bend = self.eye.desk, saved.get("bend", 0.)
         self.small, self.stuck, self.bumps, self.halted = None, 0, 0, args.ask
-        self.out = None  # since when the arm has been waiting out over the desk
+        self.out, self.stowed = None, False  # since when the arm has been waiting out over the desk, and whether it is folded up for good
         self.views = []  # of the desk, by the wrist's camera, since straighten()
         if args.policy:
             if args.policy.is_dir():
@@ -480,7 +481,7 @@ class Robot:
             grips = known.get("grips", [])
             self.say(f"It has met the {name}: {known['note']} " + f"It held on to it {sum(g[-1] for g in grips)} of {len(grips)} times." * bool(grips))
         if self.names and self.eye and (im := self.camera()).mean() > DARK:
-            if not self.out:
+            if not self.out and not self.stowed:
                 self.names.look(im, self.eye)
             for name in self.names.met:
                 for thing in self.names.things(name):
@@ -591,7 +592,7 @@ class Robot:
         if self.names:
             world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, practice=self.practice, code=self.code, change=self.change, keep=self.keep, about=self.about, called=self.called, back=self.back, moved=self.moved,
                           changed=self.news, give=self.give, outline=self.outline, outlines=self.outlines, bare=self.bare, reach=self.reach, feel=self.feel, stroke=self.stroke, twist=self.twist, sink=self.sink,
-                          jaws=self.jaws, snap=self.snap)
+                          jaws=self.jaws, snap=self.snap, stow=self.stow)
             for f in self.moves.glob("*.py"):
                 exec(compile(f.read_text("utf-8"), f.name, "exec"), world)
                 world[f.stem] = self.kept(world[f.stem])
@@ -621,6 +622,8 @@ class Robot:
             self.worked_out = {k: v for k, v in world.items() if k not in self.given and isinstance(v, (int, float, str, tuple, list, dict, np.ndarray, np.generic))}
         if world["notes"] or notes.exists():
             save(notes, world["notes"])
+        if self.stowed:
+            return
         if self.valid():
             self.out = self.hands.clock.perf_counter()
             return self.say("It has touched nothing, so the arm stays out there. What it hides lies as before.")
@@ -694,7 +697,7 @@ class Robot:
         if self.out:  # its last clear look has to last
             if self.hands.clock.perf_counter() - self.out > IDLE and not self.halted:
                 self.safely(self.fold)
-        elif self.names and self.eye:
+        elif self.names and self.eye and not self.stowed:
             try:
                 self.names.glance(im := self.camera(), self.eye)
                 if len(self.views) > 9 and np.abs(self.hands.at() - self.hands.home).max() < 1:
@@ -716,13 +719,20 @@ class Robot:
     def fold(self, back=False):
         """Back over its own base, with what it carries. After it ran into something, it works itself loose first."""
         self.begin("move out of the camera's way")
-        h, self.out = self.hands, None
+        h, self.out, self.stowed = self.hands, None, False
         if self.stuck and (not h.held or self.stuck > 1):
             h.run(h.loose())
         elif h.holding() and not h.held.lifted:
             h.run(h.drop())
         self.home(back)
         self.stuck = 0
+
+    def stow(self):
+        """Folds the arm up over its own base, low, and leaves it so until the next program."""
+        self.fold()
+        self.hands.run(self.hands.go(PARK))
+        self.stowed = True
+        self.say("The arm is folded up, and stays so until the next order")
 
     def valid(self):
         """Is the arm out over the desk, and the last clear look at that still right? It is if the arm has touched nothing since, and nothing in sight has changed."""

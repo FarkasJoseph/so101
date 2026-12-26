@@ -42,6 +42,7 @@ practice("red pen")                          tries out how to handle it, when th
 back()                                       undoes what the arm did last, whatever that was: for "undo that", "put it back", "no, that was wrong"
 back("red pen")                              puts a thing that they name back where it lay before it was last moved. Not for "back into the cup" or "turn it back"
 back(minutes=10)                             puts everything back where it lay then, and back("everything") where it lay before they began
+stow()                                       folds the arm up until the next order: for "fold up", "go to sleep", "we're done"
 moved("red pen")                             answers who moved it last, at what time, and where it lay before. moved() answers what has been moved so far
 
 When several things have to be moved, put all of that into one job. "every key" is all the keys there are:
@@ -236,10 +237,10 @@ See to that step only""" if step else order
         if rest:
             mend += f""", and to what has to be put right for the next ones. As soon as you have answered, these run without you:
 {rest}
-If they can't work any more, do all the rest yourself, and begin your answer with ALL"""
+If they can't work any more, do all the rest yourself, and begin your answer with: I did all the rest."""
         mend += ")" * bool(step)
         said = await asyncio.to_thread(slow.ask, mend, tell, (await arm.call_tool("look", {})).content)
-        if not rest or re.match(r"\W*(ALL|Not done)\b", said):
+        if not rest or re.match(r"\W*(I did all the rest|Not done)\b", said):
             break
         tell(1, program=rest)
         tell(0)
