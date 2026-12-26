@@ -1,0 +1,23 @@
+def take_and_stand(c, turn, to, spare=8):
+    "Takes a flat domino whose middle is at c mm, long side at turn deg, and stands it up at `to`, coming in from the arm's right."
+    w = np.degrees(np.arctan2(c[1], c[0]))
+    ro = float((turn + 90 - w + 110) % 180 - 110)
+    ro = min(ro, 39.0) if ro < 50 else -109.0
+    u = np.radians(w + ro + 90)
+    g = np.array(c) + 14 * np.array([np.cos(u), np.sin(u)])
+    print("grip at", g.round(), "roll", round(ro))
+    jaws(46)
+    reach(g[0], g[1], 80, roll=ro)
+    feel(g[0], g[1], 3, roll=ro)
+    if jaws(0) < 15: raise RuntimeError("missed it")
+    reach(g[0], g[1], 115, roll=ro)
+    far, v = np.hypot(*to), np.degrees(np.arctan2(to[1], to[0]))
+    reach(*pol(200, v - 12, 130))
+    reach(*pol(far, v - 12, 110), 90)
+    reach(to[0], to[1], 110, 90)
+    low = sink(38)
+    jaws(25 + spare)
+    s = np.array(to) + spare * .375 * np.array([-np.sin(np.radians(v)), np.cos(np.radians(v))])
+    reach(s[0], s[1], low + 1, 90)
+    reach(s[0], s[1], 110, 90)
+    reach(*pol(far - 60, v, 120), 60)
