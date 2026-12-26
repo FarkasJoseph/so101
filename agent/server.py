@@ -40,6 +40,7 @@ HERE = Path(__file__).parent
 sys.path[:0] = [str(HERE.parent), str(HERE.parent / "labs"), str(HERE.parent / "vla")]
 import arm  # noqa: E402
 import eyes  # noqa: E402
+import grain  # noqa: E402
 import skills.gripper  # noqa: E402
 from hands import OVER, SPEED, Bumped, Hands, Left, Refused, Stopped, alongside, turned  # noqa: E402
 from kinematics import Kinematics  # noqa: E402
@@ -347,6 +348,7 @@ class Robot:
             self.eye, self.hands.shut, self.fingers = eyes.Eye(saved["camera"], saved["desk"], saved["size"]), saved["shut"], saved.get("fingers")
             self.hands.desk, self.hands.bend = self.eye.desk, saved.get("bend", 0.)
         self.small, self.stuck, self.bumps, self.halted = None, 0, 0, args.ask
+        self.views = []  # of the desk, by the wrist's camera, since straighten()
         if args.policy:
             if args.policy.is_dir():
                 if (args.policy / "small.pt").exists():  # vla/small.py's
@@ -637,11 +639,26 @@ class Robot:
         if bad or len(seen) < 8:
             return "Not saved. " + (f"These don't fit with the others: picture {', '.join(bad)} pixels. Look at them again." if bad else "That needs at least 8 of them.")
         self.eye, self.hands.desk, self.fingers = eye, eye.desk, fingers or self.fingers
-        file = self.log / "eye.json" if self.sim else self.file  # the simulation's own is in git
-        file.parent.mkdir(exist_ok=True)
-        file.write_text(json.dumps(dict(camera=eye.camera.tolist(), desk=eye.desk.tolist(), size=eye.size, shut=self.hands.shut, bend=self.hands.bend, fingers=self.fingers), indent=1))
+        self.save_eye()
         self.say(f"Saved. The tips are off by {np.median(off):.1f} pixels in the middle and {off.max():.1f} at most.")
         return self.said[-1]
+
+    def save_eye(self):
+        file = self.log / "eye.json" if self.sim else self.file  # the simulation's own is in git
+        file.parent.mkdir(exist_ok=True)
+        file.write_text(json.dumps(dict(camera=self.eye.camera.tolist(), desk=self.eye.desk.tolist(), size=self.eye.size, shut=self.hands.shut, bend=self.hands.bend, fingers=self.fingers), indent=1))
+
+    def straighten(self, eye, im, views):
+        """Somebody may have bumped the camera over the desk: by the desk's grain it sees that, and puts it right."""
+        try:
+            new, off, left = grain.refit(eye, im, views) or (None, 0, 0)
+        except Exception as e:  # it is only a check
+            return print(f"Can't check the camera: {e!r}")
+        if off:
+            print(f"The camera over the desk is {off:.1f} mm off, and could be {left:.1f}")
+        if off > 3 and left < off / 2 and eye is self.eye:
+            self.eye = new
+            self.save_eye()
 
     def tick(self):
         """Once a second, while nothing else moves: what it holds would heat the gripper."""
@@ -653,7 +670,10 @@ class Robot:
             self.bus.disconnect(False)
         if self.names and self.eye:
             try:
-                self.names.glance(self.camera(), self.eye)
+                self.names.glance(im := self.camera(), self.eye)
+                if len(self.views) > 9 and np.abs(self.hands.at() - self.hands.home).max() < 1:
+                    threading.Thread(target=self.straighten, args=(self.eye, im.copy(), self.views), daemon=True).start()
+                    self.views = []
                 self.names.hand or self.memory.sees(self.names)
             except Exception as e:  # the camera, or a full graphics card: the next program says so too
                 print(f"Can't look ahead: {e}")
@@ -1184,6 +1204,8 @@ class Robot:
             a, b, c = b, self.wrist(), a
             if max(eyes.shift(c, a), eyes.shift(a, b)) < 1:  # twice, because it also stands still where it turns round
                 break
+        if self.sits and not self.sim and 80 < self.hands.tip()[2] < 200:
+            self.views = [*self.views[-15:], (b.copy(), self.carried())]
         return b
 
     def snap(self, wrist=False):
