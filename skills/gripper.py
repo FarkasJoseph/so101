@@ -16,6 +16,7 @@ OPEN = 75  # steps: 39 are 5 mm at the jaw's tip, and the first 35 or so only un
 FULL_S = (1, 5)  # full squeeze on each clamp: at least, and at most while cooler than HOT_C
 COOL_C, HOT_C, MAX_C = 44, 48, 53  # the squeeze grows below the first, shrinks from the second, is least from the third
 DEPTH = (8, 40)  # steps the goal stays past the jaw while holding: least, most
+GENTLE = 16  # and at most for what a full squeeze would crush: with 8 a full cup slipped out
 
 
 def setup(bus):
@@ -51,8 +52,8 @@ class Gripper:
                 f"{abs(self.read('Present_Load')) / 10:.0f}%, jaw at {self.read('Present_Position')}")
 
     def hold(self):
-        """Keeps what the jaws have just touched with the least squeeze, for what a full one would crush."""
-        self.closed, self.gentle, self.squeezed, self.depth, self.due = True, True, None, DEPTH[0], 0
+        """Keeps what the jaws have just touched with little squeeze, for what a full one would crush."""
+        self.closed, self.gentle, self.squeezed, self.depth, self.due = True, True, None, GENTLE, 0
 
     def toggle(self):
         self.closed, self.gentle = not self.closed, False
@@ -77,6 +78,6 @@ class Gripper:
             elif temp >= HOT_C and temp >= self.last:
                 self.depth = max(DEPTH[0], round(self.depth * 0.7))
             elif temp <= COOL_C:
-                self.depth = min(DEPTH[not self.gentle], self.depth + 1)
+                self.depth = min(GENTLE if self.gentle else DEPTH[1], self.depth + 1)
             self.last = temp
             self.goal(max(self.least, self.read("Present_Position") - self.depth))
