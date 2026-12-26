@@ -164,6 +164,22 @@ def resumed(program):
     return program if re.match(r"(job|take|give|back)\(", program) else "job()\n" + program
 
 
+def over(said):
+    """Is a program done, or is it up to a person now, by what came of it?"""
+    return not re.search("The program ended there|ran into something", said) or bool(re.search("Somebody stopped|pressed Go on", said))
+
+
+def split(program, said):
+    """The step of a program that went wrong, by what came of it, and the steps after that. Only of one that is a list of moves: each stands for itself there."""
+    steps = ast.parse(program).body
+    line = re.findall(r"^Line (\d+).*(?:The program ended there|ran into something)", said, re.M)
+    if line and all(isinstance(s, ast.Expr) and isinstance(s.value, ast.Call) for s in steps):
+        for i, step in enumerate(steps):
+            if step.lineno <= int(line[-1]) <= step.end_lineno:
+                return ast.unparse(step), "\n".join(map(ast.unparse, steps[i + 1:]))
+    return "", ""
+
+
 async def knows(arm):
     """What Opus has found out, for Haiku."""
     said = (await arm.call_tool("look", {})).content[0].text
@@ -174,7 +190,7 @@ async def knows(arm):
 async def do(arm, quick, slow, tell, now, order):
     """tell(layer, got=...) says that this one is at work from now on, and what it was given for that. tell(layer, text) or tell(layer, program=...) says what
     it came up with, tell(0) that the code runs that, and tell(0, text, pictures=...) what came back from it. now: see meanwhile()."""
-    ask, tries = order, 0
+    ask, tries, step, rest = order, 0, "", ""
     if not re.match(r"\W*(done\W+)?go on\b", order, re.I):  # that is still the order that was stopped
         await arm.call_tool("order", dict(words=order))  # for the memory: what follows is all for that
     for again in range(3):
@@ -201,17 +217,41 @@ async def do(arm, quick, slow, tell, now, order):
             now.runs, now.held = "", "Somebody stopped" in said or "still holds" in said or now.next
             slow.news.append(f"(The person asked: {order}\nHaiku ran:\n{program}\nand that ended with: {said})")
             tell(0, said)
+            step, rest = split(program, said)
             program = "" if "Somebody stopped" in said else now.next
             if program:
                 order = now.words
                 await arm.call_tool("order", dict(words=order))
         ask = f"That ended with: {said}"
-        if "The program ended there" not in said or "Somebody stopped" in said or "ran into something" in said:  # done, or up to a person now
+        if over(said):
             quick.news.append(f"({ask})")
             return
     tried = f", after {tries} tr{'y' if tries == 1 else 'ies'}" * bool(tries)
     tell(1, f"hands it over{tried}" + (f": {why[1]}" if why and why[1] else ""))
-    said = await asyncio.to_thread(slow.ask, order, tell, (await arm.call_tool("look", {})).content)
+    while True:
+        mend = f"""{order}
+
+(Haiku has a plan for that, and it went well up to this step: {step}
+See to that step only""" if step else order
+        if rest:
+            mend += f""", and to what has to be put right for the next ones. As soon as you have answered, these run without you:
+{rest}
+If they can't work any more, do all the rest yourself, and begin your answer with ALL"""
+        mend += ")" * bool(step)
+        said = await asyncio.to_thread(slow.ask, mend, tell, (await arm.call_tool("look", {})).content)
+        if not rest or re.match(r"\W*(ALL|Not done)\b", said):
+            break
+        tell(1, program=rest)
+        tell(0)
+        now.runs, program = rest, rest
+        said = (await arm.call_tool("run_by_name", dict(program=program))).content[0].text
+        now.runs, now.held = "", "Somebody stopped" in said or "still holds" in said
+        tell(0, said)
+        slow.news.append(f"(After that this ran:\n{program}\nand ended with: {said})")
+        if over(said):
+            quick.news.append(f"(Opus mended a step, and your plan went on. That ended with: {said})")
+            return
+        step, rest = split(program, said)
     quick.news += [f"(Opus took that over. It says: {said})", *await knows(arm)]
 
 
