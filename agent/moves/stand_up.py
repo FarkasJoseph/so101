@@ -1,5 +1,5 @@
 def stand_up(name, thing=None, to=None, swing=None):
-    "Stands a long thing that lies on the desk, like a glue stick or a domino, up on its end: at a bare place that it looks for, or at to=(x, y) mm, 28 to 39 cm from the base: look_around() says where there is room. thing: how the one that is meant lies, by outlines() or look_closer(). If it can't be taken where it lies, this first turns it on the spot, or drags it away from what touches it, 16 deg further to the arm's right: keep that free. swing: 1 or -1 to come in from the arm's left or right, away from what stands there. Returns whether it stands."
+    "Stands a long thing that lies on the desk, like a glue stick or a domino, up on its end: at a bare place that it looks for, or at to=(x, y) mm, 28 to 39 cm from the base: look_around() says where there is room. thing: how the one that is meant lies, by outlines() or look_closer(). swing: 1 or -1 to come in from the arm's left or right, away from what stands there. Returns whether it stands."
     import numpy as np
     o = thing or outline(name)
     if o["high"] > o["long"]:
@@ -13,39 +13,29 @@ def stand_up(name, thing=None, to=None, swing=None):
         to = 330 * np.cos(w), 330 * np.sin(w)
     for again in (0, 1, 2):
         way = np.degrees(np.arctan2(o["y"], o["x"]))
-        roll = (o["turn"] + 90 - way + 110) % 180 - 110  # so that the jaws close across it. What points along way + roll + 90 then will point up
+        roll = min((o["turn"] + 90 - way + 130) % 180 - 130, 44)  # so that the jaws close across it. What points along way + roll + 90 then will point up
         shut, ahead = [np.array([np.cos(a), np.sin(a)]) for a in np.radians([way + roll, way + roll + 90])]
         off = max(0, 41.5 - o["long"] / 2)  # beyond its middle: the level hand comes down on the desk itself when it holds something lower than that
         middle, half = np.array([o["x"], o["y"]]) + off * ahead, o["wide"] / 2 * shut
         try:
-            if not o.get("alone", True):
-                raise RuntimeError(f"another one touches the {name}, so it may lie aslant")
-            if again < 2 and not -100 < roll < 30:  # pick() refuses what is close to the ends of its range
-                raise RuntimeError(f"the wrist hardly turns that far for the {name}")
             wide = pick(pixel(*(middle - half), o["high"] / 2), pixel(*(middle + half), o["high"] / 2), o["high"])
             break
         except Exception as no:
             if again == 2:
                 raise
-            print(f"{no}. Moves it first")
-            far, side = np.hypot(o["x"], o["y"]), np.radians(way)
-            if "wrist" in str(no):  # dragging wouldn't help: it turns along with the arm
-                swivel(look_closer(name, o["x"], o["y"]), -60)
-            else:
-                far, side = 255 - 50 * again, side - np.radians(16)
-                drag(o, far * np.cos(side), far * np.sin(side))
-            o = look_closer(name, far * np.cos(side), far * np.sin(side))
+            print(f"{no}. Looks at it from nearer")
+            o = look_closer(name, o["x"], o["y"])
     x, y = to
     far, way = np.hypot(x, y), np.arctan2(y, x)
     side = np.arctan2(o["y"], o["x"]) - way
-    side = np.clip(way + np.sign(swing or side or 1) * max(abs(side), np.radians(15)), np.radians(-90), np.radians(40))  # as far as its base turns
+    side = way + np.sign(swing or side or 1) * (np.radians(15) if swing else max(abs(side), np.radians(15)))
     if swing:
         reach(200 * np.cos(side), 200 * np.sin(side), 130)
     reach(far * np.cos(side), far * np.sin(side), 110, 90)  # level: what pointed ahead points up now. The hand swings out for that, so not over what stands there
     reach(x, y, 110, 90)
     low = sink(o["long"] / 2 + off - 4)
-    jaws(wide + 16)
-    x, y = (x, y) + 6 * np.array([-np.sin(way), np.cos(way)])  # the finger that stays still away from it, or it would drag it over
+    jaws(wide + 9)  # not more, for its neighbours in a row
+    x, y = (x, y) + 3.5 * np.array([-np.sin(way), np.cos(way)])  # the finger that stays still away from it, or it would drag it over
     reach(x, y, low + 1, 90)
     reach(x, y, 110, 90)
 

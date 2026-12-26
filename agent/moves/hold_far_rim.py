@@ -7,6 +7,6 @@ def hold_far_rim(rim, wide=90, high=72):
     if left > 5:
         reach(*pol(r, a, high + 40), roll=0)
         raise RuntimeError("a finger came down on something at the cup's far rim")
-    jaws(0)
+    jaws(0, thin=True)
     reach(*pol(r, a, high + 30), roll=0)
     return high - 15
