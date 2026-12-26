@@ -25,6 +25,13 @@ def stand_up(name, thing=None, to=None, swing=None, gap=0):
                 raise
             print(f"{no}. Looks at it from nearer")
             o = look_closer(name, o["x"], o["y"])
+    if gap and wide < .35 * o["long"]:  # by its thin sides. It would stand across the row
+        reach(*middle, 70, 0, roll)
+        feel(*middle, 12, 0, roll)
+        jaws(40)
+        reach(*middle, 70, 0, roll)
+        tip_flat(o)
+        raise RuntimeError(f"the {name} stood on its edge")
     x, y = to
     far, way = np.hypot(x, y), np.arctan2(y, x)
     side = np.arctan2(o["y"], o["x"]) - way
@@ -34,7 +41,7 @@ def stand_up(name, thing=None, to=None, swing=None, gap=0):
     reach(far * np.cos(side), far * np.sin(side), 110, 90)  # level: what pointed ahead points up now. The hand swings out for that, so not over what stands there
     reach(x, y, 110, 90)
     want, place = o["long"] / 2 + off - 4, 1
-    while (low := sink(want)) > want + 12:  # it came down on something
+    while (low := sink(want)) > want + 25:  # it came down on something. Held askew the fingers are up to 15 mm higher
         reach(x, y, 110, 90)
         far, place = far - gap, place + 1
         if not gap or far < 274:

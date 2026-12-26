@@ -17,7 +17,7 @@ def topple_row(name="domino", most=5, way=None, swing=-1, knock=False):
             here = [(w, r) for w in range(-24, 31, 3) for r in range(270, 411, 14) if abs(w - v) < 16]
             for p, ok in zip(here, bare([pol(r, w, 0)[:2] for w, r in here])):
                 strip[p] = strip.get(p) or ok
-        every += [dict(d, whole=True, fits=True, alone=True) for d in outlines(name) if np.hypot(d["x"], d["y"]) < 185]  # too near the base for that
+        every += [dict(d, whole=True, fits=d["wide"] > 22, alone=True) for d in outlines(name) if np.hypot(d["x"], d["y"]) < 185]  # too near the base for that
         for d in sorted(every, key=lambda d: (not d["whole"], not d["fits"])):
             if not near(d, seen):
                 seen.append(d)
@@ -29,14 +29,34 @@ def topple_row(name="domino", most=5, way=None, swing=-1, knock=False):
     def in_row(d, wide=45):
         return abs(along(d, way)[1]) < wide and along(d, way)[0] > 255
 
+    def on_edge(d):
+        "It looks narrower then"
+        return d["whole"] and d["wide"] < 23 and d["long"] - d["wide"] > 28 and not in_row(d)
+
     def standing():
         "How many stand in the row. Their tops are nearer to the camera, so they look broader across the row than one that lies"
         reach(*pol(292, way, 130))
         across = [d["wide"] if abs((d["turn"] - way + 90) % 180 - 90) < 45 else d["long"] for d in outlines(name, wrist=True) if in_row(d, 25)]
-        return sum(1.18 * wide < a < 1.6 * wide for a in across)
+        return sum(1.18 * wide < a < 1.75 * wide for a in across)
 
     def aside(d, seen):
         lay_aside(d, [o for o in seen if o is not d], *pol(215, way - 30, 0)[:2])
+
+    def clear():
+        "Lays aside what has fallen in the row, and says how many stand"
+        n = standing()
+        for again in range(3):
+            seen = sweep()
+            bad = [f for f in seen if f["long"] > 45 and in_row(f) and not (n and along(f, way)[0] > first - (n - .5) * gap)]
+            for f in bad:
+                try:
+                    aside(f, seen)
+                except Exception as no:
+                    print(no)
+            if not bad:
+                break
+        print(f"{n} stand")
+        return n
 
     seen = sweep()
     flat = [d for d in seen if d["fits"]]
@@ -53,32 +73,55 @@ def topple_row(name="domino", most=5, way=None, swing=-1, knock=False):
         if not good:
             raise RuntimeError("there is no bare strip 40 cm long ahead of the arm for the row")
         way = max(good, key=lambda w: min(abs(along(d, w)[1]) for d in flat) - abs(w) / 4)
-    k, falls, stuck = 0, 0, []  # stuck: what it couldn't take, since it last took one. Another may set those free
+    flat = [d for d in flat if not on_edge(d)]
+    k, falls, nearer, stuck = 0, 0, 0, []  # stuck: what it couldn't take, since it last took one. Another may set those free
     print(f"the row goes {way} deg to the arm's left")
-    while k < most:
-        if not flat:  # what others lay on can be had by now
+    while True:
+        if k < most and not flat:  # what others lay on can be had by now
             seen = sweep()
             flat = [d for d in seen if d["fits"] and not near(d, stuck) and not (k and in_row(d, 25) and along(d, way)[0] > first - (k - .5) * gap)]
-            if not flat:
+            edge = [d for d in seen if on_edge(d) and not near(d, stuck)]
+            if edge and len(flat) < most - k and falls < 9:
+                falls += 1
+                try:
+                    tip_flat(edge[0])
+                except Exception as no:
+                    print(no)
+                    stuck.append(edge[0])
+                flat = []
+                continue
+        if k >= most or not flat or falls > 8:
+            n = standing()  # one can fall as the hand leaves, and take the row with it
+            if n >= k or falls > 8:
+                k = n
                 break
-        # first what lies in the way of the row. Those that touch others get free as these are taken
-        d = min(flat, key=lambda d: (near(d, stuck), not d["alone"], not in_row(d, 60), np.hypot(d["x"], d["y"])))
+            print(f"only {n} of those {k} still stand")
+            k, falls, flat = clear(), falls + 1, []
+            continue
+        # first what lies in the way of the row, and then the farthest: the hand leans to get there, and can only make up for that at the row's far end. Those that touch
+        # others get free as these are taken
+        limit = 315 if k < 2 or nearer > 1 else 287
+        d = min(flat, key=lambda d: (near(d, stuck), not d["alone"], not in_row(d, 60), np.hypot(d["x"], d["y"]) > limit, -np.hypot(d["x"], d["y"])))
         flat = [f for f in flat if f is not d]
         stands = None
         try:
-            if d["alone"] and np.hypot(d["x"], d["y"]) < 315:
+            if d["alone"] and np.hypot(d["x"], d["y"]) < limit:
                 stands = stand_up(name, d, pol(first - k * gap, way, 0)[:2], swing=swing, gap=gap)
         except Exception as no:
             print(no)
+            if "on its edge" in str(no):  # it has tipped it over
+                falls, flat = falls + 1, []
+                continue
         if stands:
             k, stuck, seen = k + stands, [], [s for s in seen if s is not d]
             print(f"{k} stand")
             continue
         falls += 1
         if falls > 8:
-            print(f"{falls} times one fell over or couldn't be taken, so I leave it at the {k} that stand")
-            break
+            print(f"{falls} times one fell over or couldn't be taken, so I leave it at those that stand")
+            continue
         if stands is None:  # nothing has fallen: that one only has to lie elsewhere
+            nearer += d["alone"]
             try:
                 aside(d, seen)
                 stuck, flat = [], []
@@ -87,26 +130,13 @@ def topple_row(name="domino", most=5, way=None, swing=-1, knock=False):
                 if "get around" in str(no):
                     stuck.append(d)
             continue
-        k = standing()
-        for again in range(3):
-            seen = sweep()
-            bad = [f for f in seen if f["long"] > 45 and in_row(f) and not (k and along(f, way)[0] > first - (k - .5) * gap)]
-            for f in bad:
-                try:
-                    aside(f, seen)
-                except Exception as no:
-                    print(no)
-            if not bad:
-                break
-        flat = []
-        print(f"{k} stand")
+        k, flat = clear(), []
     if k < 2:
         raise RuntimeError(f"only {k} stand")
     if not knock:
         return
-    jaws(0)
-    reach(*pol(200, way, 130))
     snap(wrist=True)
+    jaws(0)
     for again in (0, 1):
         push_over(*pol(first, way, 0)[:2], back=True, on=k * gap)
         up = standing()
@@ -114,4 +144,4 @@ def topple_row(name="domino", most=5, way=None, swing=-1, knock=False):
             break
         print(f"{up} may still stand")
     snap(wrist=True)
-    print(f"{k - up} of {k} went over for sure")
+    print(f"{k - up} of {k} went over")

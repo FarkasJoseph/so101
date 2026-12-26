@@ -16,24 +16,40 @@ def pack_cup(*names, cup="clear plastic cup", at=None, high=72):
         (ax, ay), (x, y) = ahead / np.linalg.norm(ahead), (o["x"], o["y"]) - c
         return -55 < x * ax + y * ay < 150 and abs(x * ay - y * ax) < 55
 
-    def look(name, *views):
-        "All of them outside the cup that the wrist's camera sees from there, each once. First the nearest that nothing hides, then of the others the one that shows most: it lies on top"
-        every, out = [], []
+    def looks(names, *views):
+        "All of these names outside the cup that the wrist's camera sees from there, each once. First the nearest that nothing hides, then of the others the one that shows most: it lies on top"
+        every, out = {name: [] for name in names}, {}
         for r, w in views:
             reach(*pol(r, w, 130))
-            every += [o for o in outlines(name, wrist=True) if o["whole"] and not in_cup(o, r, w)]
-        for o in sorted(every, key=lambda o: -o["long"] * o["wide"]):
-            if 70 < np.hypot(o["x"], o["y"]) < 480 and all(apart(o, p) > 18 for p in out):
-                out.append(o)
-        return sorted(out, key=lambda o: (not o["fits"], np.hypot(o["x"], o["y"]) if o["fits"] else -o["long"] * o["wide"]))
+            for name in names:
+                every[name] += [o for o in outlines(name, wrist=True) if o["whole"] and not in_cup(o, r, w)]
+        for name in names:
+            out[name] = []
+            for o in sorted(every[name], key=lambda o: -o["long"] * o["wide"]):
+                if 70 < np.hypot(o["x"], o["y"]) < 480 and all(apart(o, p) > 18 for p in out[name]):
+                    out[name].append(o)
+            out[name].sort(key=lambda o: (not o["fits"], np.hypot(o["x"], o["y"]) if o["fits"] else -o["long"] * o["wide"]))
+        return out
 
     def from_above(name):
         "Those that the desk's camera sees outside the cup. The arm needn't move for that"
         return [o for o in outlines(name) if np.hypot(*(c - (o["x"], o["y"]))) > 90]
 
-    def everywhere(name):
-        out = look(name, (225, 28), (225, -8), (225, -40), (285, 12))
-        return out + [o for o in from_above(name) if all(apart(o, p) > 25 for p in out)]
+    def everywhere(*names):
+        out = looks(names, (225, 28), (225, -8), (225, -40), (285, 12))
+        return {name: out[name] + [o for o in from_above(name) if all(apart(o, p) > 40 for p in out[name])] for name in names}
+
+    def from_behind(x, y):
+        return np.clip(np.hypot(x, y) - 60, 150, 285), np.clip(np.degrees(np.arctan2(y, x)), -60, 90)
+
+    def left():
+        "What still lies outside: one look from above for all of them, and one by the wrist's camera wherever something lay too far out for that"
+        spots = []
+        for x, y in far_out:
+            if all(np.hypot(x - a, y - b) > 80 for a, b in spots):
+                spots.append((x, y))
+        out = looks(names, *[from_behind(*p) for p in spots])
+        return {name: out[name] + [o for o in from_above(name) if all(apart(o, p) > 40 for p in out[name])] for name in names}
 
     def fetch(o, others):
         held = lift_flat(o, others)
@@ -45,23 +61,37 @@ def pack_cup(*names, cup="clear plastic cup", at=None, high=72):
                 reach(*c, high + 14, roll=0)
             jaws(min(held + 22, 66))
             reach(*c, over, roll=0)
-            if o["long"] < 58 or not jaws(0):  # what is longer can lie across the open finger, and come out again
+            if o["long"] < 58 and held > 17 or not jaws(0):  # what is longer, or was held by its edge, can lie across the open finger, and come out again
                 break
         else:
             raise RuntimeError("it won't come off the fingers")
 
-    for k, name in enumerate(names * 2):  # the second time only what has come out again with the fingers
-        last = k >= len(names)
-        seen, stuck, bad, put = from_above(name) if last else everywhere(name), [], [], 0
-        first = sum(o.get("fits", True) for o in seen)
-        if not seen and not last:
-            print(f"I see no {name} outside the cup")
+    lies, far_out = everywhere(*names), []
+    first, put = {name: sum(o.get("fits", True) for o in lies[name]) for name in names}, dict.fromkeys(names, 0)
+    for k, name in enumerate(names * 3):  # the second time only what it has missed or shoved away, and what has come out again with the fingers
+        if k and not k % len(names):
+            lies = left()
+            if missing := [n for n in names if not lies[n] and put[n] < first[n]]:
+                lies |= everywhere(*missing)
+            if not any(lies.values()):
+                break
+        seen, stuck, bad = lies[name], [], []
+        if seen and k % len(names):  # what came before it may have shoved it since
+            now = looks([name], from_behind(seen[0]["x"], seen[0]["y"]))[name]
+            seen = now + [p for p in seen if all(apart(p, q) > 90 for q in now)] if now else []
+        if not seen and (k < len(names) or lies[name]):
+            seen = everywhere(name)[name]  # others may have lain on it
+            first[name] = max(first[name], len(seen)) if k >= len(names) else len(seen)
+            if not seen:
+                print(f"I see no {name} outside the cup")
         while seen:
             o, *seen = seen
+            if np.hypot(o["x"], o["y"]) > 240:
+                far_out.append((o["x"], o["y"]))
             stirred = any(apart(o, p) < 80 for p in seen)  # whether it shoves others, or bares the next one
             try:
                 fetch(o, seen + stuck)
-                seen, stuck, put = seen + stuck, [], put + 1  # those may have room now
+                seen, stuck, put[name] = seen + stuck, [], put[name] + 1  # those may have room now
             except Exception as no:
                 print(no)
                 if len(bad) > 9:
@@ -76,8 +106,7 @@ def pack_cup(*names, cup="clear plastic cup", at=None, high=72):
                         print(no)
                 bad.append(o)
             if stirred:
-                r, w = np.hypot(o["x"], o["y"]), np.degrees(np.arctan2(o["y"], o["x"]))
-                now = look(name, (np.clip(r - 60, 150, 285), np.clip(w, -60, 90)))
+                now = looks([name], from_behind(o["x"], o["y"]))[name]
                 seen = [p for p in now if apart(o, p) < 90] + [p for p in seen if apart(o, p) >= 90 and all(apart(p, q) > 18 for q in now)]
             if not seen and stuck:
                 far = [p for p in stuck if np.hypot(p["x"], p["y"]) > 300]
@@ -91,8 +120,13 @@ def pack_cup(*names, cup="clear plastic cup", at=None, high=72):
                         raise RuntimeError("they lie too near")
                 except Exception as no:
                     raise RuntimeError(f"I can't get at the last {len(stuck)} {name}, at " + ", ".join(f"({p['x']:.0f}, {p['y']:.0f})" for p in stuck) + f": {no}")
-            if not seen:
-                seen, stuck = everywhere(name), []
-        if put < first:
-            raise RuntimeError(f"I saw {first} {name} at first, but only put {put} in, and see no more: one may lie out of my sight")
+                seen, stuck = everywhere(name)[name], []
+            if not seen and k < len(names) and put[name] < first[name]:  # the next kind goes on top of all these
+                seen = everywhere(name)[name]
+    else:
+        if any(left().values()):
+            raise RuntimeError("some of that still lies outside the cup")
+    for name in names:
+        if put[name] < first[name]:
+            raise RuntimeError(f"I saw {first[name]} {name} at first, but only put {put[name]} in, and see no more: one may lie out of my sight")
     print("none of that lies outside the cup any more")

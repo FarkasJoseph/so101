@@ -41,6 +41,7 @@ PARK = np.array([0, -75, 60, 60, 0.])  # folded back over its own base
 BOARD = 0, 75, 55  # mm from the tip, along the gripper: the wrist camera's board, which the model of the arm hasn't got
 UP = -40, 0, 60  # deg: lift, elbow and wrist with the tip 29 cm over the desk, to swing round over tall things
 OVER, LOW = 80, 12  # mm over the desk: where the tip travels, and where it stops to correct itself before the last bit
+LEVEL = 45  # mm over the desk: a level hand gets no lower
 CLOSE = 1.5  # mm that the tip may be off once it has settled. More goes only make it wander
 GENTLY, TOUCH = 25, 3  # mm/s that the jaws shut when they mustn't crush anything, and how many mm something holds them back by then: 1 mm is about 12% of the motor's load
 PRESS = 3  # mm below the desk that it aims for, so that it surely gets there. The servos give: that is about 1 N
@@ -54,7 +55,7 @@ DOZES = 1.5  # s that the servo which turns the wrist may take to start, when it
 BUMP = 3  # deg more than at its start that a joint is behind when the arm has run into something, about 7 N at 25 cm
 
 
-Held = namedtuple("Held", "wide turn lifted lean", defaults=[0])  # what is in the jaws: mm wide, their direction (deg), and how far they lean
+Held = namedtuple("Held", "wide turn lifted lean askew", defaults=[0, 0])  # what is in the jaws: mm wide, their direction (deg), how far they lean, and how much further they did when they took it
 
 
 class Stopped(BaseException):
@@ -269,6 +270,14 @@ class Hands:
             ways.append((off > 2, abs(self.kin.pitch(q) - 90 + tilt), q))
         far, off, q = min(ways, key=lambda w: w[:2])
         return None if far or off > (8 if tilt else 30) else q  # it needn't be quite straight down
+
+    def tilted(self, at, tilt, roll, wide):
+        """That tilt, for what it holds instead of for the hand: a thing that it took askew would stand askew. As much of that as it can keep down to LEVEL."""
+        for more in np.linspace(self.held.askew, 0, 5)[:-1] if tilt and self.held else ():
+            q = self.posed(at, LEVEL, tilt + more, roll, wide)
+            if q is not None and abs(self.kin.pitch(q) - 90 + tilt + more) < 1 and not self.hits(q):
+                return tilt + more
+        return tilt
 
     def turn(self):
         """How the gripper is turned, after a kin.fk(). Its columns: the way the jaws close, the side with the wrist's camera, and back up the fingers."""
@@ -494,6 +503,7 @@ class Hands:
         height, blocked = yield from alongside(self.lower(rows, again), self.jaw(wide + NEAR + FAR))  # they are open long before it is down
         if not blocked:
             yield from self.clamp(gently)
+        askew = 90 - lean - self.kin.pitch(read_arm(self.bus))  # from 28 cm on the hand can't point straight down
         self.up = [rows[0]] if lift or blocked or self.width() < LEAST else []
         if not stay:
             yield from self.rise()
@@ -501,7 +511,7 @@ class Hands:
             raise Refused(f"pick: a finger came down on something {height:.0f} mm over the desk, so it didn't close them")
         if (wide := self.width()) < LEAST:
             raise Refused(f"pick: the jaws shut on nothing, {max(0, height):.0f} mm over the desk")
-        self.held = Held(wide, turn, lift, lean)  # only now: on a stop before this the jaws open
+        self.held = Held(wide, turn, lift, lean, askew)  # only now: on a stop before this the jaws open
         return wide
 
     def miss(self, a, b, to=None):

@@ -1197,7 +1197,8 @@ class Robot:
 
     def reach(self, x, y, z, tilt=0, roll=-90):
         self.aim(f"go to {z / 10:.0f} cm over the desk" + ", with the gripper level" * (tilt > 60), self.pixel(x, y, z))
-        q = self.hands.pose((x, y), z, tilt, roll, max(0, self.hands.width()))
+        wide = max(0, self.hands.width())
+        q = self.hands.pose((x, y), z, self.hands.tilted((x, y), tilt, roll, wide), roll, wide)
         self.ahead += self.hands.path(self.ahead[-1] if self.ahead else self.hands.here(), q)
         if z < OVER - 20:  # down there it has to be just so. Higher up it needn't stop, if the program goes on from there
             self.arrive()

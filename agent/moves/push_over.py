@@ -7,7 +7,7 @@ def push_over(x, y, high=40, back=False, on=14):
         reach(*(far - 60) * out, 90, 40)
         stroke([(*(far - 60) * out, high), (*(far - 40) * out, high), (*min(far + 12, 392) * out, high)], tilt=40, speed=60)
         return reach(*(far - 40) * out, 90, 40)
-    for tilt in range(20, 71, 5):  # as steep as it gets there, or the hand would lean on what stands before it
+    for tilt in range(max(20, int((far - 240) / 12.7) * 5), 71, 5):  # as steep as it gets there, or the hand would lean on what stands before it
         try:
             reach(*(far + 24) * out, 110, tilt)
             stroke([(*(far + 24) * out, 110), (*(far + 24) * out, high), (*(far - on) * out, high), (*(far - on) * out, 110)], tilt=tilt, speed=60)
