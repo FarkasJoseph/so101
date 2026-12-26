@@ -25,6 +25,7 @@ import sys
 import threading
 import time
 import traceback
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from os.path import commonprefix
 from pathlib import Path
@@ -287,6 +288,23 @@ def save(file, what):
     new.replace(file)
 
 
+def store(file, source):
+    """Keeps the source of a move. The one before stays too, in case the new one is worse."""
+    file.parent.mkdir(exist_ok=True)
+    if file.exists():
+        file.replace(file.with_suffix(".before"))
+    file.write_text(source.strip() + "\n", "utf-8")
+
+
+def practised(file):
+    """How often that move worked when practice.py last tried it in simulation, in words. Nothing if it has changed since."""
+    counts = file.parent.with_name("practised.json")
+    known = json.loads(counts.read_text("utf-8")).get(file.stem) if counts.exists() else None
+    if known and known["source"] == zlib.crc32(file.read_text("utf-8").encode()):
+        return f"In practice it worked on {known['worked']} of {known['desks']} simulated desks, {known['date']}"
+    return ""
+
+
 class Upset(Refused):
     """Somebody has got in the way of what the arm was about to do."""
 
@@ -429,7 +447,7 @@ class Robot:
             self.say(f"It has been shown {f.stem}: {json.loads(f.read_text())['note']}")
         for f in self.moves.glob("*.py"):
             skill = ast.parse(f.read_text("utf-8")).body[0]
-            self.say(f"It knows {skill.name}({ast.unparse(skill.args)}): {ast.get_docstring(skill)}")
+            self.say(f"It knows {skill.name}({ast.unparse(skill.args)}): {ast.get_docstring(skill)} {practised(f)}".strip())
         for name, known in self.names.met.items() if self.names else ():
             grips = known.get("grips", [])
             self.say(f"It has met the {name}: {known['note']} " + f"It held on to it {sum(g[-1] for g in grips)} of {len(grips)} times." * bool(grips))
@@ -1037,11 +1055,7 @@ class Robot:
         exec(source[skill.__name__], alone := dict(self.given))  # as all later programs will
         if lost := {i.argval for i in dis.get_instructions(skill) if i.opname == "LOAD_GLOBAL" and i.argval in skill.__globals__ and i.argval not in alone}:
             raise Refused(f"keep: a later program won't have {', '.join(sorted(lost))}: put that into the function")
-        self.moves.mkdir(exist_ok=True)
-        file = self.moves / f"{skill.__name__}.py"
-        if file.exists():
-            file.replace(file.with_suffix(".before"))  # in case the new one is worse
-        file.write_text(source[skill.__name__].strip() + "\n", "utf-8")
+        store(self.moves / f"{skill.__name__}.py", source[skill.__name__])
         del self.defined[skill.__name__]  # from now on it is one of the moves
         self.given[skill.__name__] = skill  # also for what this program keeps next
         self.say(f"keep: it knows {skill.__name__} from now on: {skill.__doc__}")

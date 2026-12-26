@@ -118,6 +118,22 @@ All of this stays on this PC, in files that you can read:
 - `desk.jsonl` is the diary: what lay where and when, and who moved it. Only plain code writes in it.
 - `logs/` has every picture and program, and `logs/orders.jsonl` what was asked and who answered what.
 
+## Having a skill practise
+
+A move that Opus has kept worked at least once, on one desk. This tries it at many simulated ones, with no arm and no graphics card:
+
+```
+uv run agent/practice.py stand_up 'stand_up("stick")' "Stand the stick up on its end" --things "stick,cup:2"
+```
+
+Opus first writes a test from your order, which goes by where things really are in the simulator. It prints that: read it, because all the
+numbers hang on it. Then the move runs at 12 desks, with things of other proportions in other places each time. Opus reads what went wrong and
+mends it, three times at most, and each new version has to beat the best one at desks that neither has seen. The winner goes into `moves/`
+only if it also beats the one it began with at a last 12, and the old one stays beside it as `.before`. `practised.json` keeps how often it
+worked, and Haiku and Opus are told that with the move.
+
+`--rounds` and `--desks` change the numbers. One desk more or less in 12 can be chance. The simulated things are plain boxes, rods and pads.
+
 ## Other ways to use it
 
 [MORE.md](MORE.md) has them: Claude Code itself on the arm, going by what it sees in the pictures. Showing it a move by hand. Having it type
@@ -132,4 +148,5 @@ an email on your keyboard. A small model under it that has learnt from the arm's
 - `hands.py` moves the arm, and `glide.py` keeps it from stopping at every corner. `eyes.py` has the camera's maths and calibration.
 - `live.py` is the arm's page and `page/` what that is made of. `tell.py` goes between it and the server.
 - `table.py` is the simulated desk, and `tasks.py` what to ask for at it.
+- `practice.py` has moves practise in simulation, at the desks of `pretend.py`.
 - `typist.py`, `overlay.py`, `policy.py`, `exam.py` and `programs/` belong to [the other ways](MORE.md).
