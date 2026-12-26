@@ -6,7 +6,7 @@ def carry(x, y, close, z, x2, y2, close2, z2):
     if feel(x, y, z, roll=r) > 4:
         reach(x, y, 110, roll=r)
         raise RuntimeError("a finger came down on something")
-    g = jaws(0)
+    jaws(0)
     reach(x, y, 95, roll=r)
-    if g < 13: raise RuntimeError("nothing held")
+    if not jaws(0): raise RuntimeError("nothing held")
     to_mm(x2, y2, z2, close2, 36, up=95)
