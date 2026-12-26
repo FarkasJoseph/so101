@@ -9,7 +9,7 @@ import numpy as np
 
 from eyes import REACH
 from hands import FINGER, NEAR, PRESS, UP, WIDEST, Refused, along, turned
-from sight import ANY, BASE, DESK, FLAT, HAND, HARDLY, ITSELF, PAPER, SHAPE, SURE, Sight, cell, grow
+from sight import ANY, BASE, DESK, FLAT, HAND, HARDLY, HIGH, ITSELF, PAPER, SHAPE, SURE, Sight, cell, grow
 
 ROOM, TIP, BESIDE, GAP = 4, 14, 24, 8  # mm: what an outline can be off, how wide a fingertip is, what it needs beside a thing, and what stays free around one
 PALM = 40  # mm: how much of a tall thing fits between the fingers
@@ -171,6 +171,13 @@ class Names(Sight):
             half = (wide / 2 + ROOM) * along(jaws)
             return where - half, where + half, up
         self.refuse(f"I can't take the {name}: {why}")
+
+    def cut(self, name, at=None):
+        """Doesn't the desk's camera see such a thing there, or not all of it and of the room for the fingers beside it?"""
+        if at is not None and not self.shown[cell(*self.eye.place(at, HIGH))]:
+            return True
+        things = self.things(name)
+        return not things or not self.shown[grow((things[0] if at is None else self.find(name, at)).seen, BESIDE + ROOM)].all()
 
     def plan(self, name, at=None, then=None, turn=None):
         """grip(), and spot() after that if then says where: (where, name). So it takes nothing that it can't put there. From far out, or if the wrist can't
