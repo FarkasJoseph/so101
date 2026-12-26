@@ -37,6 +37,18 @@ the evening new things to learn ([G](#plan)). The work was done on branch `night
 - **It took one thing for another.** The memory of how a thing looks was updated at every look, and in the lamp's light the pink
   eraser had bit by bit become white. Now colours are compared with some room for the light, a memory only follows what still
   looks like it, and the wrist's camera checks colours too: it had seen up to six erasers, and now sees the one.
+- **The camera over the desk was 6.5 mm off sideways, all evening.** That was behind most nudges and lost grips. The wrist's camera
+  hangs on the arm, so it knows where what it sees is, and the wood's grain is in both pictures: comparing the two gives the error
+  without moving anything. `agent/grain.py` now does that by itself after an order, and refits the camera from 3 mm on. With the old
+  calibration put back it healed in under a minute. A square laid after that was 2 to 4 mm off.
+- **A face, a sad face, the word Hi, a flower and a square** out of five dominoes, an eraser and a roll of tape, each from one
+  sentence. The tower with the tape on top took 13 minutes the first time and 4 the second, with nothing out of reach that time.
+- **Where the time goes:** 18 orders in simulation, with the real Haiku and Opus. Of the 100 s that a triangle takes, 65 are thinking,
+  and half of those are its very first thought: what goes first, what is in the way, what the wrist can reach. Telling Opus to
+  write the whole job as one program didn't make it faster, nor did telling it to think less. What did help was a move that
+  Haiku can call: putting something on a tower went from 120 s and more to 80.
+- **Numbers got lost between two programs**, only functions stayed, and a function that no longer ran stopped every program after
+  it. Both are mended.
 - **What didn't work on the real arm:** a cup upside down over a tower, two rounds of dominoes in a row (21 minutes), and a gate of
   three dominoes (31 minutes, both feet stood, the top never stayed). It is 5 to 7 mm off when it puts things down out there.
 - **It crushed one of the cups.** The jaws squeezed everything at 78% of the motor's load. `jaws(0, gently=True)` holds a domino at
