@@ -1,8 +1,15 @@
 def stand_up(name, thing=None, to=None, swing=None):
-    "Stands a long thing that lies on the desk, like a glue stick or a domino, up on its end: at an empty place, or at to=(x, y) mm, 28 to 39 cm from the base: look_around() says where there is room. thing: how the one that is meant lies, by outlines() or look_closer(). If it can't be taken where it lies, this drags it nearer first, 16 deg further to the arm's right: keep that free, and to= away from there. swing: 1 or -1 to come in from the arm's left or right, away from what stands there. Returns whether it stands."
+    "Stands a long thing that lies on the desk, like a glue stick or a domino, up on its end: at a bare place that it looks for, or at to=(x, y) mm, 28 to 39 cm from the base: look_around() says where there is room. thing: how the one that is meant lies, by outlines() or look_closer(). If it can't be taken where it lies, this first turns it on the spot, or drags it away from what touches it, 16 deg further to the arm's right: keep that free. swing: 1 or -1 to come in from the arm's left or right, away from what stands there. Returns whether it stands."
     o = thing or outline(name)
     if o["high"] > o["long"]:
         return True
+    if to is None:
+        free = look_around()
+        good = [w for w in free if abs(w) < 36 and all((free.get(w + s) or 0) >= 360 for s in (-6, -3, 0, 3, 6))]
+        if not good:
+            raise RuntimeError(f"there is no bare place for the {name}, 28 to 36 cm out")
+        w = np.radians(max(good, key=lambda w: abs(w - np.degrees(np.arctan2(o["y"], o["x"]))) - abs(w) / 2))
+        to = 330 * np.cos(w), 330 * np.sin(w)
     for again in (0, 1, 2):
         way = np.degrees(np.arctan2(o["y"], o["x"]))
         roll = (o["turn"] + 90 - way + 110) % 180 - 110  # so that the jaws close across it. What points along way + roll + 90 then will point up
@@ -19,14 +26,18 @@ def stand_up(name, thing=None, to=None, swing=None):
         except Exception as no:
             if again == 2:
                 raise
-            print(f"{no}. Pulls it nearer first")
-            far, side = 255 - 50 * again, np.radians(way - 16)  # further right the wrist has to turn less to the left
-            drag(o, far * np.cos(side), far * np.sin(side))
+            print(f"{no}. Moves it first")
+            far, side = np.hypot(o["x"], o["y"]), np.radians(way)
+            if roll > 38 and o.get("alone", True):
+                swivel(look_closer(name, o["x"], o["y"]), -60)
+            else:
+                far, side = 255 - 50 * again, side - np.radians(16)
+                drag(o, far * np.cos(side), far * np.sin(side))
             o = look_closer(name, far * np.cos(side), far * np.sin(side))
-    x, y = to or mm(room(60, 285, 0))
+    x, y = to
     far, way = np.hypot(x, y), np.arctan2(y, x)
     side = np.arctan2(o["y"], o["x"]) - way
-    side = way + np.sign(swing or side or 1) * max(abs(side), np.radians(15))
+    side = np.clip(way + np.sign(swing or side or 1) * max(abs(side), np.radians(15)), np.radians(-90), np.radians(40))  # as far as its base turns
     if swing:
         reach(200 * np.cos(side), 200 * np.sin(side), 130)
     reach(far * np.cos(side), far * np.sin(side), 110, 90)  # level: what pointed ahead points up now. The hand swings out for that, so not over what stands there
@@ -42,7 +53,7 @@ def stand_up(name, thing=None, to=None, swing=None):
         "Is its near side where this one should stand? What stands behind it doesn't count."
         lies, out = np.radians(p["turn"]) - way, np.hypot(p["x"], p["y"])
         near = out - (p["long"] * abs(np.cos(lies)) + p["wide"] * abs(np.sin(lies))) / 2
-        return abs(near - far + o["high"] / 2) < 12 and abs(out * np.sin(np.arctan2(p["y"], p["x"]) - way)) < 25
+        return -o["wide"] < near - far < 9 and abs(out * np.sin(np.arctan2(p["y"], p["x"]) - way)) < 25
     stands = any(there(p) and p["wide"] > 1.2 * o["wide"] for p in outlines(name, wrist=True))  # its top is nearer to the camera, so it looks wider
     if not stands:  # twisted, it looks narrow from there: from above one that stands looks shorter than one that lies
         reach(230 * np.cos(way), 230 * np.sin(way), 130)
