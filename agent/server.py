@@ -54,6 +54,7 @@ PORT = 8013
 HOT = 55  # C: a servo this warm gets a rest. At 60 the gripper lets go
 GIVE = 215, 160, 170, 45  # x, y and z in mm, and the tilt in deg: where it holds something out to somebody at its left front
 DARK = 25  # of 255: how bright a picture has to be, on average
+IDLE = 20  # s that the arm stays out over the desk with nothing to do
 TALL = 18  # mm: the desk's camera is right about where lower things are, so there a second look from the wrist doesn't help
 CLEAR = 15  # mm over where the fingers close: until there it minds the desk
 ABOUT = """You have a small robot arm on a desk, and a camera that looks at it. Say where things are in pixels of the camera's picture,
@@ -348,6 +349,7 @@ class Robot:
             self.eye, self.hands.shut, self.fingers = eyes.Eye(saved["camera"], saved["desk"], saved["size"]), saved["shut"], saved.get("fingers")
             self.hands.desk, self.hands.bend = self.eye.desk, saved.get("bend", 0.)
         self.small, self.stuck, self.bumps, self.halted = None, 0, 0, args.ask
+        self.out = None  # since when the arm has been waiting out over the desk
         self.views = []  # of the desk, by the wrist's camera, since straighten()
         if args.policy:
             if args.policy.is_dir():
@@ -463,7 +465,8 @@ class Robot:
             grips = known.get("grips", [])
             self.say(f"It has met the {name}: {known['note']} " + f"It held on to it {sum(g[-1] for g in grips)} of {len(grips)} times." * bool(grips))
         if self.names and self.eye and (im := self.camera()).mean() > DARK:
-            self.names.look(im, self.eye)
+            if not self.out:
+                self.names.look(im, self.eye)
             for name in self.names.met:
                 for thing in self.names.things(name):
                     self.say(f"outline({name!r}) is {thing.outline()} now, around the pixel {self.names.pixel(thing.at)}")
@@ -541,7 +544,8 @@ class Robot:
                     self.say(first)
                 self.click(GO_ON)
                 self.halted = self.hands.stopped
-            self.fold(back=True)  # after a stop or a bump: otherwise it is folded
+            if not self.out:
+                self.fold(back=True)  # after a stop or a bump: otherwise it is folded
             self.cool()
             done = job()
             self.bumps = 0
@@ -601,6 +605,9 @@ class Robot:
             self.worked_out = {k: v for k, v in world.items() if k not in self.given and isinstance(v, (int, float, str, tuple, list, dict, np.ndarray, np.generic))}
         if world["notes"] or notes.exists():
             save(notes, world["notes"])
+        if self.valid():
+            self.out = self.hands.clock.perf_counter()
+            return self.say("It has touched nothing, so the arm stays out there. What it hides lies as before.")
         self.fold()
         if self.hands.holding():
             self.say(f"The arm still holds what is about {self.hands.held.wide:.0f} mm wide.")
@@ -668,7 +675,10 @@ class Robot:
         except ConnectionError as e:  # a bumped cable
             print(f"Lost the arm, trying again: {e}")
             self.bus.disconnect(False)
-        if self.names and self.eye:
+        if self.out:  # its last clear look has to last
+            if self.hands.clock.perf_counter() - self.out > IDLE and not self.halted:
+                self.safely(self.fold)
+        elif self.names and self.eye:
             try:
                 self.names.glance(im := self.camera(), self.eye)
                 if len(self.views) > 9 and np.abs(self.hands.at() - self.hands.home).max() < 1:
@@ -690,13 +700,19 @@ class Robot:
     def fold(self, back=False):
         """Back over its own base, with what it carries. After it ran into something, it works itself loose first."""
         self.begin("move out of the camera's way")
-        h = self.hands
+        h, self.out = self.hands, None
         if self.stuck and (not h.held or self.stuck > 1):
             h.run(h.loose())
         elif h.holding() and not h.held.lifted:
             h.run(h.drop())
         self.home(back)
         self.stuck = 0
+
+    def valid(self):
+        """Is the arm out over the desk, and the last clear look at that still right? It is if the arm has touched nothing since, and nothing in sight has changed."""
+        if not self.names or self.stuck or self.hands.held or self.hands.low < OVER - 20 or np.abs(self.hands.at() - self.hands.home).max() < 1:
+            return False
+        return not self.names.watch or self.names.watch.untouched()
 
     def home(self, back=False, seen=None):
         """Folds the arm away, but not while there is a hand in its reach. back: see Hands.park(). seen: only until it is up and all of that thing is in sight."""
@@ -767,6 +783,8 @@ class Robot:
 
     def fresh(self, fold=True, then=""):
         """names.py, once it has seen the desk as it is now, without anybody's hand in the arm's reach. fold: with the arm out of the way. then: see begin()."""
+        if fold and self.valid():
+            return self.names
         self.begin("move out of the camera's way and look" if fold and np.abs(self.hands.at() - self.hands.home).max() > 1 else "look", then)
         if not self.eye:
             raise Refused("the camera isn't calibrated yet: calibrate() first")
@@ -784,6 +802,7 @@ class Robot:
             if self.sim or not self.names.hand:
                 if fold:
                     self.memory.sees(self.names)
+                    self.hands.low = -np.inf if self.hands.held else np.inf  # it may let go of that at any height
                 return self.names
             if i == 0:
                 self.say("There is a hand in the arm's reach: it waits until that is gone")

@@ -132,6 +132,7 @@ class Hands:
         self.bend = 0.  # mm that the fingers give as they squeeze something. In simulation they don't
         self.held, self.wide = None, 0  # or a Held, and how wide the last thing was that it held (mm)
         self.home = PARK  # where park() goes
+        self.low = -np.inf  # mm: how far down the tip has been since the last clear look at the desk
         self.pace = 1.  # 2: everything in half the time
         self.up = []  # the way up from what it has just taken or let go of, while it is still down there: the next move begins with that
         self.clear = lambda x, y, z: True  # may the tip be there, z over the desk? names.py knows what is tall
@@ -271,6 +272,7 @@ class Hands:
 
     def goals(self, q):
         """What to ask of the servos to have the arm at q, against its own weight and friction."""
+        self.low = min(self.low, self.kin.fk(q)[0][2])
         return dict(zip(ARM, np.clip(q + self.kin.gravity(q) / SERVO_NM + self.extra, -self.ends, self.ends)))
 
     def at(self):

@@ -277,9 +277,9 @@ class Watch:
         thing = self.thing(name)
         return thing is not None and thing.whole >= SURE
 
-    def untouched(self, name):
+    def untouched(self, name=None):
         """Does that thing lie as at the last look, and all else that is in sight, with no hand near it?"""
-        return not self.hand and self.sees(name) and not self.thing(name).left and not cv2.morphologyEx(np.uint8(self.changed), cv2.MORPH_OPEN, ones(5)).any()  # cables are thinner
+        return not self.hand and (not name or self.sees(name) and not self.thing(name).left) and not cv2.morphologyEx(np.uint8(self.changed), cv2.MORPH_OPEN, ones(5)).any()  # cables are thinner
 
     def run(self, camera):
         """For a thread of its own: every picture of that webcam, as soon as it is there."""
