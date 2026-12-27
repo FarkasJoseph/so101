@@ -89,7 +89,7 @@ wait(seconds)            Keep still, with what it holds. Not time.sleep(): the g
 look()                   A new picture, as cv2 has them: (720, 1280, 3), BGR. For a program that finds things itself
 mm(pixel, high=0)        Where that pixel is on the desk, or `high` mm over it: (x, y) in mm from the arm's base, x straight
                          ahead of it, y to its left. The camera faces the arm, so its left is the picture's right
-pixel(x, y, high=0)      The other way round
+pixel(x, y, high=0, wrist=False)  The other way round
 
 and np, cv2 and print. A move that fails raises an error, and the program ends there unless it catches that: the jaws shut
 on nothing, a finger came down on something, a place is out of reach. The arm carries things 8 cm over the desk. If it misses
@@ -735,6 +735,13 @@ class Robot:
         h, self.out, self.stowed = self.hands, None, False
         if self.stuck and (not h.held or self.stuck > 1):
             h.run(h.loose())
+        elif self.stuck and h.held.lifted:
+            try:
+                h.run(h.undo())
+                self.say("It has put what it held back where it took it")
+            except Refused as no:
+                self.say(f"It lets go of what it holds: {no}")
+                h.run(h.loose())
         elif h.holding() and not h.held.lifted:
             h.run(h.drop())
         self.home(back)
@@ -803,8 +810,8 @@ class Robot:
             raise Refused("nobody has worked out yet how the camera sits on the wrist")
         return eyes.carried(self.sits, self.hands.tip(), self.hands.turn(), self.eye.desk)
 
-    def pixel(self, x, y, high=0):
-        return np.round(self.eye.pixel([x, y, self.hands.high(x, y) + high]), 1)
+    def pixel(self, x, y, high=0, wrist=False):
+        return np.round((self.close if wrist else self.eye).pixel([x, y, self.hands.high(x, y) + high]), 1)
 
     def pick(self, a, b, high, on=0, lift=True, gently=False):
         if on + high > 95:
@@ -1189,7 +1196,8 @@ class Robot:
     def outlines(self, name, wrist=False):
         if not wrist:
             return sorted([t.outline() for t in self.fresh().things(name)], key=lambda o: np.hypot(o["x"], o["y"]))
-        return self.names.round(self.still(), self.carried(), name)
+        im, self.close = self.still(), self.carried()
+        return self.names.round(im, self.close, name)
 
     def bare(self, places):
         return self.names.bare_at(self.still(), self.carried(), places)
@@ -1246,6 +1254,9 @@ class Robot:
         self.hands.run(self.hands.clamp(gently, thin))
         if not (held := self.hands.holding()):
             self.say("jaws: there is nothing between them")
+            return 0
+        if self.hands.thin:
+            self.say(f"jaws: they read {held.wide:.1f} mm. They can't feel whether they have hold of anything that thin")
             return 0
         x, y, z = self.hands.grasp(arm.read_arm(self.bus))[0]
         what, so_far = "something", ""

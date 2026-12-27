@@ -133,6 +133,8 @@ class Hands:
         self.bend = 0.  # mm that the fingers give as they squeeze something. In simulation they don't
         self.held, self.wide = None, 0  # or a Held, and how wide the last thing was that it held (mm)
         self.opening = False  # the jaws may still have hold of something thin then, like the rim of a cup
+        self.thin = False  # they have shut on that. They can't feel it, so only the program knows
+        self.trail, self.taken = deque(maxlen=12), None  # its readings of the last second, and those when the jaws shut
         self.home = PARK  # where park() goes
         self.low = -np.inf  # mm: how far down the tip has been since the last clear look at the desk
         self.runs = 0  # how many moves it has made, of the jaws too
@@ -159,13 +161,14 @@ class Hands:
                 self.bus.sync_write("Goal_Position", goals)
             self.grip.tick()
             if k % (HZ // 10) == 0:
-                lost = lost + 1 if self.held and self.grip.closed and self.width() < LEAST else 0
+                lost = lost + 1 if self.held and self.grip.closed and self.width() < LEAST and not self.thin else 0
                 if lost > 1:
                     self.held = None
                     skill.close()
                     raise Refused("it has slipped out of the jaws on the way")
+                self.trail.append(read_arm(self.bus))
                 if self.watch:
-                    self.watch(read_arm(self.bus))
+                    self.watch(self.trail[-1])
             if self.tape:
                 self.tape()
             k += 1
@@ -348,16 +351,25 @@ class Hands:
 
     def way(self, was, q, must=False):
         """From one place over the desk to another: straight there, or else up, round and down again, or straight up from between things that stand close and straight
-        down again. Refused if something tall is in all of these ways, unless it must."""
-        over = [np.r_[was[0], UP, was[4]], np.r_[q[0], UP, q[4]], q]
+        down again. The first of them on which it wouldn't run into itself or the desk. Refused if something tall is in all of these ways, unless it must."""
+        over, clear = [np.r_[was[0], UP, was[4]], np.r_[q[0], UP, q[4]], q], []
         for way in ([q], over, [*self.column(was), *self.column(q)[::-1], q]):
             tips = [self.kin.fk(p)[0].copy() for a, b in zip([was, *way], way) for p in np.linspace(a, b, 15)]
             ends = np.array([tips[0], tips[-1]])[:, :2]  # they are fine, and so is straight up from there: it is there, and it was or can be there
             if all(self.clear(x, y, z - self.high(x, y)) or np.linalg.norm(ends - (x, y), axis=1).min() < 10 for x, y, z in tips[3:-3]):
-                return way
-        if must:
-            return over
+                if not self.in_the_way([was, *way]):
+                    return way
+                clear.append(way)
+        if clear or must:
+            return [*clear, over][0]
         raise Refused("something tall is in the way")
+
+    def in_the_way(self, rows):
+        """What the arm itself would run into from one of these poses to the next, if anything. Where it is already, it may leave."""
+        there = [self.hits(p) for a, b in zip(rows, rows[1:]) for p in np.linspace(a, b, 12)[2:]]
+        while there and there[0] and self.hits(rows[0]):
+            there.pop(0)
+        return next(filter(None, there), "")
 
     def column(self, q):
         """The poses straight up from there, until it is over all that may stand on the desk or can't go further."""
@@ -419,7 +431,7 @@ class Hands:
     def jaw(self, mm):
         """The jaws to mm apart, without a squeeze. Returns once they are nearly there, or after a moment if something holds them back a little."""
         cal, now = self.grip.cal, self.grip.read("Present_Position")
-        self.grip.closed, self.grip.squeezed, self.opening = False, None, True
+        self.grip.closed, self.grip.squeezed, self.opening, self.thin = False, None, True, False
         for goal in np.linspace(now, steps(mm, cal), max(2, round(abs(mm - gap(now, cal)))))[1:]:  # a mm a tick at any pace: the motor isn't faster
             self.grip.goal(round(goal))
             yield {}
@@ -434,12 +446,13 @@ class Hands:
     def squeeze(self, thin=False):
         """Lets the jaws shut hard on what is between them. On nothing they only just press: shut too far, the finger has jammed in its socket. thin: there is
         something, but not much more than nothing."""
-        self.grip.least = steps(self.shut - (4 if thin else 1), self.grip.cal)
+        self.thin, self.grip.least = thin, steps(self.shut - (4 if thin else 1), self.grip.cal)
         self.grip.toggle()
 
     def clamp(self, gently=False, thin=False):
         """squeeze(), until they stop. gently: shuts them slowly until something holds them back a little, and squeezes no more than that."""
         if gently and not self.grip.closed:
+            self.taken = read_arm(self.bus)
             goal, late = gap(self.grip.read("Present_Position"), self.grip.cal), 0
             while late < HZ // 10 and goal > self.shut - 1:
                 goal -= GENTLY / HZ
@@ -451,6 +464,7 @@ class Hands:
             yield from self.wait(.2)
             return
         if not self.grip.closed:
+            self.taken = read_arm(self.bus)
             self.squeeze(thin)
         seen = deque(maxlen=HZ // 10)
         for k in range(2 * HZ):
@@ -477,7 +491,7 @@ class Hands:
     def holding(self):
         """What it holds, or None. It feels for that, since a thing can slip out, and a stop or a bump can come before it knows."""
         wide = self.width()
-        if not self.grip.closed or wide < LEAST:
+        if not self.grip.closed or wide < LEAST and not self.thin:
             self.held = None
         elif not self.held:
             self.held, self.wide = Held(wide, self.jaws(read_arm(self.bus)), True), wide
@@ -608,12 +622,10 @@ class Hands:
 
     def path(self, was, q):
         """The poses to go through from one place to another, the last one is q."""
-        rows = np.vstack([was, *self.way(was, q)])
-        for a, b in zip(rows, rows[1:]):
-            for p in np.linspace(a, b, 12)[2:]:
-                if why := self.hits(p):
-                    raise Refused(f"{why} on the way there")
-        return [*rows[1:]]
+        way = self.way(was, q)
+        if why := self.in_the_way([was, *way]):
+            raise Refused(f"{why} on the way there")
+        return [*way]
 
     def reach(self, rows):
         """Through them in one go, and still at the last."""
@@ -697,6 +709,17 @@ class Hands:
                 return True
             yield {}
         return False
+
+    def undo(self):
+        """After it ran into something: off that, the way it came, and what it holds goes back to where it took it. It would fall if the jaws just opened up there."""
+        yield from self.go([*self.trail][::-1], speed=SPEED / 2)
+        x, y, z = self.kin.fk(self.taken)[0]
+        over = self.kin.ik((x, y, z + OVER), self.kin.pitch(self.taken), self.taken)[0]
+        yield from self.go(self.path(self.here(), over))
+        yield from self.feel(self.taken)
+        yield from self.jaw(self.width() + 8)
+        self.held = None
+        yield from self.go(over)
 
     def loose(self):
         """Open they may be caught in something, and shut on something that doesn't move."""
