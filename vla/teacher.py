@@ -1,0 +1,156 @@
+"""Shows how the seconds of contact are done: chunk() says what the hand should do for the next moment, by where everything really is on bench.py's desk.
+
+It has no plan and no memory. Whatever has happened, it goes on from how things are now, so it can be asked at any moment, also after something else has
+driven the hand into a corner. What it says is what touch.py learns to say from pictures alone.
+
+A step is what changes in one tick: mm across the jaws (towards the finger that moves), along the block or away from the arm, and up, deg of pitch and of the
+wrist's roll, and what the jaws are told next (mm).
+"""
+import copy
+
+import mujoco
+import numpy as np
+
+from bench import FAR, OPEN, SHUT, SHUTS
+
+TICK, CHUNK = .04, 15  # s, and how many ticks ahead
+NEAR, ROOM = 5, 16  # mm between the block and the finger that stays as they come down, and how much wider than it the jaws are open
+PRESS = 1.6  # N that a block stands on the desk with when it is let go of, and a fingertip presses with as the jaws close
+SOFT = .25  # N for each mm that the goal is too low: about how the arm gives
+UP = 45  # mm: how high it lifts what it has taken
+
+
+def toward(e, most, gain=.3):
+    """A part of the way there, and no more than that."""
+    n = np.linalg.norm(e)
+    return np.asarray(e) * min(gain, most / max(n, 1e-9))
+
+
+class Scene:
+    """All that matters, as it is now. step() is what comes of a step, about: that is how the teacher looks ahead."""
+
+    def __init__(self, b, pending=np.zeros(5)):
+        """pending: what the hand has been told to do, and hasn't done yet."""
+        self.skill, self.size, self.along, self.heel = b.skill, b.size, b.along, b.heel
+        tip, R, self.pitch, self.roll = b.tool()
+        u = np.r_[R[:2, 0], 0] / np.hypot(*R[:2, 0])
+        self.u, self.v, self.z = u, np.array([-u[1], u[0], 0]), np.array([0, 0, 1.])
+        self.at, B = b.lies()
+        up = np.sign(B[2, 0]) * B[:, 0]
+        self.lean, self.sideways = [float(np.degrees(np.arcsin(np.clip(up @ w, -1, 1)))) for w in (self.v, u)]  # deg that what stands leans away from the arm, and across the jaws
+        self.turn = float((np.degrees(np.arctan2(B[1, 1], B[0, 1]) - np.arctan2(u[1], u[0])) + 90) % 180 - 90)  # deg that the jaws still have to turn to close across it
+        self.low, self.wide, self.jaw = b.lowest(), b.gap(), b.told[5]
+        self.held = len(b.touching()) == 2
+        self.tip, self.push = tip.copy(), b.presses()
+        other, C = b.lies("other")
+        self.room = float((other - self.at) @ self.v) - self.size[2] if abs(C[2, 0]) > .9 and abs((other - self.at) @ u) < self.size[1] else np.inf  # mm to the one that stands behind it
+        self.step(np.r_[pending, self.jaw], moved=False)
+
+    def step(self, s, moved=True):
+        L, W, H = self.size
+        go = s[0] * self.u + s[1] * self.v + s[2] * self.z
+        if go[2] < 0:  # the desk stops it, and then it presses
+            free = self.low if self.held and self.skill == "stand" else self.tip[2]
+            self.push += max(0, -go[2] - max(free, 0)) * SOFT
+            go[2] = max(go[2], -max(free, 0))
+        elif self.push:
+            lift = min(go[2], self.push / SOFT)
+            self.push, go[2] = self.push - lift * SOFT, go[2] - lift
+        self.tip += go
+        self.pitch, self.roll = self.pitch + s[3], self.roll + s[4]
+        if self.held:
+            self.at, self.low = self.at + go, self.low + go[2]
+            self.lean, self.sideways = self.lean + s[3], self.sideways - s[4]
+        if self.skill == "grip" and not self.held:
+            self.turn -= s[4]
+            a = np.radians(s[4])
+            self.u = np.cos(a) * self.u + np.sin(a) * self.v
+            self.v = np.cross(self.z, self.u)
+        if moved:
+            self.jaw = s[5]
+            goal = -5 if self.jaw <= SHUTS else self.jaw
+            wide = np.clip(goal, self.wide - 6, self.wide + 4)
+            off = self.at - self.tip
+            between = abs(off @ self.v) < L / 2 and -W / 2 < off @ self.u < self.wide + W / 2 and (self.skill == "stand" or self.tip[2] < H * .7)
+            if between and wide <= W:
+                wide, self.held = W, True
+            elif wide > W + 1:
+                self.held = False
+            self.wide = wide
+
+
+def grip(s):
+    """From above a flat block: the fingers down on both sides of it, shut, and up."""
+    L, W, H = s.size
+    if s.jaw <= SHUTS:
+        if s.held:
+            return np.r_[0, 0, np.clip(.4 * (UP - s.tip[2]), 0, 4) if s.wide > W - 5 else 0, 0, 0, SHUT]
+        if s.wide < W - 6:  # on nothing: open again
+            return np.r_[0, 0, 2, 0, 0, W + ROOM]
+    a = np.radians(s.turn)
+    u = np.cos(a) * s.u + np.sin(a) * s.v
+    want = s.at - (W / 2 + NEAR + OPEN) * u + s.along * np.cross(s.z, u)
+    e = (want - s.tip)[:2]
+    off = np.hypot(*e) + .3 * abs(s.turn)
+    down, most = s.tip[2] < 2.5 or s.push > .6 * PRESS and s.tip[2] < H, 6 if s.tip[2] < H else 3  # the other finger may be the lower one. Once they are down beside it, a mm more or less doesn't matter
+    if down and off < 9 and (s.jaw < W + 5 or off < most and s.push > .6 * PRESS):  # they are beside it, on the desk: shut
+        return np.r_[0, 0, -.5 if s.push < PRESS else 0, 0, 0, SHUT if s.jaw < W + 3 else s.jaw - 5]
+    over = np.clip((off - most) / 2 + .5, 0, 1) * (H + 8)  # how high it has to stay until it is right over it
+    slow = np.clip((s.tip[2] - H + 2) / 6, .2, 1) if off > 5 else 1  # down there it would shove the block away
+    go = toward(e, 4 * slow)
+    fall = np.clip(.35 * (over - s.tip[2]), -3.2, 3.2) if over > .5 or s.tip[2] > 4 else np.clip(-.35 * s.tip[2], -1.5, -.8) if s.push < PRESS else 0
+    return np.r_[go @ s.u[:2], go @ s.v[:2], fall, np.clip(.3 * (88 - s.pitch), -1, 1) if s.pitch > 90 else 0, np.clip(.3 * s.turn, -3, 3), W + ROOM]
+
+
+def stand(s):
+    """With a block in the jaws over the desk: upright, down until it presses, let go of it to both sides, and away."""
+    L, W, H = s.size
+    beside = (s.at - s.tip) @ s.u - W / 2 - OPEN  # mm between it and the finger that stays
+    if s.jaw <= SHUTS and s.held:
+        least = -max(0, s.tip[2] - s.low - s.heel - 3) / 1.8  # deg: the hand's heel is in the way if its fingers point up any further
+        pitch = np.clip(-s.lean, least - s.pitch, 30)
+        off = max(abs(pitch), abs(s.sideways))
+        over = 4 if off > 3 and s.low > 3 else 0
+        if s.low < .3 and off < 3 and s.push > .6 * PRESS:
+            return np.r_[0, 0, 0, 0, 0, W + 2]
+        down = np.clip(.3 * (over - s.low), -2.6 if s.low > 12 else -1.2, 1) if over or s.low > 3 else -.8 if s.low > .3 else -1.4 if s.push < .6 * PRESS else 0
+        return np.r_[0, max(-2, s.room - 8) if s.room < 7 else 0, down, np.clip(.3 * pitch, -1.8, 1.8), np.clip(.3 * s.sideways, -1.8, 1.8), SHUT]
+    if s.held:  # still touching it
+        return np.r_[0, 0, 0, 0, 0, min(max(s.jaw, W) + 4, W + ROOM)]
+    away = (s.at - s.tip) @ s.v  # mm that it is ahead of the fingertip
+    if away < 15 and beside < 4:
+        return np.r_[-np.clip(.5 * (5.5 - beside), 0, 1.6), 0, 0, 0, 0, min(max(s.jaw, W) + 4, W + ROOM)]
+    if away < 15 and s.jaw < W + ROOM - 1:
+        return np.r_[0, 0, 0, 0, 0, s.jaw + 4]
+    back = np.clip(.35 * (FAR + 5 - np.hypot(*(s.at - s.tip)[:2])), 0, 5)
+    return np.r_[0, -back, .15 * back, 0, 0, W + ROOM]
+
+
+def chunk(scene):
+    """What to do for the next CHUNK ticks: rows of how far the goal has moved from where it is now, across, along, up (mm), pitch and roll (deg), and what the jaws are told (mm)."""
+    s, out, u, v = copy.deepcopy(scene), np.zeros((CHUNK, 6)), scene.u, scene.v
+    far, bent = np.zeros(3), np.zeros(2)
+    for k in range(CHUNK):
+        a = (grip if s.skill == "grip" else stand)(s)
+        far += a[0] * s.u + a[1] * s.v + a[2] * s.z
+        bent += a[3:5]
+        s.step(a)
+        out[k] = far @ u, far @ v, far[2], *bent, a[5]
+    return out
+
+
+class Hand:
+    """Takes such rows to goals for the joints, from what they were told last."""
+
+    def __init__(self, b):
+        self.b = b
+
+    def go(self, row, told):
+        """row: how far from where `told` has the hand. Returns the joints' goals."""
+        b = self.b
+        tip, _ = b.kin.fk(told[:5])
+        x = b.kin.d.xmat[b.kin.gripper].reshape(3, 3)[:, 0]
+        u = np.r_[x[:2], 0] / np.hypot(*x[:2])
+        to = tip + row[0] * u + row[1] * np.array([-u[1], u[0], 0]) + [0, 0, row[2]]
+        q = b.solve(to, b.pitch(told) + row[3], told[4] + row[4], told[:5])
+        return np.r_[np.clip(q, b.kin.lo, b.kin.hi), row[5]]

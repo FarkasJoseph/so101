@@ -1,0 +1,276 @@
+"""Makes lessons for touch.py on bench.py's simulated desk, and examines what it has learnt there:
+
+    uv run --project vla vla/lessons.py make sim_touch --minutes 40            the teacher at work, also from states that it would never get into by itself
+    uv run --project vla vla/lessons.py make sim_touch2 --policy vla/runs/sim_touch --minutes 40    the policy at work, and what the teacher would have done instead
+    uv run --project vla vla/lessons.py exam --policy vla/runs/sim_touch       how often it does it, side by side with the moves written by hand
+
+Two of these at once, with another --part each, is as much as my laptop should do beside a training.
+"""
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+import bench
+import skills.gripper
+import teacher
+from bench import OPEN
+from hands import WIDEST, Bumped, Hands, Held
+from skills.gripper import Gripper
+from teacher import TICK, Hand, Scene
+
+HERE = Path(__file__).parent
+EVERY, MOST = 3, dict(grip=95, stand=110)  # ticks from one picture to the next, and at most for a try
+AGAIN = 5  # ticks that a plan is good for: then the policy looks again
+TRIES = 25  # at one desk, before the next one is built
+MISSED = -8  # mm: how far the last goals go back that the policy is told about
+
+
+def feel(kin, now, told, before, skill, along, about):
+    """What the policy knows besides the pictures: where the joints are, how far they are behind what they were told and how that has just changed, the hand's height and
+    reach, which skill it is, how far beyond a block's middle to take it (mm), and about how big the block is."""
+    tip, _ = kin.fk(now[:5])
+    roll, pitch = np.radians(now[4]), np.sum(now[1:4]) + kin.offsets[1:4].sum()
+    return np.r_[now, told - now, told - before, tip[2], np.hypot(*tip[:2]), pitch, np.sin(roll), np.cos(roll), skill == "stand", along, about].astype(np.float32)
+
+
+def pending(b, past, late):
+    """What the hand has been told and hasn't done yet: mm across, along and up, deg of pitch and roll."""
+    (now, old), kin = (past[-1], past[-1 - late]), b.kin
+    was = kin.fk(old[:5])[0].copy()
+    far, x = kin.fk(now[:5])[0] - was, kin.d.xmat[kin.gripper].reshape(3, 3)[:, 0]
+    u = x[:2] / np.hypot(*x[:2])
+    return np.r_[far[:2] @ u, far[1] * u[0] - far[0] * u[1], far[2], b.pitch(now) - b.pitch(old), now[4] - old[4]]
+
+
+class Teach:
+    """The teacher at the wheel. rng: now and then it is made to see things where they aren't, and so gets into trouble that it has to find its way out of."""
+
+    def __init__(self, b, rng=None):
+        self.b, self.until, self.off = b, 0, np.zeros(6)
+        if rng is not None and rng.random() < .55:
+            self.until, self.off = rng.integers(8, 70), rng.normal(0, 1, 6) * [5, 5, 2.5, 2.5, 5, 3]
+            if b.skill == "grip" and rng.random() < .25:
+                self.off[:2] *= 5  # so far off that it shuts the jaws on nothing
+
+    def __call__(self, t, scene, *_):
+        if t < self.until:
+            s, (x, y, z, lean, turn, side) = scene, self.off
+            s.at = s.at + [x, y, 0]
+            s.low, s.tip = s.low + z * (s.skill == "stand"), s.tip + [0, 0, z * (s.skill == "grip")]
+            s.lean, s.turn, s.sideways = s.lean + lean, s.turn + turn, s.sideways + side * (s.skill == "stand")
+        return teacher.chunk(scene)
+
+
+def attempt(b, rng, drive, shows=None, bumps=0., film=None, looks=True):
+    """One try from where bench.begin() has set it up. drive(tick, scene, pictures, numbers): rows as teacher.chunk() has them. shows: a list that gets what is to be learnt from
+    this: (pictures, numbers, what the teacher would do). bumps: how often in a tick something pushes the hand off its way. Returns whether it went well, and how long it took (s)."""
+    hand, late, lag = Hand(b), int(rng.integers(1, 4)), max(1, round(b.late / TICK))
+    past, seen, plan, k, home = [b.told.copy()] * 12, [], None, 0, 0
+    jolt = np.zeros(6), 0
+    for t in range(MOST[b.skill]):
+        if looks and (t % EVERY == 0 or plan is None):
+            seen.append((t + late if t else 0, b.look()))  # the cameras are that much behind
+            if film is not None:
+                film.append(np.hstack(seen[-1][1]))
+        fresh = [im for due, im in seen if due <= t]
+        numbers = feel(b.kin, b.joints() + rng.normal(0, .05, 6), past[-1], past[-4], b.skill, b.along, b.about)
+        if shows is not None and any(due == t for due, _ in seen):
+            shows.append((fresh[-1], numbers, teacher.chunk(Scene(b, pending(b, past, lag)))))
+        if plan is None or k == AGAIN:
+            plan, k, base = drive(t, Scene(b, pending(b, past, lag)), fresh[-1] if fresh else None, numbers), 0, b.told.copy()
+        goal = hand.go(plan[k], base)
+        if rng.random() < bumps:
+            jolt = rng.normal(0, 1, 6) * [3, 3, 2, 1.5, 2, 0], rng.integers(1, 4)
+        if jolt[1]:
+            goal = hand.go(jolt[0] * (1, 1, 1, 1, 1, 0) + [0, 0, 0, 0, 0, goal[5]], goal)
+            base, jolt = hand.go(np.r_[jolt[0][:5], base[5]], base), (jolt[0], jolt[1] - 1)
+        b.tell(goal)
+        past, seen, k = [*past[1:], b.told.copy()], seen[-3:], k + 1
+        home = home + 1 if over(b, numbers) else 0
+        if home > 5:
+            break
+    return b.well(), t * TICK
+
+
+def over(b, numbers):
+    """Whether the skill has come to its end, by what the arm itself knows."""
+    if b.skill == "grip":
+        return b.told[5] <= bench.SHUTS and numbers[5] > 8 and b.tip()[2] > teacher.UP - 6
+    return b.told[5] > bench.SHUTS and np.linalg.norm(b.tip() - b.lies()[0]) > bench.FAR - 4
+
+
+class ByHand:
+    """The same skills as they are written by hand: agent/moves/lift_flat.py, and the end of agent/moves/stand_up.py. They go by where the cameras saw the block, and then don't look."""
+
+    def __init__(self, b, off):
+        """off: how far from there it really lies (mm)."""
+        self.b, was = b, dict(b.goal)
+        skills.gripper.time = b.clock
+        self.hands = hands = Hands(b, b.kin, b.clock)
+        b.kin.lo[4], b.kin.hi[4], b.kin.hi[0] = -135, 50, 65
+        b.goal, hands.pace, hands.bend, hands.grip = was, 1.5, 4, Gripper(b)  # it goes on holding what it holds
+        self.world = dict(np=np, reach=self.reach, sink=self.sink, jaws=self.jaws, hangs=hands.hangs)
+        self.off = off
+
+    def reach(self, x, y, z, tilt=0, roll=-90):
+        hands = self.hands
+        wide = max(0, hands.width())
+        hands.run(hands.reach(hands.path(hands.here(), hands.pose((x, y), z, hands.tilted((x, y), tilt, roll, wide), roll, wide))))
+
+    def sink(self, z=0):
+        return round(self.hands.run(self.hands.sink(z)))
+
+    def jaws(self, mm, gently=False, thin=False):
+        hands = self.hands
+        if mm:
+            hands.run(hands.jaw(max(mm, min(hands.width() + 6, WIDEST)) if hands.holding() else mm))
+            hands.held = None
+            return mm
+        hands.run(hands.clamp(gently, thin))
+        return round(hands.holding().wide) if hands.holding() else 0
+
+    def grip(self):
+        b, rng = self.b, self.b.dice
+        (x, y, _), B = b.lies()
+        exec((HERE.parent / "agent" / "moves" / "lift_flat.py").read_text("utf-8"), self.world)
+        self.world["lift_flat"](dict(x=x + self.off[0], y=y + self.off[1], turn=np.degrees(np.arctan2(B[1, 0], B[0, 0])) % 180 + rng.normal(0, 2), long=b.about[0], wide=b.about[1], high=b.about[2]))
+
+    def stand(self):
+        hands, (long, wide, _) = self.hands, self.b.about
+        hands.held = Held(hands.width(), 0, True)
+        x, y = (hands.tip() + (hands.width() / 2 + OPEN) * hands.turn()[:, 0])[:2]
+        low = self.sink(long / 2 + max(0, 41.5 - long / 2) - 4)
+        self.jaws(wide + 15)
+        self.reach(x, y, low + 1, 90)
+        back = max(np.hypot(x, y) - 14, 275) / np.hypot(x, y)
+        if back < 1:
+            self.reach(x * back, y * back, low + 1, 90)
+        self.reach(x * back, y * back, 110, 90)
+
+
+CASES = {"normal": dict(askew=0), "4 mm higher than it believes": dict(askew=0, high=4), "cameras 8 mm off": dict(askew=0, cameras=8), "held 8 deg askew": dict(askew=8)}
+
+
+def exam(args):
+    """The same unseen tries for the policy, the moves written by hand and the teacher. One line for each try goes to runs/NAME/exam_PART.jsonl; tally() counts them."""
+    out = args.policy or HERE / "runs" / "sim_hand"
+    out.mkdir(parents=True, exist_ok=True)
+    policy = None
+    if args.policy:
+        import touch
+        policy = touch.Driver(args.policy, args.threads)
+    with open(out / f"exam_{args.part}.jsonl", "a", buffering=1) as notes:
+        for desk in range(args.part, 10 ** 6, args.parts):
+            if desk * 10 >= args.tries:
+                break
+            b = bench.Bench(np.random.default_rng([99, desk]))
+            for skill in args.skills.split(","):
+                for name, case in CASES.items():
+                    if skill == "grip" and "askew" in name:
+                        continue
+                    for n in range(10):
+                        for who in args.who.split(","):
+                            rng, tries = np.random.default_rng([77, desk, n, *map(ord, skill + name)]), 0
+                            while not b.begin(skill, rng, along=0, calm=True, **case):
+                                tries += 1
+                            began, why = b.t, ""
+                            if who == "hand":
+                                off = rng.normal(0, 1.5, 2)
+                                if "cameras" in case:
+                                    off += case["cameras"] * (v := rng.normal(size=2)) / np.hypot(*v)
+                                try:
+                                    getattr(ByHand(b, off), skill)()
+                                except (Exception, Bumped) as e:
+                                    why = f"{type(e).__name__}: {e}"[:90]
+                                ok = b.well(still=True)
+                            else:
+                                ok, _ = attempt(b, rng, policy if who == "policy" else Teach(b), looks=who == "policy")
+                            at, B = b.lies()
+                            aside = abs((b.tip() - at) @ B[:, 0]) if skill == "grip" else 0  # how far from its middle it holds it
+                            notes.write(json.dumps(dict(who=who, skill=skill, case=name, desk=desk, n=n, ok=bool(ok), s=round(b.t - began, 1), aside=round(float(aside), 1), why=why)) + "\n")
+            b.close()
+    tally(out)
+
+
+def tally(out):
+    """How often each of them did it, in each case."""
+    rows = [json.loads(line) for f in sorted(out.glob("exam_*.jsonl")) for line in f.read_text().splitlines()]
+    for skill, case in sorted({(r["skill"], r["case"]) for r in rows}):
+        for who in ("policy", "hand", "teacher"):
+            some = [r for r in rows if (r["skill"], r["case"], r["who"]) == (skill, case, who)]
+            if some:
+                print(f"{skill:6} {case:30} {who:8} {sum(r['ok'] for r in some):4} of {len(some):4}   {np.median([r['s'] for r in some]):.1f} s" +
+                      f", {np.median([r['aside'] for r in some if r['ok']] or [0]):.1f} mm off its middle" * (skill == "grip"), flush=True)
+
+
+def make(args):
+    """Lessons until the time is up, in parts of two desks each."""
+    out, end, n = HERE / "recordings" / args.name, time.time() + 60 * args.minutes, 0
+    out.mkdir(parents=True, exist_ok=True)
+    policy = None
+    if args.policy:
+        import touch
+        policy = touch.Driver(args.policy, args.threads)
+    done = {s: [0, 0] for s in MOST}
+    while time.time() < end and sum(f.stat().st_size for f in out.iterdir()) < args.gb * 1e9:
+        part = f"{args.part}_{len([*out.glob(f'{args.part}_*.npz')]):04d}"
+        rng, jpegs, rows, rolls, tries, at = np.random.default_rng([args.seed, args.part, len([*out.glob(f'{args.part}_*.npz')])]), [], [], [], [], 0
+        for _ in range(2):
+            b = bench.Bench(rng)
+            for _ in range(TRIES):
+                skill = "grip" if rng.random() < args.grips else "stand"
+                if not b.begin(skill, rng):
+                    continue
+                shows = []
+                if policy and rng.random() < .8:
+                    b.about = b.about  # what it is told is the same all the way
+                    hands_over = rng.integers(20, 200)  # and then the teacher shows it out of there
+                    guide = Teach(b)
+                    drive = lambda *a: policy(*a) if a[0] < hands_over else guide(*a)
+                else:
+                    drive = Teach(b, rng)
+                ok, _ = attempt(b, rng, drive, shows, bumps=.03 if rng.random() < .5 else 0)
+                done[skill][0] += ok
+                done[skill][1] += 1
+                for ims, numbers, todo in shows:
+                    spans = []
+                    for im in ims:
+                        jpg = cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, 88])[1].tobytes()
+                        jpegs.append(jpg)
+                        spans += [at, len(jpg)]
+                        at += len(jpg)
+                    rows.append(numbers), rolls.append(todo), tries.append((n, ok, *spans))
+                n += 1
+            b.close()
+        (out / f"{part}.jpgs").write_bytes(b"".join(jpegs))
+        np.savez(out / f"{part}.tmp.npz", numbers=np.array(rows, np.float32), todo=np.array(rolls, np.float32), tries=np.array(tries, np.int64))
+        (out / f"{part}.tmp.npz").rename(out / f"{part}.npz")
+        print(time.strftime("%H:%M:%S"), part, len(rows), "lessons,", ", ".join(f"{s} {a} of {b}" for s, (a, b) in done.items()), flush=True)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("what", choices=["make", "exam", "tally"])
+    ap.add_argument("name", nargs="?", default="sim_touch")
+    ap.add_argument("--policy", type=Path)
+    ap.add_argument("--minutes", type=float, default=30)
+    ap.add_argument("--part", type=int, default=0)
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--grips", type=float, default=.4, help="how many of the tries are grips")
+    ap.add_argument("--gb", type=float, default=3)
+    ap.add_argument("--threads", type=int, default=2)
+    ap.add_argument("--parts", type=int, default=1)
+    ap.add_argument("--tries", type=int, default=100, help="for each skill and case")
+    ap.add_argument("--skills", default="grip,stand")
+    ap.add_argument("--who", default="policy,hand")
+    args = ap.parse_args()
+    {"make": make, "exam": exam, "tally": lambda args: tally(args.policy)}[args.what](args)
+
+
+if __name__ == "__main__":
+    main()
