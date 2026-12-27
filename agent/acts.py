@@ -22,6 +22,8 @@ def bearing(x, y):
 
 def see(x=None, y=None):
     "Looks, and puts the numbered list right. see(): the arm folds out of the way for the camera above the desk, which sees to 27 cm out. see(x, y): the hand goes over that place for the wrist's camera, which sees some 12 cm around it."
+    if hands.holding() and desk.held and desk.held[0].get("up"):
+        raise RuntimeError("it still holds that upright on the desk, and would take it along: let_go(), tilt() or lay() first")
     if x is None:
         return survey(wrist=False)
     reach(*pol(np.clip(np.hypot(x, y) - 60, 150, 285), np.clip(bearing(x, y), -60, 90), 130))
@@ -157,6 +159,9 @@ def stand(n, x, y, lean=0, careful=False):
         q = hands.pose((x, y), high, 90 + lean, -90, t["wide"] + 15)
     if (hangs := hands.kin.pitch(q) + lean) > 2.2:
         raise RuntimeError(f"so near to the arm the hand can't be held level, and it would stand leaning by {hangs:.0f} deg: 285 mm out is the nearest")
+    lying = {k: (o["x"], o["y"], hands.high(o["x"], o["y"]), o["turn"], o["long"], o["wide"], o["high"], False) for k, o in desk.things.items() if k != n and not o.get("stands") and not o.get("open")}
+    if under := [k for k, near in zip(lying, hands.around.near(q, t["wide"] + 15, lying.values(), None)) if near < -2]:  # what it only brushes far behind doesn't hold its foot off the desk
+        raise RuntimeError(f"the level hand would come down on number {under[0]} there: that has to go elsewhere first")
     by_cup = any(o.get("open") and np.hypot(o["x"] - t["x"], o["y"] - t["y"]) < o["wide"] / 2 + 50 for o in desk.things.values())  # a finger would come down on its rim
     out = np.array(pol(1, bearing(t["x"], t["y"]), 0)[:2])
     a = np.radians(t["turn"])
@@ -168,12 +173,20 @@ def stand(n, x, y, lean=0, careful=False):
             lay(*free(t["x"], t["y"], bearing(x, y)), bearing(x, y))
             n = max(desk.things)
             t, = closely(n)
-        up = None
+        up = missed = None
         try:
             up = stand_up(t["name"], t, (x, y), swing=-1, lean=lean, stay=True)
+        except Exception as no:
+            if again or hands.held:
+                raise
+            missed = no
         finally:  # it may also be broken off on the way
             if hands.held:
                 desk.held = [desk.things.pop(n) | dict(rel=90, off=(0, min(0, t["long"] / 2 - 41.5)), up=up and up | dict(n=n))]
+        if missed:  # so near its end the hand can't take it there. By its middle it can be laid where that is easier
+            print(f"{missed}. Takes it by its middle, and lays it elsewhere first")
+            hold(n)
+            continue
         off = plumb()
         if off is None or abs(off) < LEANS:
             break
@@ -224,6 +237,8 @@ def let_go():
         desk.held = []
         return print("let go of it")
     up = t["up"]
+    if hands.tip()[2] > up["low"] + 25:
+        raise RuntimeError("it holds that in the air by now, and it would fall: lay() it down")
     n, x, y = up.pop("n"), up["x"], up["y"]
     try:
         stands = leave_standing(**up)

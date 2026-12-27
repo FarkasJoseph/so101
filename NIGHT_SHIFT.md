@@ -5,6 +5,32 @@ Five things: labs for the ETH lectures, a DIY mini π1 in sim, a look at viser a
 for that last one, and at 01:44 on the 24th you said go. At 11:21 that day you gave me the arm, to let it play ([F](#plan)), and in
 the evening new things to learn ([G](#plan)). The work was done on branch `night-shift`, and on the 25th it went to `main`.
 
+## 27 December: a crooked wrist, and one mind for the whole job
+
+Until 03:00 on the real arm, after that in simulation only.
+
+**Why it went worse than the evening before**
+
+- **The hand hangs askew.** Everything had been measured with the wrist at -90 degrees. Turned by 90 from there, the hand leans by nearly 4 degrees more than the arm
+  thought: its fingertips are 6 mm off, and what its camera sees of the desk 15 mm. Three things that have nothing to do with each other say so: the grain of the desk in two
+  cameras (43 views), the fingertip beside the domino in 42 grips, and the outline of the hand from above (87 pictures).
+- **Some grips missed because of that, again and again.** To stand a domino up, the arm takes it 5 mm from its end. With the wrist turned beyond -30 degrees it missed 14 of 25 grips,
+  otherwise 9 of 56. Thirteen of those 14 were at two spots: each look had the same error, so it tried the same wrong place up to ten times.
+- **A domino falls if it leans as the jaws open.** Of 59 that I counted on film, 3 of 33 fell that leaned less than 4 degrees, 8 of 18 between 4 and 7, and all 8 beyond that.
+
+**What is new**
+
+- **One Opus has the whole job** and remembers all of it. It looks at the last move while the arm is at the next one. Before, four took turns that had never seen the
+  earlier pictures.
+- **It mends its own moves.** At one desk the wrist's camera sat 2 degrees askew, and nobody had told it. After three missed grips it read the move's code, shifted the hand
+  by 8.5 mm and went on.
+- **It learns from one job to the next.** At a domino run round a corner its first try fell over. It found out why, wrote that down, and at the next desk all five stood and
+  fell.
+- **The arm looks once more from right above before it grips,** goes round what stands on the desk, and measures with the camera at the side how far a domino leans before
+  it lets go.
+
+**Not tried on the real arm yet:** all of this. The first thing there is a minute of looks and some twenty grips by themselves, to see whether the hand's tilt is right.
+
 ## 26 December, in simulation only
 
 Nothing below has run on the real arm yet. The order was always the same: pour the cup out, stand the five dominoes up in a row, knock

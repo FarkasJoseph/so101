@@ -66,9 +66,10 @@ and nothing would tell you.
    places, touching the desk in ten of them, and Opus says where it sees it. That takes two minutes.
 4. Put something on the desk and ask for it.
 
-No printed arm is quite like its drawing. Mine turns its wrist about a line that is tilted by 3.7 degrees, so with the wrist turned by 90
-degrees the hand was up to 17 mm from where the arm thought. `wrist_axis` in the arm's calibration says how the line really runs. The server compares what
-both cameras see of the desk's grain as it works, and prints it when a turned hand is off.
+No printed arm is quite like its drawing. Everything here was measured with the wrist at -90 degrees. With the wrist turned by 90 from there,
+my arm's hand hangs askew by nearly 4: its fingertips are 6 mm from where the arm thought, and what its camera sees of the desk is 15 mm off.
+Dominoes are taken 5 mm from their end, so the arm missed 14 of 25 grips like that, most of them at two spots that it tried again and again, and 9 of 56 otherwise. `wrist_axis` in the arm's calibration says
+how the hand really turns. The server compares what both cameras see of the desk's grain as it works, and prints how far a turned one is off.
 
 Before every move the page shows what the arm is going for, and waits for you to press the green button. Folding itself away, and opening or
 shutting its jaws, it does without asking. Once you trust it, start it with `--no-ask`.

@@ -54,7 +54,10 @@ def lift_flat(thing, others=(), across_long=(False, True)):
         if held or z == low:
             break
         jaws(wide)
-    reach(*m, 90, tilt, roll)
+    try:
+        reach(*m, 90, tilt, roll)
+    except Exception:  # what stands beside it may only leave the way back to the arm
+        reach(*(.92 * m), 90, tilt, roll)
     if held < 8 and not (held and jaws(0)):  # it lies on its side, or they only had an edge of it
         jaws(20)
         raise RuntimeError(f"the jaws missed what lies at ({thing['x']:.0f}, {thing['y']:.0f})")

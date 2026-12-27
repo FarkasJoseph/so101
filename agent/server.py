@@ -748,7 +748,7 @@ class Robot:
         try:
             new, off, left = grain.refit(eye, im, [v[:2] for v in views if not v[2]]) or (None, 0, 0)
             if turned := grain.compare(eye, im, [v[:2] for v in views if v[2]]):
-                print(f"With the wrist turned the hand is {grain.error(eye, eye, turned):.1f} mm from where it should be: see wrist_axis in the arm's calibration")
+                print(f"With the wrist turned, its camera sees the desk {grain.error(eye, eye, turned):.1f} mm from where it is. If that is over 5: see wrist_axis in the arm's calibration")
         except Exception as e:  # it is only a check
             return print(f"Can't check the camera: {e!r}")
         if off:
