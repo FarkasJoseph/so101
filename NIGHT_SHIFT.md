@@ -5,7 +5,7 @@ Five things: labs for the ETH lectures, a DIY mini π1 in sim, a look at viser a
 for that last one, and at 01:44 on the 24th you said go. At 11:21 that day you gave me the arm, to let it play ([F](#plan)), and in
 the evening new things to learn ([G](#plan)). The work was done on branch `night-shift`, and on the 25th it went to `main`.
 
-## 27 December: a crooked wrist, and one mind for the whole job
+## 27 December: one mind for the whole job, a trained reflex, and a hand that hangs askew
 
 Until 03:00 on the real arm, after that in simulation only.
 
@@ -26,6 +26,13 @@ Until 03:00 on the real arm, after that in simulation only.
   by 8.5 mm and went on.
 - **It learns from one job to the next.** At a domino run round a corner its first try fell over. It found out why, wrote that down, and at the next desk all five stood and
   fell.
+- **A small network does the last seconds of a grip and of a set-down.** It has 7 million numbers and learnt that in simulation in two and a half hours. It looks five times a
+  second through two cameras. I examined it on 40 new tries for each case: 120 of 120 grips, where the hand-written move got 98, and 120 of 120 ordinary set-downs against 115. On
+  last night's real pictures it sees how far a held domino leans (r = .86 over 59 of them). At desks where nothing is off, the hand-written moves are as good.
+- **The simulated arm fails like the real one.** It sags, gives way when it presses, heats its gripper and lets dominoes fall. Last night's code misses 21 % of its grips there, on the
+  real arm it was 25 %. Things dropped beside the cup it doesn't get right yet: 0 %, and 45 % in reality.
+- **It no longer takes a flat domino for a standing one.** It went by the outline alone, and from the camera above a domino that points away looks like one that stands. On 69 real
+  pictures of flat ones it was wrong 16 times. Now it counts the measured height too, and gets all 69 right.
 - **The arm looks once more from right above before it grips,** goes round what stands on the desk, and measures with the camera at the side how far a domino leans before
   it lets go.
 
