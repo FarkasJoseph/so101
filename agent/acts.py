@@ -70,9 +70,9 @@ def lay(x, y, turn=0):
     feel(x, y, 5, 0, roll)
     jaws(min(wide + 12, 66))
     reach(x, y, 90, 0, roll)
-    for t in desk.held:
-        desk.add({k: v for k, v in t.items() if k not in ("rel", "dx", "dy")} | dict(x=x + t["dx"], y=y + t["dy"], turn=turn, beside=[]))
+    now = [desk.add({k: v for k, v in t.items() if k not in ("rel", "dx", "dy")} | dict(x=x + t["dx"], y=y + t["dy"], turn=turn, beside=[])) for t in desk.held]
     desk.held = []
+    print(f"let go of it. It lies there as number {' and '.join(map(str, now))} now")
 
 
 def free(x, y, way):
@@ -109,6 +109,9 @@ def stand(n, x, y):
     if hands.holding():
         raise RuntimeError("it still holds something: lay() that down first, or into()")
     t, = closely(n)
+    for k, o in desk.things.items():
+        if o.get("stands") and np.hypot(o["x"] - x, o["y"] - y) < 15:
+            raise RuntimeError(f"number {k} stands at ({o['x']:.0f}, {o['y']:.0f}), so near to that place that it would be knocked over")
     if hands.slant((t["x"], t["y"]), (x, y), t["wide"]) > 4:  # from there it would stand askew, and fall. So first it goes nearer
         hold(n)
         lay(*free(t["x"], t["y"], bearing(x, y)), bearing(x, y))

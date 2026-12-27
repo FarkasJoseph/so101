@@ -61,9 +61,12 @@ class Desk:
             was = [n for n, t in self.things.items() if t["name"] == cup["name"]]
             n = min(was, key=lambda n: apart(self.things[n], cup), default=None) or self.add({})
             self.things[n] = {**self.things[n], **cup, "holds": 0}
+        inside = {}
         for f in found:
             if not f.get("open") and (n := self.inside(f, eye)):
-                self.things[n]["holds"], f["in"] = self.things[n]["holds"] + 1, n
+                inside[n], f["in"] = inside.get(n, 0) + 1, n
+        for n, seen in inside.items():
+            self.things[n]["holds"] = max(self.things[n].get("holds", 0), seen)  # from some places it sees fewer of them
         found = [f for f in found if not f.get("open") and not f.get("in")]
         up = {n: t for n, t in self.things.items() if t.get("stands")}
         behind = [(t["x"] * (1 + 5 / np.hypot(t["x"], t["y"])), t["y"] * (1 + 5 / np.hypot(t["x"], t["y"]))) for t in up.values()]  # what stands hides the desk behind it

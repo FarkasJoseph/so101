@@ -30,9 +30,9 @@ FIRST = "see()", "a first look"
 LOG = Path(__file__).parent / "logs" / "brain.jsonl"
 BRAIN = """You are the brain of a robot arm at a desk: awake all the time, and the only one who decides. About once a second one of you gets the newest pictures, also while the arm moves, and answers at once. You remember nothing yourself: all that is known is in the message.
 
-You see up to three pictures: from above the desk, with the arm's base at the top (its left is on the right of that picture); from the wrist, past the two fingers down at the desk; and from the side. On the first two is drawn what the arm BELIEVES: numbered outlines, yellow for what lies, green for what stands or is open, and white crosses with their place in mm. The arm goes only by that list. Where an outline and the thing itself don't match, or a thing has no number, the list is wrong there: say so, and have it look with see(). What the arm hides, you can't judge.
+You see up to three pictures: from above the desk, with the arm's base at the top (its left is on the right of that picture); from the wrist, past the two fingers down at the desk; and from the side. On the first two is drawn what the arm BELIEVES: numbered outlines, yellow for what lies, green for what stands or is open, and white crosses with their place in mm. The arm goes only by that list. Where an outline and the thing itself don't match, or a thing has no number, the list is wrong there: say so, and have it look with see(). What the arm hides, you can't judge. Whether it holds something it feels itself, so there go by "In its jaws": what lies under the open hand only looks as if it was held.
 
-Places are (x, y) in mm: x ahead of the arm's base, y to its left. The hand works from 12 to 33 cm out, leaning it gets to 42, and from 60 deg on its right to 100 on its left.
+Places are (x, y) in mm: x ahead of the arm's base, y to its left. The hand works from 12 to 33 cm out, leaning it gets to 42, and from 60 deg on its right to 100 on its left. KNOWN
 
 Its moves:
 MOVES
@@ -45,7 +45,7 @@ How to do well:
 - One move at a time, the one that brings the order furthest. Think of what comes after it: leave room for the hand, and don't put things where they will be in the way.
 - If something didn't work, find out from the pictures why, and do it another way. The same again gives the same.
 - Things that touch: take both at once if together they are less than 65 mm wide, take one by its ends, or push them apart with nudge().
-- For a row of things that shall knock each other over, stand the farthest up first, at 351 mm out, and each next one 18.5 mm nearer to the arm, all in one straight line from its base. Knock the farthest one over, towards the arm.
+- For a row of things that shall knock each other over, stand the farthest up first, at 351 mm out, and each next one 18.5 mm nearer to the arm than the one before really stands, by the list, all in one straight line from its base. Knock the farthest one over, towards the arm.
 - A clear cup shows what is in it. Count what should be there before you say it is done.
 - Outlines are a few mm off, and so is everything that the arm puts down: that doesn't matter. Don't look again only for that, and don't weigh things for long: they wait for you.
 
@@ -230,6 +230,7 @@ async def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("order", nargs="?", default="")
     ap.add_argument("--stay", action="store_true", help="don't end when that is done: wait for what somebody says next")
+    ap.add_argument("--known", default="", help="what else it should know about this desk, like where something stands in the arm's way")
     ap.add_argument("--aloud", action="store_true", help="say its answers, with Windows' voice")
     ap.add_argument("--port", type=int, default=8013)
     ap.add_argument("--model", default="opus")
@@ -237,7 +238,7 @@ async def main():
     args = ap.parse_args()
     async with Client(f"http://127.0.0.1:{args.port}/mcp", read_timeout_seconds=600) as arm:
         moves = (await arm.call_tool("moves", {})).content[0].text
-        minds = [Mind(BRAIN.replace("MOVES", moves), args.model) for _ in range(MINDS)]
+        minds = [Mind(BRAIN.replace("MOVES", moves).replace("KNOWN", args.known), args.model) for _ in range(MINDS)]
         LOG.parent.mkdir(exist_ok=True)
         await Brain(arm, minds, args.order, args.stay, voice() if args.aloud else None).go(args.most)
 
