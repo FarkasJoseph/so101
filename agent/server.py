@@ -1335,8 +1335,8 @@ class Robot:
             self.wait(.2)  # the first one has to be from now, not from when it still moved
             pictures.append(self.side.now())
         deg, sure = eyes.lean(pictures, self.side_eye, (x, y), wide, high, z - 5 if there else z - self.hands.high(x, y) - 10)
-        return deg if sure > (1.3 if there else 1.15) else None  # on 59 films of dominoes in its jaws that said something about 4 in 5, and was never more than 5 deg off.
-        # Of those it had let go it knew at least 34 of 40 that stood, and took none of 19 that fell for one
+        return deg if sure > (1.3 if there else 1.15) or there and abs(deg) > 8 else None  # on 59 films of dominoes in its jaws that said something about 53, and nine in
+        # ten of those were within 3 deg. Of those it had let go it knew 33 of 35 that stood, and took none of 18 that fell for one: where nothing stands it finds edges far from upright
 
     def glance(self, pictures=True):
         """What it believes and does, and the newest pictures with that drawn on them. For another thread: it asks neither the servos nor the arm's own maths."""

@@ -18,10 +18,12 @@ def leave_standing(name, o, x, y, low, wide, lean=0, by_hand=False):
         if by_itself is None:
             raise blocked
 
+    ahead, across = np.array([np.cos(way), np.sin(way)]), np.array([-np.sin(way), np.cos(way)])
     for r in (min(230, far - 75), min(far - 40, 290)):  # from right above, it wouldn't hide any of the desk
         reach(r * np.cos(way), r * np.sin(way), 130)
         off = leans(o["wide"], o["high"], (x, y, o["long"]))
-        stands = off is not None and abs(off) < 3 or stands_at([(x, y)], name, o)[0]
+        seen = [b is False for b in bare([(far + d) * ahead + s * across for d in (-24, -16, 17, 25) for s in (-7, 0, 7)])]  # what covers the desk before its place, and behind it
+        stands = sum(seen[:6]) < 4 and (all(seen[6:]) if off is None else abs(off) < 3.5)  # one that fell towards the arm lies before its place, and then the side camera may see the next one there
         if stands:
             break
     print(f"the {name} " + ("stands" if stands else "has fallen over, or can't be seen to stand"))
