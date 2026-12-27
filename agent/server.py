@@ -509,7 +509,8 @@ class Robot:
         line = dict(at=time.strftime("%Y-%m-%d %H:%M:%S"), tool=tool, asked=asked, said=text, picture=f"{self.calls:03d}.jpg")
         if self.sim:
             line |= dict(clock=self.bus.clock.t, done=self.check(self.bus), typed=self.bus.text, things={n: list(self.bus.place(n)) for n in self.bus.at})
-        line["tries"], self.desk.tries = self.desk.tries, []
+        line |= dict(desk=self.desk.text(), tries=self.desk.tries)  # to set the same desk up in the simulator later
+        self.desk.tries = []
         with open(self.log / "log.jsonl", "a") as f:
             f.write(json.dumps(line, default=float) + "\n")
         if self.page:

@@ -35,14 +35,15 @@ def see(x=None, y=None):
     if x is None:
         return survey(wrist=False)
     reach(*pol(np.clip(np.hypot(x, y) - 60, 150, 285), np.clip(bearing(x, y), -60, 90), 130))
+    known = {id(t) for t in desk.things.values()}
     survey()
-    desk.near = x, y, hands.clock.perf_counter()
+    desk.near = {n for n, t in desk.things.items() if id(t) not in known and t["whole"] and np.hypot(t["x"] - x, t["y"] - y) < 60}, hands.clock.perf_counter()  # what it has just seen well, and when
 
 
 def closely(*ns):  # after a look at them from near, unless it has just had one: they may be a bit elsewhere than was thought
     were = {n: numbered(n) for n in ns}
     x, y = np.mean([(t["x"], t["y"]) for t in were.values()], axis=0)
-    if not desk.near or np.hypot(x - desk.near[0], y - desk.near[1]) > 15 or hands.clock.perf_counter() - desk.near[2] > 10:
+    if not desk.near or not {*ns} <= desk.near[0] or hands.clock.perf_counter() - desk.near[1] > 10:
         others = {*desk.things}
         see(x, y)
         for n, was in were.items():  # it may have got another number, if it lies further off than the list allows for
@@ -303,7 +304,8 @@ def leave(by_hand=False):  # lets go of what stands there. by_hand: whatever a s
         desk.things[n].update(x=float(x * far), y=float(y * far), placed=True)
         desk.went.append(desk.further)
     desk.tries.append(dict(move="stand", name=t["name"], far=np.hypot(x, y), lean=up["lean"], further=desk.further, stands=stands))
-    survey(sure=n)  # the hand is still over there
+    if not stands or desk.further is None:
+        survey(sure=n)  # the hand is still over there
     if not stands:
         fell = [float(np.hypot(o["x"], o["y"]) - np.hypot(x, y)) for o in desk.things.values() if o["name"] == t["name"] and not o.get("stands") and np.hypot(o["x"] - x, o["y"] - y) < 60]
         raise No("it has fallen over there, or can't be seen to stand" + (f". It fell {'away from' if fell[0] > 0 else 'towards'} the arm" if fell and abs(fell[0]) > 12 else ""), helps=lambda: None)
@@ -417,10 +419,12 @@ def until(which, step, tries=3):
                 first.append(place(by))
             else:
                 try:
-                    aside(by) if by else helps() if helps else see()
+                    aside(by) if by else helps() if helps else see(*at)
                     helped = bool(by or helps)
                 except Exception as also:
                     print(f"until: {also}")
+                    see(*at)
+                if n not in desk.things:  # it has gone further than that shows
                     see()
             if not helped:
                 last.append(at)

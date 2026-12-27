@@ -20,8 +20,10 @@ def leave_standing(name, o, x, y, low, wide, lean=0, by_hand=False):
         if by_itself is None:
             raise blocked
 
+    off = leans(o["wide"], o["high"], (x, y, o["long"]))
+    stands = off is not None and abs(off) < 5  # the camera at the side sees that from here, too
     ahead, across = np.array([np.cos(way), np.sin(way)]), np.array([-np.sin(way), np.cos(way)])
-    for r in (min(230, far - 75), min(far - 40, 290)):  # from right above, it wouldn't hide any of the desk
+    for r in () if stands else (min(230, far - 75), min(far - 40, 290)):  # from right above, it wouldn't hide any of the desk
         reach(r * np.cos(way), r * np.sin(way), 130)
         off = leans(o["wide"], o["high"], (x, y, o["long"]))
         seen = [b is False for b in bare([(far + d) * ahead + s * across for d in (-24, -16, 17, 25) for s in (-7, 0, 7)])]  # what covers the desk before its place, and behind it
