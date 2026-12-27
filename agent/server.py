@@ -1328,7 +1328,7 @@ class Robot:
             return None if there else self.desk.held[0]["up"]["lean"]
         x, y, z = there or self.hands.grasp(arm.read_arm(self.bus))[0]
         sight = np.subtract((x, y), self.side_eye.at[:2])
-        if abs(sight @ (x, y)) > .6 * np.hypot(*sight) * np.hypot(x, y):  # it looks at it half from the front there, and was up to 7 deg off
+        if not there and abs(sight @ (x, y)) > .6 * np.hypot(*sight) * np.hypot(x, y):  # it looks at it half from the front there, and was up to 7 deg off. For whether it stands that's enough
             return None
         pictures = []
         for _ in range(2):
