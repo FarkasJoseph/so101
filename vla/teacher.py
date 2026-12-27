@@ -14,8 +14,8 @@ import numpy as np
 from bench import FAR, OPEN, SHUT, SHUTS, pitch, solve
 
 TICK, CHUNK = .04, 15  # s, and how many ticks ahead
-NEAR, ROOM = 5, 16  # mm between the block and the finger that stays as they come down, and how much wider than it the jaws are open
-PRESS = 1.6  # N that a block stands on the desk with when it is let go of, and a fingertip presses with as the jaws close
+NEAR, WIDER, ROOM = 5, 13, 16  # mm between the block and the finger that stays as they come down, how much wider than it the jaws are open for that, and to let go of it
+PRESS, HARD = 1.6, 3  # N that a block stands on the desk with when it is let go of. And that the fingertips press with as they close: the squeeze pushes them up
 SOFT = .25  # N for each mm that the goal is too low: about how the arm gives
 UP = 45  # mm: how high it lifts what it has taken
 
@@ -40,7 +40,7 @@ class Scene:
         self.lean, self.sideways = [float(np.degrees(np.arcsin(np.clip(up @ w, -1, 1)))) for w in (self.v, u)]  # deg that what stands leans away from the arm, and across the jaws
         self.turn = float((np.degrees(np.arctan2(B[1, 1], B[0, 1]) - np.arctan2(u[1], u[0])) + 90) % 180 - 90)  # deg that the jaws still have to turn to close across it
         self.low, self.wide, self.jaw = b.lowest(), b.gap(), b.told[5]
-        self.held = len(b.touching()) == 2
+        self.held, self.firm = len(b.touching()) == 2, abs(b.d.actuator_force[5]) / b.m.actuator_forcerange[5, 1]  # and how much of their full squeeze the jaws give
         self.tip, self.push = tip.copy(), b.presses()
         other, C = b.lies("other")
         self.room = float((other - self.at) @ self.v) - self.size[2] if abs(C[2, 0]) > .9 and abs((other - self.at) @ u) < self.size[1] else np.inf  # mm to the one that stands behind it
@@ -76,30 +76,30 @@ class Scene:
                 wide, self.held = W, True
             elif wide > W + 1:
                 self.held = False
-            self.wide = wide
+            self.wide, self.firm = wide, min(1, self.firm + .3) if self.held and self.jaw <= SHUTS else 0
 
 
 def grip(s):
     """From above a flat block: the fingers down on both sides of it, shut, and up."""
     L, W, H = s.size
     if s.jaw <= SHUTS:
-        if s.held:
+        if s.held and (s.firm > .8 or s.tip[2] > H):
             return np.r_[0, 0, np.clip(.4 * (UP - s.tip[2]), 0, 4) if s.wide > W - 5 else 0, 0, 0, SHUT]
         if s.wide < W - 6:  # on nothing: open again
-            return np.r_[0, 0, 2, 0, 0, W + ROOM]
+            return np.r_[0, 0, 2, 0, 0, W + WIDER]
     a = np.radians(s.turn)
     u = np.cos(a) * s.u + np.sin(a) * s.v
     want = s.at - (W / 2 + NEAR + OPEN) * u + s.along * np.cross(s.z, u)
     e = (want - s.tip)[:2]
     off = np.hypot(*e) + .3 * abs(s.turn)
-    down, most = s.tip[2] < 2.5 or s.push > .6 * PRESS and s.tip[2] < H, 6 if s.tip[2] < H else 3  # the other finger may be the lower one. Once they are down beside it, a mm more or less doesn't matter
-    if down and off < 9 and (s.jaw < W + 5 or off < most and s.push > .6 * PRESS):  # they are beside it, on the desk: shut
-        return np.r_[0, 0, -.5 if s.push < PRESS else 0, 0, 0, SHUT if s.jaw < W + 3 else s.jaw - 5]
+    down, most = s.tip[2] < 2.5 or s.push > .7 * HARD and s.tip[2] < H, 6 if s.tip[2] < H else 3  # the other finger may be the lower one. Once they are down beside it, a mm more or less doesn't matter
+    if down and off < 9 and (s.jaw < W + 5 or off < most and s.push > .7 * HARD):  # they are beside it, on the desk: shut
+        return np.r_[0, 0, -.8 if s.push < HARD else 0, 0, 0, SHUT if s.jaw < W + 3 else s.jaw - 5]
     over = np.clip((off - most) / 2 + .5, 0, 1) * (H + 8)  # how high it has to stay until it is right over it
     slow = np.clip((s.tip[2] - H + 2) / 6, .2, 1) if off > 5 else 1  # down there it would shove the block away
     go = toward(e, 4 * slow)
-    fall = np.clip(.35 * (over - s.tip[2]), -3.2, 3.2) if over > .5 or s.tip[2] > 4 else np.clip(-.35 * s.tip[2], -1.5, -.8) if s.push < PRESS else 0
-    return np.r_[go @ s.u[:2], go @ s.v[:2], fall, np.clip(.3 * (88 - s.pitch), -1, 1) if s.pitch > 90 else 0, np.clip(.3 * s.turn, -3, 3), W + ROOM]
+    fall = np.clip(.35 * (over - s.tip[2]), -3.2, 3.2) if over > .5 or s.tip[2] > 4 else np.clip(-.35 * s.tip[2], -1.5, -.9) if s.push < HARD else 0
+    return np.r_[go @ s.u[:2], go @ s.v[:2], fall, np.clip(.3 * (90 - s.pitch), -1.2, 1.2), np.clip(.3 * s.turn, -3, 3), W + WIDER]  # straight down, or one fingertip would be lower than the other
 
 
 def stand(s):

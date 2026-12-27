@@ -71,7 +71,7 @@ def attempt(b, rng, drive, shows=None, bumps=0., film=None, every=EVERY):
     this: (pictures, numbers, what the teacher would do). bumps: how often in a tick something pushes the hand off its way. every: ticks from one picture to the next, 0 for none.
     Returns whether it went well."""
     late, lag = int(rng.integers(1, 4)), max(1, round(b.late / TICK))
-    past, seen, plan, k, home = [b.told.copy()] * 12, [], None, 0, 0
+    past, seen, plan, k, home, left = [b.told.copy()] * 12, [], None, 0, 0, None
     jolt = np.zeros(6), 0
     for t in range(MOST[b.skill]):
         if every and ((t + late) % every == 0 or plan is None):
@@ -79,7 +79,8 @@ def attempt(b, rng, drive, shows=None, bumps=0., film=None, every=EVERY):
             if film is not None:
                 film.append((t * TICK, np.hstack(seen[-1][1])))
         fresh = [im for due, im in seen if due <= t]
-        numbers = feel(b.kin, b.joints() + rng.normal(0, .05, 6), past[-1], past[-4], b.skill, b.along, b.about)
+        now = b.joints() + rng.normal(0, .05, 6)
+        numbers, tip = feel(b.kin, now, past[-1], past[-4], b.skill, b.along, b.about), b.kin.fk(now[:5])[0].copy()
         if shows is not None and any(due == t for due, _ in seen):
             shows.append((fresh[-1], numbers, teacher.chunk(Scene(b, pending(b, past, lag)))))
         if plan is None or k == AGAIN:
@@ -92,7 +93,8 @@ def attempt(b, rng, drive, shows=None, bumps=0., film=None, every=EVERY):
             jolt = jolt[0], jolt[1] - 1
         b.tell(to)
         past, seen, k = [*past[1:], b.told.copy()], seen[-3:], k + 1
-        home = home + 1 if over(b, numbers) else 0
+        left = tip if left is None and b.told[5] > bench.SHUTS else left
+        home = home + 1 if over(b.skill, now, b.told, tip, left) else 0
         if home > 5:
             break
     ok = b.well()
@@ -112,11 +114,11 @@ def sheet(film, says):
     return np.vstack([np.hstack(cells[k:k + 3]) for k in range(0, 12, 3)])
 
 
-def over(b, numbers):
-    """Whether the skill has come to its end, by what the arm itself knows."""
-    if b.skill == "grip":
-        return b.told[5] <= bench.SHUTS and numbers[5] > 8 and b.tip()[2] > teacher.UP - 6
-    return b.told[5] > bench.SHUTS and np.linalg.norm(b.tip() - b.lies()[0]) > bench.FAR - 4
+def over(skill, now, told, tip, left):
+    """Whether the skill has come to its end, by what the arm itself knows. tip: where it believes its fingertip to be. left: where that was when it let go, or None."""
+    if skill == "grip":
+        return told[5] <= bench.SHUTS and now[5] > 8 and tip[2] > teacher.UP - 6
+    return left is not None and np.linalg.norm(tip - left) > bench.FAR - 15
 
 
 class ByHand:
@@ -204,6 +206,15 @@ def exam(args):
                                     off += case["cameras"] * (v := rng.normal(size=2)) / np.hypot(*v)
                                 try:
                                     getattr(ByHand(b, off), skill)()
+                                except (Exception, Bumped) as e:
+                                    why = f"{type(e).__name__}: {e}"[:90]
+                                ok = b.well(still=True)
+                            elif who == "arm":
+                                hands = ByHand(b, None).hands
+                                driver = touch.Policy(args.policy, hands, None, policy.net)
+                                driver.pictures = b.look
+                                try:
+                                    hands.run(driver.do(skill, about=b.about))
                                 except (Exception, Bumped) as e:
                                     why = f"{type(e).__name__}: {e}"[:90]
                                 ok = b.well(still=True)

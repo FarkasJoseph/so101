@@ -37,7 +37,8 @@ TOUCH = dict(
     sticks=(.1, .22),  # N.m that their gears take while they move. Three times that when they stand still
     lag=(.03, .06),  # s
     play=(0, .4))  # deg between the gears' teeth, each way
-ROUND = 1.5  # mm: how round a block's edges are
+ROUND = 1.5  # mm: how round a block's edges are. It is three boxes, each of them full size along one side only
+SMALLER = ROUND * (1 - np.eye(3))
 PADS = {"gripper": ([-.0129, -.0037, -.096], [.004, .005, .008]), "moving_jaw_so101_v1": ([-.0114, -.0745, .0225], [.004, .008, .005])}  # the fingertips: where, and half their size (m)
 HEEL = 30, 36  # mm: how low the level hand gets, by its tip, before it rests on the desk itself
 SHUT, SHUTS = -20, -10  # mm: what the jaws are told to squeeze, and any goal below the second one means that too
@@ -188,8 +189,8 @@ class Bench(table.Table):
             body = spec.body(t.name)
             for g in list(body.geoms):
                 spec.delete(g)
-            for k, less in enumerate(([0, ROUND, ROUND], [ROUND, 0, 0])):
-                body.add_geom(name=f"{t.name}{k}", type=box, size=(self.size / 2 - less) / 1000, mass=np.prod(self.size) / 2e6, condim=4, solref=[.004, 1], solimp=[.98, .99, .001, .5, 2], group=3)
+            for k, less in enumerate(SMALLER):
+                body.add_geom(name=f"{t.name}{k}", type=box, size=(self.size / 2 - less) / 1000, mass=np.prod(self.size) / 3e6, condim=4, solref=[.004, 1], solimp=[.98, .99, .001, .5, 2], group=3)
             body.add_geom(name=f"{t.name}_seen", type=mujoco.mjtGeom.mjGEOM_MESH, meshname="block", mass=0, **seen)
             if self.white and rng.random() < .7:  # a domino's dots
                 dot = lambda x, y, r, c: body.add_geom(type=mujoco.mjtGeom.mjGEOM_CYLINDER, pos=[x, y, size[2] / 2], size=[r, .0002, 0], rgba=c, mass=0, **seen)
@@ -274,9 +275,8 @@ class Bench(table.Table):
 
     def tool(self):
         """Where the fixed finger's tip really is, how the gripper is turned (a matrix), its pitch and roll."""
-        R = self.d.xmat[self.jaws].reshape(3, 3).copy()
-        q = self._deg()
-        return self.tip(), R, float(np.degrees(np.arctan2(-R[2, 2] * -1, np.hypot(R[0, 2], R[1, 2])))), float(q[4])
+        R, tip = self.d.xmat[self.jaws].reshape(3, 3).copy(), self.tip()
+        return tip, R, float(np.degrees(np.arctan2(R[2, 2], -R[:2, 2] @ tip[:2] / np.hypot(*tip[:2])))), float(self._deg()[4])
 
     def lies(self, name="block"):
         """A block's middle (mm) and how it is turned: its long side, its narrow one, and up when it lies flat."""
@@ -286,7 +286,7 @@ class Bench(table.Table):
     def lowest(self, name="block"):
         """How far over the desk its lowest point is (mm)."""
         at, B = self.lies(name)
-        return at[2] - max(np.abs(B[2]) @ (self.size / 2 - less) for less in ([0, ROUND, ROUND], [ROUND, 0, 0]))
+        return at[2] - max(np.abs(B[2]) @ (self.size / 2 - less) for less in SMALLER)
 
     def touching(self, name="block"):
         """Which fingers touch it."""
@@ -338,7 +338,7 @@ class Bench(table.Table):
             hold = max(HOLD, L / 2, self.heel + 6) + rng.uniform(-1, 3)  # over its lower end
             z, tilt = hold + rng.uniform(20, 60), 90 + rng.uniform(-6, 2)
         q = self.hands.posed(hand, z, tilt, roll, opening)
-        if q is None or self.hands.hits(q):
+        if q is None or self.hands.hits(q) or skill == "grip" and abs(self.hands.hangs(at, 0, min((turn + 90 - side + 132) % 180 - 132, 46), W) + 5) > 3:  # one finger would be too high there
             return False
         # how far off the arm is from where it believes it is: joint offsets that amount to that here
         wrong = np.r_[rng.normal(0, e[0]), rng.normal(0, e[1]), rng.uniform(*e[2]), rng.normal(0, e[3]), rng.normal(0, e[4])] * (.4 if calm else 1)

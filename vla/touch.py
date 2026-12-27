@@ -8,6 +8,7 @@ import argparse
 import json
 import math
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -18,9 +19,20 @@ from torch import nn
 from torchvision.models import resnet18
 from torchvision.ops import FrozenBatchNorm2d
 
+import bench
+import demo
+import lessons
+from arm import read_arm
+from hands import Refused
+from policy import follow
+from skills import HZ
+from teacher import TICK, goal
+
 HERE = Path(__file__).parent
 CHUNK, WIDE, SEES = 15, 256, 2  # goals, 25 a second. Numbers for each spot or goal. Cameras
 UNITS = torch.tensor([10, 10, 10, 3, 4, 20.])  # what counts as much as what: mm, mm, mm, deg, deg, mm of the jaws
+FASTEST = 100  # deg/s
+STANDS = 23  # which of lessons.feel()'s numbers says that it is to stand a block up
 
 
 def layers(kind, n):
@@ -76,20 +88,62 @@ class Driver:
             return (self.net(x, torch.from_numpy(numbers).to(self.on)[None])[0].cpu() * UNITS).numpy()
 
 
+class Policy(Driver):
+    """For ../agent/server.py --policy, when that is a folder with a touch.pt. It has only ever driven the simulated arm."""
+    fingers = False
+    knows = '"grip", with the open hand over a flat block, and "stand", with one in the level hand over the place where it is to stand'
+
+    def __init__(self, folder, hands, now, net=None):
+        """now(): the newest pictures of the wrist's camera and of the one at the side (BGR). net: what it has learnt, if that is loaded already."""
+        if net is None:
+            super().__init__(folder)
+        else:
+            self.net, self.on = net, "cuda"
+        self.hands, self.now = hands, now
+
+    def pictures(self):
+        wrist, side = self.now()
+        return bench.cut(wrist, *bench.CUT), bench.cut(side, *bench.window(self.hands.kin.fk(read_arm(self.hands.bus))[0]), bench.AROUND[0])
+
+    def do(self, ask, say=print, about=(48, 25.5, 8.5), along=0):
+        """A skill for Hands. about: how big the block is (mm). along: how far beyond its middle to take it, towards the wrist's camera (mm)."""
+        hands, kin = self.hands, self.hands.kin
+        if ask not in lessons.MOST:
+            raise Refused(f"policy: it only knows {self.knows}")
+        if (ask == "stand") != bool(hands.holding()):
+            raise Refused("policy: it has to hold the block already" if ask == "stand" else "it is holding something: put that down first")
+        past, left = deque([demo.goal(hands)] * 4, maxlen=4), None
+        sent = deque([past[-1][:5]], maxlen=HZ // 5)
+        for _ in range(lessons.MOST[ask] // lessons.AGAIN):
+            now = demo.state(hands)
+            tip = kin.fk(now[:5])[0].copy()
+            if lessons.over(ask, now, past[-1], tip, left):
+                break
+            rows = self(0, None, self.pictures(), lessons.feel(kin, now, past[-1], past[0], ask, along, about))
+            goals = [goal(kin, row, past[-1]) for row in rows[:lessons.AGAIN]]
+            left = tip if left is None and goals[-1][5] > bench.SHUTS else left
+            yield from follow(hands, goals, TICK, bench.SHUTS, FASTEST, sent)
+            past.extend(np.r_[g[:5], bench.SHUT if g[5] < bench.SHUTS else g[5]] for g in goals)
+        else:
+            say(f"policy: it hadn't finished after {lessons.MOST[ask] * TICK:.0f} s")
+        hands.extra = np.zeros(5)
+
+
 class Lessons:
-    """All parts of some recordings. The pictures stay on the disk, and new parts can come in while it learns."""
+    """All parts of some recordings, or with NAME:stand only the lessons for that skill. The pictures stay on the disk, and new parts can come in while it learns."""
 
     def __init__(self, folders):
-        self.folders, self.parts, self.size = [HERE / "recordings" / f for f in folders], {}, 0
+        self.folders, self.parts, self.size = folders, {}, 0
         self.fresh()
 
     def fresh(self):
-        for folder in self.folders:
-            for f in sorted(folder.glob("*.npz")):
+        for folder, _, only in [f.partition(":") for f in self.folders]:
+            for f in sorted((HERE / "recordings" / folder).glob("*.npz")):
                 if f in self.parts or f.name.endswith(".tmp.npz"):
                     continue
                 with np.load(f) as z:
-                    self.parts[f] = z["numbers"], z["todo"], z["tries"], np.memmap(str(f)[:-4] + ".jpgs", np.uint8, "r")
+                    some = z["numbers"][:, STANDS] == (only == "stand") if only else slice(None)
+                    self.parts[f] = z["numbers"][some], z["todo"][some], z["tries"][some], np.memmap(str(f)[:-4] + ".jpgs", np.uint8, "r")
         self.numbers, self.todo, self.tries = [np.concatenate([p[k] for p in self.parts.values()]) for k in range(3)]
         self.of = np.concatenate([np.full(len(p[0]), i) for i, p in enumerate(self.parts.values())])
         self.jpgs, self.size = [p[3] for p in self.parts.values()], len(self.numbers)
@@ -131,24 +185,24 @@ def main():
     ap.add_argument("--batch", type=int, default=64)
     ap.add_argument("--rate", type=float, default=3e-4)
     args = ap.parse_args()
-    out = HERE / "runs" / (args.out or args.name[0])
+    out = HERE / "runs" / (args.out or args.name[0].partition(":")[0])
     out.mkdir(parents=True, exist_ok=True)
-    lessons = Lessons(args.name)
+    taught = Lessons(args.name)
     saved = torch.load(args.go_on / "touch.pt", map_location="cpu", weights_only=True) if args.go_on else None
-    scale = saved["scale"] if saved else torch.from_numpy(np.stack([lessons.numbers.mean(0), lessons.numbers.std(0) + .05]))
+    scale = saved["scale"] if saved else torch.from_numpy(np.stack([taught.numbers.mean(0), taught.numbers.std(0) + .05]))
     net = Touch(scale, not saved).cuda().to(memory_format=torch.channels_last)
     if saved:
         net.load_state_dict(saved["net"])
     groups = [dict(params=[p for q, p in net.named_parameters() if q.startswith("eyes") == eyes and p.requires_grad], lr=args.rate * (.3 if eyes else 1)) for eyes in (True, False)]
     opt = torch.optim.AdamW(groups, weight_decay=1e-2, fused=True)
     first, units, pool = [g["lr"] for g in groups], UNITS.cuda(), ThreadPoolExecutor(5)
-    print(f"{lessons.size} lessons, {sum(p.numel() for p in net.parameters()) / 1e6:.0f} million numbers to learn", flush=True)
+    print(f"{taught.size} lessons, {sum(p.numel() for p in net.parameters()) / 1e6:.0f} million numbers to learn", flush=True)
 
     def batch(i):
-        return np.stack([lessons.pictures(k) for k in i]), lessons.numbers[i], lessons.todo[i]
+        return np.stack([taught.pictures(k) for k in i]), taught.numbers[i], taught.todo[i]
 
     def draw():
-        return [pool.submit(batch, np.random.randint(0, lessons.size, args.batch // 4)) for _ in range(4)]
+        return [pool.submit(batch, np.random.randint(0, taught.size, args.batch // 4)) for _ in range(4)]
     net.train()
     t0, step, losses, ready = time.time(), 0, [], [draw() for _ in range(3)]
     while (share := (time.time() - t0) / 60 / args.minutes) < 1:
@@ -172,9 +226,9 @@ def main():
         if step % 200 == 0:
             each = (torch.stack(losses[-200:]).mean(0) * units).tolist()
             print(f"{time.strftime('%H:%M:%S')} step {step}, {torch.cuda.max_memory_reserved() / 1e9:.1f} GB, off by {torch.stack(losses[-200:]).mean():.4f}: " + " ".join(f"{e:.2f}" for e in each)
-                  + f" (mm, mm, mm, deg, deg, mm), {(time.time() - t0) / step * 1000:.0f} ms a step, {lessons.size} lessons, {args.minutes * (1 - share):.0f} minutes to go", flush=True)
+                  + f" (mm, mm, mm, deg, deg, mm), {(time.time() - t0) / step * 1000:.0f} ms a step, {taught.size} lessons, {args.minutes * (1 - share):.0f} minutes to go", flush=True)
         if step % 500 == 0:
-            lessons.fresh()
+            taught.fresh()
             keep(net, out, args)
     keep(net, out, args)
 
