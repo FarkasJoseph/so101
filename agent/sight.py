@@ -32,7 +32,7 @@ WRONG = 20  # mm at most between where a thing is and where it was thought to be
 WORDS = {*DESK, *ANY, *PAPER, *HAND, *ITSELF}  # what these mean SAM 3 has to know, all else is a thing
 ITEMS = .35  # of 1: how sure it has to be of an outline
 # How much speaks for a name counts as the log of the odds against something new: 0 is as good as new, and 3 is 20 to 1
-NEW, SPREAD = .68, .035  # of 1: how alike two looks at one thing are at least, as a rule, and how much more alike is one more of that
+NEW, SPREAD = .66, .035  # of 1: how alike two looks at one thing are at least, as a rule, and how much more alike is one more of that
 OFF, MOST = 6, 15  # mm: the same for how far its size is off, and from where on more doesn't count: something can hide a part of it
 LEARNS, KNOWN = .9, 5  # how sure it has to be of a thing to learn what it looks like, and from how much on it knows that look already
 EXAMPLES = 60  # of each thing at most
