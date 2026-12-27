@@ -1290,7 +1290,8 @@ class Robot:
             eye, found, bare = self.eye, names.all_round(self.last, self.eye), lambda places: [bool(names.bare[cell(*p)]) for p in places]
             for f in filter(self.opens, found):  # its rim seems to be further away than its foot, so that says best where it is
                 high, wide, long = sorted(names.size(f["name"]) or (f["high"], f["wide"], f["wide"]))
-                at = self.ring(f["x"], f["y"], wide, high)
+                was = next((t for t in self.desk.things.values() if t.get("open") and t["name"] == f["name"] and np.hypot(t["x"] - f["x"], t["y"] - f["y"]) < 50), f)
+                at = self.ring(was["x"], was["y"], wide, high)
                 f |= dict(x=at[0] if at else f["x"], y=at[1] if at else f["y"], long=long, wide=wide, high=high, open=True, rim=bool(at))
             rims, known = {f["name"] for f in found if f.get("rim")}, {t["name"] for t in self.desk.things.values() if t.get("open")}
             found = [f for f in found if not f.get("open") or f["rim"] or f["name"] not in rims and (f["whole"] or f["name"] not in known)]  # with the arm in front of the cup, the arm's own foot was taken for one
@@ -1399,7 +1400,12 @@ class Robot:
         arm = np.array([*(kin.d.xpos[[kin.m.body(b).id for b in CHAIN[1:]]] * 1000 - kin.origin), tip])
         arm = self.eye.pixel(np.concatenate([a + np.linspace(0, 1, 9)[:, None] * (b - a) for a, b in zip(arm, arm[1:])]))
         enough = .85 if np.linalg.norm(arm - self.eye.pixel([x, y, high / 2]), axis=1).min() < 150 else .8  # the arm may be in front of it
-        (sure, at), (again, there) = [eyes.ring(self.camera(), self.eye, (x, y), wide, .62 * wide, high) for _ in range(2)]
+        looks = []
+        for _ in range(2):
+            im = self.camera()
+            here, near = [eyes.ring(im, self.eye, (x, y), wide, .62 * wide, high, reach) for reach in (8, 60)]
+            looks.append(here if here[0] > .92 * near[0] else near)  # with things in it, other lines can fit about as well as its own
+        (sure, at), (again, there) = looks
         return tuple(((at + there) / 2).round(1).tolist()) if min(sure, again) > enough and np.hypot(*(at - there)) < 6 else None
 
     def reach(self, x, y, z, tilt=0, roll=-90):
