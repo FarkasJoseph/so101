@@ -31,6 +31,7 @@ from teacher import TICK, goal
 HERE = Path(__file__).parent
 CHUNK, WIDE, SEES = 15, 256, 2  # goals, 25 a second. Numbers for each spot or goal. Cameras
 UNITS = torch.tensor([10, 10, 10, 3, 4, 20.])  # what counts as much as what: mm, mm, mm, deg, deg, mm of the jaws
+SEEN, WORTH = torch.tensor([3, 3, 5, 5, 5, 5.]), .5  # the same for how the block is in the hand, which it learns to say too (Scene.truth()), and how much that counts beside the goals
 FASTEST = 100  # deg/s
 STANDS = 23  # which of lessons.feel()'s numbers says that it is to stand a block up
 
@@ -50,12 +51,12 @@ class Touch(nn.Module):
         self.feel = nn.Sequential(nn.Linear(len(scale[0]), WIDE), nn.GELU(), nn.Linear(WIDE, 2 * WIDE))
         self.think, self.thought = layers(nn.TransformerEncoderLayer, 2), nn.LayerNorm(WIDE)
         self.when, self.act = nn.Parameter(torch.randn(1, CHUNK, WIDE) * .02), layers(nn.TransformerDecoderLayer, 3)
-        self.say = nn.Sequential(nn.LayerNorm(WIDE), nn.Linear(WIDE, 6))
+        self.say, self.see = nn.Sequential(nn.LayerNorm(WIDE), nn.Linear(WIDE, 6)), nn.Linear(WIDE, len(SEEN))
         self.register_buffer("scale", torch.as_tensor(scale, dtype=torch.float32))
         self.register_buffer("photos", torch.tensor([[.485, .456, .406], [.229, .224, .225]]).view(2, 3, 1, 1))
 
     def forward(self, pictures, numbers):
-        """pictures: [n, cameras, 3, high, wide], from 0 to 1. Returns [n, CHUNK, 6], in UNITS."""
+        """pictures: [n, cameras, 3, high, wide], from 0 to 1. Returns the goals, [n, CHUNK, 6] in UNITS, and how the block is in the hand, in SEEN."""
         with torch.no_grad():
             x = self.edges(((pictures.flatten(0, 1) - self.photos[0]) / self.photos[1]).contiguous(memory_format=torch.channels_last))
         x = self.eyes(x)
@@ -67,7 +68,7 @@ class Touch(nn.Module):
         known, x = self.thought(x), self.when.expand(len(pictures), -1, -1)
         for layer in self.act:
             x = layer(x, known)
-        return self.say(x)
+        return self.say(x), self.see(known[:, 0])
 
 
 class Driver:
@@ -85,7 +86,9 @@ class Driver:
     def __call__(self, t, scene, pictures, numbers):
         x = torch.from_numpy(np.stack(pictures)[..., ::-1].copy()).to(self.on).permute(0, 3, 1, 2)[None] / 255
         with torch.inference_mode():
-            return (self.net(x, torch.from_numpy(numbers).to(self.on)[None])[0].cpu() * UNITS).numpy()
+            goals, seen = self.net(x, torch.from_numpy(numbers).to(self.on)[None])
+        self.truth = (seen[0].cpu() * SEEN).numpy()  # as it sees it
+        return (goals[0].cpu() * UNITS).numpy()
 
 
 class Policy(Driver):
@@ -143,10 +146,11 @@ class Lessons:
                     continue
                 with np.load(f) as z:
                     some = z["numbers"][:, STANDS] == (only == "stand") if only else slice(None)
-                    self.parts[f] = z["numbers"][some], z["todo"][some], z["tries"][some], np.memmap(str(f)[:-4] + ".jpgs", np.uint8, "r")
-        self.numbers, self.todo, self.tries = [np.concatenate([p[k] for p in self.parts.values()]) for k in range(3)]
+                    truth = z["truth"] if "truth" in z else np.full((len(z["todo"]), len(SEEN)), np.nan, np.float32)
+                    self.parts[f] = z["numbers"][some], z["todo"][some], truth[some], z["tries"][some], np.memmap(str(f)[:-4] + ".jpgs", np.uint8, "r")
+        self.numbers, self.todo, self.truth, self.tries = [np.concatenate([p[k] for p in self.parts.values()]) for k in range(4)]
         self.of = np.concatenate([np.full(len(p[0]), i) for i, p in enumerate(self.parts.values())])
-        self.jpgs, self.size = [p[3] for p in self.parts.values()], len(self.numbers)
+        self.jpgs, self.size = [p[4] for p in self.parts.values()], len(self.numbers)
 
     def pictures(self, i):
         _, _, *spans = self.tries[i]
@@ -192,14 +196,14 @@ def main():
     scale = saved["scale"] if saved else torch.from_numpy(np.stack([taught.numbers.mean(0), taught.numbers.std(0) + .05]))
     net = Touch(scale, not saved).cuda().to(memory_format=torch.channels_last)
     if saved:
-        net.load_state_dict(saved["net"])
+        net.load_state_dict(saved["net"], strict=False)
     groups = [dict(params=[p for q, p in net.named_parameters() if q.startswith("eyes") == eyes and p.requires_grad], lr=args.rate * (.3 if eyes else 1)) for eyes in (True, False)]
     opt = torch.optim.AdamW(groups, weight_decay=1e-2, fused=True)
     first, units, pool = [g["lr"] for g in groups], UNITS.cuda(), ThreadPoolExecutor(5)
     print(f"{taught.size} lessons, {sum(p.numel() for p in net.parameters()) / 1e6:.0f} million numbers to learn", flush=True)
 
     def batch(i):
-        return np.stack([taught.pictures(k) for k in i]), taught.numbers[i], taught.todo[i]
+        return np.stack([taught.pictures(k) for k in i]), taught.numbers[i], taught.todo[i], taught.truth[i]
 
     def draw():
         return [pool.submit(batch, np.random.randint(0, taught.size, args.batch // 4)) for _ in range(4)]
@@ -211,22 +215,23 @@ def main():
             g["lr"] = lr * min(step / 300, .02 + .98 * (1 + math.cos(math.pi * share)) / 2)
         parts = [f.result() for f in ready.pop(0)]
         ready.append(draw())
-        x, numbers, todo = [torch.from_numpy(np.concatenate(p)).pin_memory().cuda(non_blocking=True) for p in zip(*parts)]
+        x, numbers, todo, truth = [torch.from_numpy(np.concatenate(p)).pin_memory().cuda(non_blocking=True) for p in zip(*parts)]
         x = another_light(x.flip(-1).permute(0, 1, 4, 2, 3).half() / 255)
         numbers = numbers + torch.randn_like(numbers) * scale[1].cuda() * .02
         with torch.autocast("cuda", torch.bfloat16):
-            said = net(x, numbers)
-        off = (said.float() - todo / units).abs()
-        loss = off.mean()
+            said, seen = net(x, numbers)
+        known = truth.isfinite()  # the oldest lessons don't have it
+        off, blind = (said.float() - todo / units).abs(), (seen.float() - truth.nan_to_num() / SEEN.cuda()).abs() * known
+        loss = off.mean() + WORTH * blind.sum() / known.sum().clamp(1)
         opt.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(net.parameters(), 1)
         opt.step()
-        losses.append(off.detach().mean((0, 1)))
+        losses.append(torch.cat([off.detach().mean((0, 1)), blind.detach().sum(0) / known.sum(0)]))
         if step % 200 == 0:
-            each = (torch.stack(losses[-200:]).mean(0) * units).tolist()
-            print(f"{time.strftime('%H:%M:%S')} step {step}, {torch.cuda.max_memory_reserved() / 1e9:.1f} GB, off by {torch.stack(losses[-200:]).mean():.4f}: " + " ".join(f"{e:.2f}" for e in each)
-                  + f" (mm, mm, mm, deg, deg, mm), {(time.time() - t0) / step * 1000:.0f} ms a step, {taught.size} lessons, {args.minutes * (1 - share):.0f} minutes to go", flush=True)
+            each = torch.stack(losses[-200:]).nanmean(0).cpu()
+            print(f"{time.strftime('%H:%M:%S')} step {step}, {torch.cuda.max_memory_reserved() / 1e9:.1f} GB, off by {each[:6].mean():.4f}: " + " ".join(f"{e:.2f}" for e in each[:6] * UNITS)
+                  + " (mm, mm, mm, deg, deg, mm), the block by " + " ".join(f"{e:.1f}" for e in each[6:] * SEEN) + f" (deg, deg, mm, ...), {(time.time() - t0) / step * 1000:.0f} ms a step, {taught.size} lessons, {args.minutes * (1 - share):.0f} minutes to go", flush=True)
         if step % 500 == 0:
             taught.fresh()
             keep(net, out, args)

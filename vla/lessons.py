@@ -68,10 +68,10 @@ class Teach:
 
 def attempt(b, rng, drive, shows=None, bumps=0., film=None, every=EVERY):
     """One try from where bench.begin() has set it up. drive(tick, scene, pictures, numbers): rows as teacher.chunk() has them. shows: a list that gets what is to be learnt from
-    this: (pictures, numbers, what the teacher would do). bumps: how often in a tick something pushes the hand off its way. every: ticks from one picture to the next, 0 for none.
+    this: (pictures, numbers, what the teacher would do, how the block really is). bumps: how often in a tick something pushes the hand off its way. every: ticks from one picture to the next, 0 for none.
     Returns whether it went well."""
     late, lag = int(rng.integers(1, 4)), max(1, round(b.late / TICK))
-    past, seen, plan, k, home, left = [b.told.copy()] * 12, [], None, 0, 0, None
+    past, seen, plan, k, home, rests, left = [b.told.copy()] * 12, [], None, 0, 0, 0, None
     jolt = np.zeros(6), 0
     for t in range(MOST[b.skill]):
         if every and ((t + late) % every == 0 or plan is None):
@@ -82,7 +82,8 @@ def attempt(b, rng, drive, shows=None, bumps=0., film=None, every=EVERY):
         now = b.joints() + rng.normal(0, .05, 6)
         numbers, tip = feel(b.kin, now, past[-1], past[-4], b.skill, b.along, b.about), b.kin.fk(now[:5])[0].copy()
         if shows is not None and any(due == t for due, _ in seen):
-            shows.append((fresh[-1], numbers, teacher.chunk(Scene(b, pending(b, past, lag)))))
+            scene = Scene(b, pending(b, past, lag))
+            shows.append((fresh[-1], numbers, teacher.chunk(scene), scene.truth()))
         if plan is None or k == AGAIN:
             plan, k, base = drive(t, Scene(b, pending(b, past, lag)), fresh[-1] if fresh else None, numbers), 0, b.told.copy()
         to = goal(b.kin, plan[k], base)
@@ -95,7 +96,8 @@ def attempt(b, rng, drive, shows=None, bumps=0., film=None, every=EVERY):
         past, seen, k = [*past[1:], b.told.copy()], seen[-3:], k + 1
         left = tip if left is None and b.told[5] > bench.SHUTS else left
         home = home + 1 if over(b.skill, now, b.told, tip, left) else 0
-        if home > 5:
+        rests = rests + 1 if keeps(b.skill, plan) else 0
+        if home > 5 or rests > 15:
             break
     ok = b.well()
     if film is not None:
@@ -119,6 +121,11 @@ def over(skill, now, told, tip, left):
     if skill == "grip":
         return told[5] <= bench.SHUTS and now[5] > 8 and tip[2] > teacher.UP - 6
     return left is not None and np.linalg.norm(tip - left) > bench.FAR - 15
+
+
+def keeps(skill, plan):
+    """Whether it means to go on holding what it holds, over the desk: it can't bring that upright there."""
+    return skill == "stand" and plan[:, 5].max() <= bench.SHUTS and np.abs(plan[:, :5]).max() < 1.5
 
 
 class ByHand:
@@ -263,7 +270,7 @@ def make(args):
     done = {s: [0, 0] for s in MOST}
     while time.time() < end and sum(f.stat().st_size for f in out.iterdir()) < args.gb * 1e9:
         part = f"{args.part}_{len([*out.glob(f'{args.part}_*.npz')]):04d}"
-        rng, jpegs, rows, rolls, tries, at = np.random.default_rng([args.seed, args.part, len([*out.glob(f'{args.part}_*.npz')])]), [], [], [], [], 0
+        rng, jpegs, rows, rolls, truths, tries, at = np.random.default_rng([args.seed, args.part, len([*out.glob(f'{args.part}_*.npz')])]), [], [], [], [], [], 0
         for _ in range(2):
             wait(args.spare)
             b = bench.Bench(rng)
@@ -278,18 +285,18 @@ def make(args):
                 ok = attempt(b, rng, drive, shows, bumps=.03 if rng.random() < .5 else 0, every=every)
                 done[skill][0] += ok
                 done[skill][1] += 1
-                for ims, numbers, todo in shows:
+                for ims, numbers, todo, truth in shows:
                     spans = []
                     for im in ims:
                         jpg = cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, 88])[1].tobytes()
                         jpegs.append(jpg)
                         spans += [at, len(jpg)]
                         at += len(jpg)
-                    rows.append(numbers), rolls.append(todo), tries.append((n, ok, *spans))
+                    rows.append(numbers), rolls.append(todo), truths.append(truth), tries.append((n, ok, *spans))
                 n += 1
             b.close()
         (out / f"{part}.jpgs").write_bytes(b"".join(jpegs))
-        np.savez(out / f"{part}.tmp.npz", numbers=np.array(rows, np.float32), todo=np.array(rolls, np.float32), tries=np.array(tries, np.int64))
+        np.savez(out / f"{part}.tmp.npz", numbers=np.array(rows, np.float32), todo=np.array(rolls, np.float32), truth=np.array(truths, np.float32), tries=np.array(tries, np.int64))
         (out / f"{part}.tmp.npz").rename(out / f"{part}.npz")
         print(time.strftime("%H:%M:%S"), part, len(rows), "lessons,", ", ".join(f"{s} {a} of {b}" for s, (a, b) in done.items()), flush=True)
 
