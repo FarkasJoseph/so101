@@ -399,6 +399,8 @@ class Robot:
         self.orders, self.stopped_at, self.glanced = [], 0, 0  # what somebody has said to it, and when. When they have stopped it last, and when brain.py has last looked
         self.desk, self.heard, self.seer = Desk(), overhear(bus), copy.copy(kin)  # for brain.py: what lies there, and the arm's angles and maths for another thread
         self.seer.d, self.side = mujoco.MjData(kin.m), getattr(args, "side", None) is not None and Webcam(args.side)
+        beside = self.file.with_name("side.json")  # where that camera stands, if somebody has worked it out
+        self.side_eye = eyes.Eye(*json.loads(beside.read_text()).values()) if self.side and beside.exists() else None
         bus.sync_read("Present_Position", num_retry=3)
         self.past = deque(maxlen=50)  # those angles in the last second, and when
         threading.Thread(target=self.remember, daemon=True).start()
@@ -1290,10 +1292,13 @@ class Robot:
         """What it believes and does, and the newest pictures with that drawn on them. For another thread: it asks neither the servos nor the arm's own maths."""
         when, self.glanced = self.taken(), time.time()
         q, self.seer.offsets = min([*self.past], key=lambda p: abs(p[0] - when))[1], self.hands.kin.offsets
-        wrist = eyes.carried(self.sits, self.seer.fk(q)[0].copy(), self.seer.d.xmat[self.seer.gripper].reshape(3, 3).copy(), self.eye.desk)
-        views = [(im, eye) for im, eye in zip(self.shots(), (self.eye, wrist, None)) if im is not None]
-        said = dict(orders=self.orders, stopped=self.halted, desk=self.desk.text(), learnt=self.notebook(), holds=(" and ".join(t["name"] or "something" for t in self.desk.held) or "something") * bool(self.hands.held), said=[*self.said])
-        return [json.dumps(said), *[jpeg(cv2.resize(self.desk.draw(im, eye) if eye else im, (768, 432), interpolation=cv2.INTER_AREA), 80) for im, eye in views]]
+        tip = self.seer.fk(q)[0].copy()
+        wrist = eyes.carried(self.sits, tip, self.seer.d.xmat[self.seer.gripper].reshape(3, 3).copy(), self.eye.desk)
+        shots = self.shots()
+        views = [(im, eye) for im, eye in zip(shots, (self.eye, wrist, None)) if im is not None]
+        near = [im for im in [self.side_eye and eyes.close_up(shots[2], self.side_eye, tip)] if im is not None]
+        said = dict(orders=self.orders, stopped=self.halted, desk=self.desk.text(), learnt=self.notebook(), holds=(" and ".join((t["name"] or "something") + ", upright on the desk" * bool(t.get("up")) for t in self.desk.held) or "something") * bool(self.hands.held), said=[*self.said])
+        return [json.dumps(said), *[jpeg(cv2.resize(self.desk.draw(im, eye) if eye else im, (768, 432), interpolation=cv2.INTER_AREA), 80) for im, eye in views], *[jpeg(im, 85) for im in near]]
 
     def film(self):
         while True:

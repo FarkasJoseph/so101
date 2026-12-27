@@ -1,5 +1,5 @@
-def stand_up(name, thing=None, to=None, swing=None, gap=0, lean=0):
-    "Stands a long thing that lies on the desk, like a glue stick or a domino, up on its end: at a bare place that it looks for, or at to=(x, y) mm, 28 to 39 cm from the base: look_around() says where there is room. thing: how the one that is meant lies, by outlines() or look_closer(). swing: 1 or -1 to come in from the arm's left or right, away from what stands there. lean: deg that it holds it further back towards the arm than upright as it lets go. gap: only for topple_row(), how far to go on if one stands there already. Returns whether it stands."
+def stand_up(name, thing=None, to=None, swing=None, gap=0, lean=0, stay=False):
+    "Stands a long thing that lies on the desk, like a glue stick or a domino, up on its end: at a bare place that it looks for, or at to=(x, y) mm, 28 to 39 cm from the base: look_around() says where there is room. thing: how the one that is meant lies, by outlines() or look_closer(). swing: 1 or -1 to come in from the arm's left or right, away from what stands there. lean: deg that it holds it further back towards the arm than upright as it lets go. gap: only for topple_row(), how far to go on if one stands there already. stay: ends once it stands there but is still held, and returns what leave_standing() has to know. Returns whether it stands."
     import numpy as np
     o = thing or outline(name)
     if o["high"] > o["long"]:
@@ -72,16 +72,5 @@ def stand_up(name, thing=None, to=None, swing=None, gap=0, lean=0):
             raise RuntimeError(f"there is no room to stand the {name} up: something is there already")
         x, y = far * np.cos(way), far * np.sin(way)
         reach(x, y, 110, 90 + lean)
-    jaws(wide + 15)  # not more, for its neighbours in a row
-    reach(x, y, low + 1, 90 + lean)
-    back = max(np.hypot(x, y) - 14, 275) / np.hypot(x, y)
-    if back < 1: reach(x * back, y * back, low + 1, 90 + lean)  # straight back first, or the fingertips brush what stands behind it
-    reach(x * back, y * back, 110, 90 + lean)
-
-    for r in (min(230, far - 75), min(far - 40, 290)):  # from right above, it wouldn't hide any of the desk
-        reach(r * np.cos(way), r * np.sin(way), 130)
-        stands, = stands_at([(x, y)], name, o)
-        if stands:
-            break
-    print(f"the {name} " + ("stands" if stands else "has fallen over, or can't be seen to stand"))
-    return place * stands
+    held = dict(name=name, o=o, x=x, y=y, low=low, wide=wide, lean=lean)
+    return held if stay else place * leave_standing(**held)

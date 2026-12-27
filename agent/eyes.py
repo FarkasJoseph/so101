@@ -107,6 +107,21 @@ def ring(im, eye, near, rim, foot, high, reach=60):
     return float(sure.max()), best
 
 
+def close_up(im, eye, tip):
+    """The part of the side camera's picture around the fingertips (mm), twice as large, with a thin plumb line on either side of them: so one sees whether something leans.
+    None if they aren't in the picture."""
+    u, v = eye.pixel(tip)
+    if not (0 < u < eye.size[0] and 0 < v < eye.size[1]):
+        return None
+    left, top = [int(np.clip(at - size / 2, 0, full - size)) for at, size, full in ((u, 400, eye.size[0]), (v, 300, eye.size[1]))]
+    im = cv2.resize(im[top:top + 300, left:left + 400], None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    for beside in (-32, 32):  # mm
+        ends = eye.pixel([[*(tip[:2] + beside * eye.R[:2, 0]), level(eye.desk, *tip[:2]) + z] for z in (0, 75)])
+        a, b = [tuple(int(round(p)) for p in 2 * (end - (left, top))) for end in ends]
+        cv2.line(im, a, b, (0, 235, 255), 1, cv2.LINE_AA)
+    return im
+
+
 def sheet(pictures, times, near=False):
     """Six pictures by the same camera on one sheet, in time from left to right, three in a row, each with its time (s). near: only the part around what moves at first."""
     h, w = pictures[0].shape[:2]

@@ -88,7 +88,7 @@ def lay(x, y, turn=0):
     feel(x, y, 5, 0, roll)
     jaws(min(wide + 12, 66))
     reach(x, y, 90, 0, roll)
-    now = [desk.add({k: v for k, v in t.items() if k not in ("rel", "dx", "dy")} | dict(x=x + t["dx"], y=y + t["dy"], turn=turn, beside=[])) for t in desk.held]
+    now = [desk.add({k: v for k, v in t.items() if k not in ("rel", "dx", "dy", "up")} | dict(x=x + t["dx"], y=y + t["dy"], turn=turn, beside=[])) for t in desk.held]
     desk.held = []
     print(f"let go of it. It lies there as number {' and '.join(map(str, now))} now")
 
@@ -121,8 +121,8 @@ def into(n):
     print(f"let go over number {n}")
 
 
-def stand(n, x, y, lean=0):
-    "Takes number n, which lies flat, and stands it up on its end at (x, y), its broad side to the arm. That works 28 to 35.5 cm out. The hand comes from the arm's side, so what stands there already has to be further out. lean: how many deg the hand holds its top back towards the arm as it lets go, or away from it if that is below 0: for when it tips over then."
+def stand(n, x, y, lean=0, careful=False):
+    "Takes number n, which lies flat, and stands it up on its end at (x, y), its broad side to the arm. That works 28 to 35.5 cm out. The hand comes from the arm's side, so what stands there already has to be further out. lean: how many deg the hand holds its top back towards the arm as it lets go, or away from it if that is below 0: for when it tips over then. careful=True: it ends there, still holding it, so that you can look whether it is upright and clear of the others. Then tilt() or let_go()."
     empty()
     t, = closely(n)
     if not t["name"]:
@@ -141,19 +141,49 @@ def stand(n, x, y, lean=0):
         lay(*free(t["x"], t["y"], bearing(x, y)), bearing(x, y))
         n = max(desk.things)
         t, = closely(n)
-    stood = None
+    up = None
     try:
-        stood = stand_up(t["name"], t, (x, y), swing=-1, lean=lean)
+        up = stand_up(t["name"], t, (x, y), swing=-1, lean=lean, stay=True)
     finally:  # it may also be broken off on the way
         if hands.held:
-            desk.held = [desk.things.pop(n) | dict(rel=90, dx=0, dy=0)]
-    if not stood:
-        desk.things.pop(n)  # it lies over there now
-        survey()
+            desk.held = [desk.things.pop(n) | dict(rel=90, dx=0, dy=0, up=up and up | dict(n=n))]
+    if careful:
+        return print("it stands on the desk there, and is still held")
+    let_go()
+
+
+def tilt(deg):
+    "Turns the top of what stand(careful=True) still holds by that many deg towards the arm, or away from it if that is below 0, and sets it down on the desk again."
+    up = hands.holding() and desk.held and desk.held[0].get("up")
+    if not up:
+        raise RuntimeError("it holds nothing that stands on the desk")
+    up["lean"] += deg
+    reach(up["x"], up["y"], up["low"] + 12, 90 + up["lean"])
+    up["low"] = sink(max(up["o"]["long"] / 2, 41.5) - 4)
+
+
+def let_go():
+    "Opens the jaws where they are. What stand(careful=True) holds upright it leaves standing: it backs off straight, and looks whether it stands."
+    if not hands.holding():
+        raise RuntimeError("it holds nothing")
+    t = desk.held[0] if desk.held else {}
+    if not t.get("up"):
+        jaws(min(hands.width() + 12, 66))
+        desk.held = []
+        return print("let go of it")
+    up = t["up"]
+    n, x, y = up.pop("n"), up["x"], up["y"]
+    try:
+        stands = leave_standing(**up)
+    finally:
+        if not hands.held:
+            desk.held = []
+    if stands:
+        desk.things[n] = {k: v for k, v in t.items() if k not in ("rel", "dx", "dy", "up")} | dict(x=x, y=y, turn=bearing(x, y) + 90, stands=True, whole=True, beside=[])
+    survey()  # the hand is still over there
+    if not stands:
         fell = [float(np.hypot(o["x"], o["y"]) - np.hypot(x, y)) for o in desk.things.values() if o["name"] == t["name"] and not o.get("stands") and np.hypot(o["x"] - x, o["y"] - y) < 60]
         raise RuntimeError("it has fallen over there, or can't be seen to stand" + (f". It fell {'away from' if fell[0] > 0 else 'towards'} the arm" if fell and abs(fell[0]) > 12 else ""))
-    desk.things[n] = t | dict(x=x, y=y, turn=bearing(x, y) + 90, stands=True, whole=True, beside=[])
-    survey()  # the hand is still over there
 
 
 def nudge(n, dx, dy):
