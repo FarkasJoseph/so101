@@ -31,7 +31,7 @@ from teacher import TICK, goal
 HERE = Path(__file__).parent
 CHUNK, WIDE, SEES = 15, 256, 2  # goals, 25 a second. Numbers for each spot or goal. Cameras
 UNITS = torch.tensor([10, 10, 10, 3, 4, 20.])  # what counts as much as what: mm, mm, mm, deg, deg, mm of the jaws
-SEEN, WORTH = torch.tensor([3, 3, 5, 5, 5, 5.]), .5  # the same for how the block is in the hand, which it learns to say too (Scene.truth()), and how much that counts beside the goals
+SEEN, WORTH = torch.tensor([3, 3, 5, 5, 5, 5.]), 1  # the same for how the block is in the hand, which it learns to say too (Scene.truth()), and how much that counts beside the goals
 FASTEST = 100  # deg/s
 STANDS = 23  # which of lessons.feel()'s numbers says that it is to stand a block up
 
@@ -94,7 +94,8 @@ class Driver:
 class Policy(Driver):
     """For ../agent/server.py --policy, when that is a folder with a touch.pt. It has only ever driven the simulated arm."""
     fingers = False
-    knows = '"grip", with the open hand over a flat block, and "stand", with one in the level hand over the place where it is to stand'
+    knows = """"grip", with the open hand 3 to 8 cm over a flat block, "grip by the end", so that it can be stood up afterwards, and "stand", with
+                         one upright in the level hand, up to 6 cm over the place where it is to stand"""
 
     def __init__(self, folder, hands, now, net=None):
         """now(): the newest pictures of the wrist's camera and of the one at the side (BGR). net: what it has learnt, if that is loaded already."""
@@ -108,11 +109,13 @@ class Policy(Driver):
         wrist, side = self.now()
         return bench.cut(wrist, *bench.CUT), bench.cut(side, *bench.window(self.hands.kin.fk(read_arm(self.hands.bus))[0]), bench.AROUND[0])
 
-    def do(self, ask, say=print, about=(48, 25.5, 8.5), along=0):
-        """A skill for Hands. about: how big the block is (mm). along: how far beyond its middle to take it, towards the wrist's camera (mm)."""
+    def do(self, ask, say=print, about=(48, 25.5, 8.5)):
+        """A skill for Hands. about: how big the block is (mm)."""
         hands, kin = self.hands, self.hands.kin
+        ask, end, _ = ask.partition(" by the end")
         if ask not in lessons.MOST:
             raise Refused(f"policy: it only knows {self.knows}")
+        along = max(0, bench.HOLD - about[0] / 2) if end else 0  # mm beyond its middle, towards the wrist's camera
         if (ask == "stand") != bool(hands.holding()):
             raise Refused("policy: it has to hold the block already" if ask == "stand" else "it is holding something: put that down first")
         past, left, rests = deque([demo.goal(hands)] * 4, maxlen=4), None, 0
@@ -245,8 +248,12 @@ def main():
 
 def keep(net, out, args):
     torch.save(dict(net=net.state_dict(), scale=net.scale.cpu()), out / "touch.tmp")
-    (out / "touch.tmp").replace(out / "touch.pt")
     (out / "from.json").write_text(json.dumps(vars(args) | dict(go_on=str(args.go_on)), default=str))
+    for _ in range(60):
+        try:
+            return (out / "touch.tmp").replace(out / "touch.pt")
+        except PermissionError:  # somebody is just reading the old one
+            time.sleep(1)
 
 
 if __name__ == "__main__":

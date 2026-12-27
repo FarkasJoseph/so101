@@ -119,7 +119,7 @@ def sheet(film, says):
 def over(skill, now, told, tip, left):
     """Whether the skill has come to its end, by what the arm itself knows. tip: where it believes its fingertip to be. left: where that was when it let go, or None."""
     if skill == "grip":
-        return told[5] <= bench.SHUTS and now[5] > 8 and tip[2] > teacher.UP - 6
+        return told[5] <= bench.SHUTS and now[5] > 8 and tip[2] > teacher.UP - 12
     return left is not None and np.linalg.norm(tip - left) > bench.FAR - 15
 
 
