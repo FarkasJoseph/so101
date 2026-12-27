@@ -3,6 +3,8 @@ changed. draw() puts it on top of a picture, so that whoever sees that also sees
 
 Places are mm in the arm's work frame: x ahead of its base, y to its left. turn: the direction of a thing's long side, deg from x towards y.
 """
+import collections
+
 import cv2
 import numpy as np
 
@@ -48,6 +50,11 @@ class Desk:
         self.things, self.held, self.n = {}, [], 0  # held: what it has in its jaws, as it lay before
         self.near = None  # where the wrist's camera has looked last, and when: (x, y, s)
         self.further = None  # how much further out than it was thought to be the camera at the side has just seen something stand (mm)
+        self.went = collections.deque(maxlen=8)  # the last of those, of what the hand has set down there
+
+    def astray(self):
+        """How much further out than the hand thinks things come to stand (mm). Below 0: nearer. The arm hangs a little in its joints, and its servos don't feel that."""
+        return float(np.median(self.went or [0]))
 
     def add(self, thing):
         self.n += 1

@@ -1,5 +1,5 @@
-def pour_cup(cup="clear plastic cup", wide=91, high=77, deg=None, at=None, held=False):
-    "Pours out what is in the nearest open cup, onto the desk at deg to the arm's left, by itself onto a bare place, and stands the empty cup up on the arm's right, with bare desk all round it, where nothing knocks against it. Holds it by the far side of its rim, tips it toward the base and shakes it."
+def pour_cup(cup="clear plastic cup", wide=91, high=77, deg=None, at=None, held=False, look=True):
+    "Pours out what is in the nearest open cup, onto the desk at deg to the arm's left, by itself onto a bare place, and stands the empty cup up on the arm's right, with bare desk all round it, where nothing knocks against it. Holds it by the far side of its rim, tips it toward the base and shakes it. Returns where it stands now, (x, y) mm. look=False: without a look whether it does."
     if not held:
         at = cup_at(cup, high) if at is None else np.array(at, float)
         if np.hypot(*at) > 268:  # its far rim is out of reach then
@@ -28,7 +28,9 @@ def pour_cup(cup="clear plastic cup", wide=91, high=77, deg=None, at=None, held=
     print("the cup stands. That was", feel(*pol(r, way, g), roll=0), "mm early")
     jaws(22)
     reach(*pol(r, way, high + 50), roll=0)
-    stow()  # the hand hid the cup from the camera
-    off = np.hypot(*(cup_at(cup, high) - (x, y)))
-    if off > 60:
-        raise RuntimeError(f"the cup isn't where I stood it, but {off:.0f} mm away: it slipped out of the jaws on the way")
+    if look:
+        stow()  # the hand hid the cup from the camera
+        off = np.hypot(*(cup_at(cup, high) - (x, y)))
+        if off > 60:
+            raise RuntimeError(f"the cup isn't where I stood it, but {off:.0f} mm away: it slipped out of the jaws on the way")
+    return x, y
