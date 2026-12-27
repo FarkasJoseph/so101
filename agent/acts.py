@@ -3,6 +3,7 @@ plain words if that didn't work. None decides what comes next. server.py runs th
 """
 
 LEANS = 3.5  # deg: what leans more than that as the jaws open often falls over. Under 4 deg 3 of 33 dominoes did on film, from 4 to 7 deg 8 of 18, and beyond that all 8
+ABOVE = 16  # mm over the desk: from there the small model sets a thing down by its eyes. The real hand hangs lower than its servos say, so by them alone it presses the thing on the desk, and that springs as the jaws open
 
 
 def numbered(n):
@@ -179,7 +180,7 @@ def stand(n, x, y, lean=0, careful=False):
             t, = closely(n)
         up = missed = None
         try:
-            up = stand_up(t["name"], t, (x, y), swing=-1, lean=lean, stay=True)
+            up = stand_up(t["name"], t, (x, y), swing=-1, lean=lean, stay=True, over=0 if lean or careful else ABOVE)
         except Exception as no:
             if again or hands.held:
                 raise

@@ -1,5 +1,5 @@
-def stand_up(name, thing=None, to=None, swing=None, gap=0, lean=0, stay=False):
-    "Stands a long thing that lies on the desk, like a glue stick or a domino, up on its end: at a bare place that it looks for, or at to=(x, y) mm, 28 to 39 cm from the base: look_around() says where there is room. thing: how the one that is meant lies, by outlines() or look_closer(). swing: 1 or -1 to come in from the arm's left or right, away from what stands there. lean: deg that it holds it further back towards the arm than upright as it lets go. gap: only for topple_row(), how far to go on if one stands there already. stay: ends once it stands there but is still held, and returns what leave_standing() has to know. Returns whether it stands."
+def stand_up(name, thing=None, to=None, swing=None, gap=0, lean=0, stay=False, over=0):
+    "Stands a long thing that lies on the desk, like a glue stick or a domino, up on its end: at a bare place that it looks for, or at to=(x, y) mm, 28 to 39 cm from the base: look_around() says where there is room. thing: how the one that is meant lies, by outlines() or look_closer(). swing: 1 or -1 to come in from the arm's left or right, away from what stands there. lean: deg that it holds it further back towards the arm than upright as it lets go. gap: only for topple_row(), how far to go on if one stands there already. stay: ends once it stands there but is still held, and returns what leave_standing() has to know. over: so many mm over the desk it ends then, if a small model can set such a thing down from there. Returns whether it stands."
     import numpy as np
     o = thing or outline(name)
     if o["high"] > o["long"]:
@@ -74,7 +74,7 @@ def stand_up(name, thing=None, to=None, swing=None, gap=0, lean=0, stay=False):
                 raise
             side = 2 * way - side
     reach(x, y, 110, 90 + lean)
-    want, place = o["long"] / 2 + off - 4, 1
+    want, place = o["long"] / 2 + off - 4 + over * learnt("stand", o), 1
     while (low := sink(want)) > want + 25:  # it came down on something. Held askew the fingers are up to 15 mm higher
         reach(x, y, 110, 90 + lean)
         far, place = far - gap, place + 1
