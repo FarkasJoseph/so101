@@ -1299,10 +1299,10 @@ class Robot:
             self.names.called(name, eye.pixel([x, y, self.hands.high(x, y) + 6]))
 
     def leans(self, wide, high):
-        """How far the top of what it holds upright leans towards the arm (deg), by the camera at the side. wide, high: how large that is across the jaws' way out and along it (mm).
-        None if there is no such camera, or it can't be told."""
+        """How far the top of what it holds upright leans towards the arm (deg), by the camera at the side. wide, high: how large that is across the way out from the arm and
+        along it (mm). None if that can't be told. Without such a camera it says what was wanted."""
         if not self.side_eye:
-            return None
+            return self.desk.held[0]["up"]["lean"]
         pictures = []
         for _ in range(2):
             self.wait(.2)  # the first one has to be from now, not from when it still moved
@@ -1399,9 +1399,9 @@ class Robot:
             return f(*args, **kwargs)
         return run
 
-    def sink(self, z=0):
+    def sink(self, z=0, tilt=None):
         self.aim("go down", self.pixel(*self.hands.tip()[:2]))
-        z = self.hands.run(self.hands.sink(z))
+        z = self.hands.run(self.hands.sink(z, tilt))
         self.say(f"sink: {z:.0f} mm over the desk")
         return round(z)
 

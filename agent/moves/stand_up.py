@@ -20,7 +20,7 @@ def stand_up(name, thing=None, to=None, swing=None, gap=0, lean=0, stay=False):
         try:
             jaws(o["wide"] + 17)
             reach(*(middle + 3.5 * shut), 60, 0, roll)  # the finger that stays still comes down 5 mm beside it, the other one 12: pushed any further by its end, it would turn
-            low = sink(0)  # until it feels the desk: closed a few mm higher, the jaws squeeze a flat thing out from between them
+            low = sink(0, 0)  # until it feels the desk: closed a few mm higher, the jaws squeeze a flat thing out from between them
             wide = jaws(0) if low < o["high"] else 0
             reach(*middle, 90, 0, roll)
             if not wide:

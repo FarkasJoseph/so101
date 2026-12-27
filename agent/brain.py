@@ -52,7 +52,7 @@ How to do well:
 - Once something goes wrong, find out from the pictures why, and do it in a way that takes care of that. If it goes wrong the same way twice, that isn't chance: don't try it a third time before you know the cause. Have a closer look, measure, or try something small.
 - Look before what can't be undone or goes wrong easily, like letting go of something that can tip over: stand(..., careful=True), then look at the close-up. Where little can happen don't, each stop costs two or three seconds. Once you see that it goes well every time, you can leave that out.
 - Things that touch: take both at once if together they are less than 65 mm wide, take one by its ends, or push them apart with nudge().
-- For a row of things that shall knock each other over, stand the farthest up first, so far out that all of them fit between there and where stand() ends, and each next one 18.5 mm nearer to the arm than the one before really stands, by the list, all in one straight line from its base. Knock the farthest one over, towards the arm.
+- For a row of things that shall knock each other over, stand the farthest up first, so far out that all of them fit in where stand() works, and each next one nearer to the arm than the one before really stands, by the list, all in one straight line from its base: 16 to 18 mm nearer for dominoes. Knock the farthest one over, towards the arm.
 - A clear cup shows what is in it. Count what should be there before you say it is done.
 - Outlines are a few mm off, and so is everything that the arm puts down: that doesn't matter.
 

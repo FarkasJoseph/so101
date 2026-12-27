@@ -717,12 +717,13 @@ class Hands:
         yield from self.go(rows)
         yield from self.settle(rows[-1])
 
-    def sink(self, high):
-        """Straight down with the gripper as it is, to `high` mm over the desk, or as low as it can, or until something stops it. Returns how high the fingertip is then."""
+    def sink(self, high, tilt=None):
+        """Straight down to `high` mm over the desk, or as low as it can, or until something stops it. With the gripper tilted as it is, or `tilt` deg at the end, or as near
+        to that as it gets: high up and far out it can't point straight down, but at the desk it can. Returns how high the fingertip is then."""
         q, (x, y, z) = self.at(), self.kin.fk(self.at())[0]
-        end, rows = high + self.high(x, y), []
-        for down in np.linspace(z, end, max(2, round(abs(z - end) / 10) + 1))[1:]:
-            q, off = self.kin.ik((x, y, down), self.kin.pitch(q), q)
+        end, rows, pitch = high + self.high(x, y), [], self.kin.pitch(q)
+        for s in np.linspace(0, 1, max(2, round(abs(z - high - self.high(x, y)) / 10) + 1))[1:]:
+            q, off = self.kin.ik((x, y, z + s * (end - z)), pitch if tilt is None else pitch + s * (90 - tilt - pitch), q)
             if off > 2 or self.hits(q):
                 break
             rows.append(q)
