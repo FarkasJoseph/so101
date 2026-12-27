@@ -647,7 +647,7 @@ class Robot:
             world |= dict(demo=self.demo, miss=self.miss)
         if self.names:
             world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, practice=self.practice, code=self.code, change=self.change, keep=self.keep, about=self.about, called=self.called, back=self.back, moved=self.moved,
-                          changed=self.news, give=self.give, outline=self.outline, outlines=self.outlines, bare=self.bare, reach=self.reach, feel=self.feel, stroke=self.stroke, twist=self.twist, sink=self.sink,
+                          changed=self.news, give=self.give, outline=self.outline, outlines=self.outlines, closer=self.closer, bare=self.bare, reach=self.reach, feel=self.feel, stroke=self.stroke, twist=self.twist, sink=self.sink,
                           jaws=self.jaws, hangs=self.hands.hangs, snap=self.snap, stow=self.stow, tall=self.tall, ring=self.ring)
             here = "reach", "hangs", "print", "mm", "pixel", "tall", "code", "change", "keep", "about"  # these don't mind where the arm is
             world |= {name: self.once_there(f) for name, f in world.items() if inspect.ismethod(f) and name not in here}
@@ -1254,6 +1254,16 @@ class Robot:
             return sorted([t.outline() for t in self.fresh().things(name)], key=lambda o: np.hypot(o["x"], o["y"]))
         im, self.close = self.still(), self.carried()
         return self.names.round(im, self.close, name)
+
+    def closer(self, thing):
+        """The same flat thing, but where it lies by the wrist's camera from right above it. Seen from elsewhere it was up to 1 cm off: the camera sits a little askew on the wrist,
+        and that shows more the further away it is. Unchanged if it isn't all in the picture."""
+        im, eye = self.still(), self.carried()
+        near = [f for f in self.names.all_round(im, eye) if f["whole"] and np.hypot(f["x"] - thing["x"], f["y"] - thing["y"]) < 18 and abs(f["long"] - thing["long"]) + abs(f["wide"] - thing["wide"]) < 10]
+        if not near:
+            return thing
+        f = min(near, key=lambda f: np.hypot(f["x"] - thing["x"], f["y"] - thing["y"]))
+        return thing | dict(x=f["x"], y=f["y"], turn=thing["turn"] + (f["turn"] - thing["turn"] + 90) % 180 - 90)
 
     def bare(self, places):
         return self.names.bare_at(self.still(), self.carried(), places)

@@ -62,7 +62,7 @@ How to do well:
 
 Answer with one line of JSON and nothing else:
 {"see": "what matters now, in at most 15 words", "ok": true, "next": ["hold(3)", "into(1)"], "else": ["see(300, 0)"], "why": "at most 12 words", "say": "", "learnt": "", "done": false}
-ok: false only if what the arm is doing right now is surely going wrong or has no point any more. It is broken off then. Else true.
+ok: false only if what the arm is doing right now is surely going wrong or has no point any more. It is broken off then, and next comes right after that. Else true.
 next: up to four moves that come when the present one is over, on the assumption that each works out. They start by themselves, one after the other, so end them where you have to see first how something went. If no move is running, the first starts now. [] only if you have to see first how the present one ends, or if nothing is left to do.
 else: up to two moves that start at once if the present one fails, or [] if you would have to see it first.
 say: your answer, in one short friendly sentence, if the person has just said something. Also if they have to know something, like that a part of it can't be done. Otherwise "".
@@ -98,6 +98,10 @@ class Mind:
                     return said.get("result") or ""
             raise RuntimeError("Claude has ended")
 
+    def end(self):
+        with contextlib.suppress(OSError):
+            self.p.stdin.close()
+
 
 def voice():
     """Windows' own voice: a function that says something, and doesn't wait for the end of it."""
@@ -127,7 +131,8 @@ class Brain:
         self.now, self.since, self.next, self.instead = "", time.time(), [], []  # what the arm is at, since when, what comes then, and what if that fails: (move, why)
         self.heard, self.stopped, self.done, self.over = 0, False, False, False  # when the person has last said something, whether they have stopped the arm and said nothing since, whether all is done, and whether nothing comes after that
         self.port, self.page = port, socket.socket(socket.AF_INET, socket.SOCK_DGRAM)  # of the arm's server, and the way to the arm's page
-        self.news, self.valid, self.begun = asyncio.Event(), 0, []  # answers to what was asked before valid count no more. begun: all moves so far, and when they began
+        self.news, self.valid, self.begun = asyncio.Event(), 0, []  # answers to what was asked before valid count no more. begun: all moves so far
+        self.enough, self.tidying = False, None  # whether the mind itself has the present move broken off, and the notebook's tidying, that nobody waits for
 
     def note(self, what, **more):
         line = dict(at=round(time.time(), 2), t=round(time.time() - self.began, 1), what=what, **more)
@@ -182,7 +187,7 @@ class Brain:
             self.news.clear()
             if not self.heard or self.stopped or self.done:
                 continue
-            asked, at = time.time(), self.now
+            asked, at, so_far = time.time(), self.now, len(self.begun)
             self.show(what="asked", at=asked)
             if not (said := await self.ask()):
                 continue
@@ -198,16 +203,20 @@ class Brain:
                 await self.arm.call_tool("learnt", dict(write=[said["learnt"]], strike=[]))
             if asked < self.valid:  # something has gone another way since. It is being told that now
                 continue
-            for move in [at, *[move for begun, move in self.begun if begun > asked]]:  # the arm has gone on meanwhile, by the plan from before
+            for move in [at, *self.begun[so_far:]]:  # the arm has gone on meanwhile, by the plan from before
                 if moves[:1] == [move]:
                     moves = moves[1:]
             self.next, self.instead, self.done = [(move, said["why"]) for move in moves], [(move, "") for move in instead], said["done"] and not self.now
             self.show(what="plan", at=time.time(), done=self.done)
             if not said["ok"] and at and self.now == at:
                 self.note("stop", why=said["see"])
+                self.enough = True
                 await self.arm.call_tool("enough", {})
             if self.done:
-                await self.tidy()
+                self.tidying = asyncio.create_task(self.tidy(self.mind))
+                if self.stay:  # a new one, with room for the next job, that knows in words what has been so far
+                    self.mind = self.wake()
+                    await self.ask()
             elif not self.now and not moves:
                 await asyncio.sleep(1)
                 self.news.set()  # it has nothing to wait for, so it looks again
@@ -219,15 +228,18 @@ class Brain:
             text, *pictures = (await self.arm.call_tool("glance", {})).content
             seen, sheets, self.sheets = json.loads(text.text), self.sheets, []
             if self.mind.shown > MOST:
+                self.mind.end()
                 self.mind = self.wake()
             new = self.story[self.told:] if self.mind.shown or not self.told else ["(You have been asleep. This is the whole story so far.)", *self.story]
             self.told = len(self.story)
-            ahead = f"After that comes {', then '.join(move for move, _ in self.next)}, unless you say something else." if self.next else ""
-            doing = f"the arm is at {at}, for {now - self.since:.0f} s. It says: {'; '.join(seen['said'][-3:]) or 'nothing yet'}. {ahead}" if at else f"the arm does nothing. {ahead or 'It waits for your move.'}"
+            ahead = [move for move, _ in self.next]
+            doing = f"the arm is at {at}, for {now - self.since:.0f} s. It says: {'; '.join(seen['said'][-3:]) or 'nothing yet'}." if at else f"the arm begins {ahead.pop(0)}." if ahead else "the arm does nothing. It waits for your move."
+            doing += f" After that comes {', then '.join(ahead)}, unless you say something else." * bool(ahead)
             said = answer_in(await asyncio.to_thread(self.mind.ask, "\n".join(new or ["Nothing new."]) + f"\n\nNow, at {now - self.began:.0f} s, {doing}\nIn its jaws: {seen['holds'] or 'nothing'}\nWhat it believes lies on the desk:\n"
                                                      + seen["desk"] + f"\n\n{f'The first {len(sheets)} pictures are of that, the others are' if sheets else 'The pictures are'} from now.", [*sheets, *pictures]))
         except Exception as no:
             self.note("lost", why=repr(no)[:200])
+            self.mind.end()
             self.mind = self.wake()
             self.news.set()
             return
@@ -235,19 +247,17 @@ class Brain:
             self.tell("(That was no JSON.)")
         return said
 
-    async def tidy(self):
+    async def tidy(self, mind):
         """After the job it goes through its notebook once more."""
         try:
             notes = (await self.arm.call_tool("learnt", dict(write=[], strike=[]))).content[0].text
-            said = answer_in(await asyncio.to_thread(self.mind.ask, TIDY.format(notes or "(nothing yet)")))
+            said = answer_in(await asyncio.to_thread(mind.ask, TIDY.format(notes or "(nothing yet)")))
             if said and (said["write"] or said["strike"]):
                 await self.arm.call_tool("learnt", dict(write=said["write"], strike=said["strike"]))
                 self.note("notes", strike=f"strikes {said['strike']}", write="".join(f"\n        + {line}" for line in said["write"]))
         except Exception as no:
             self.note("lost", why=repr(no)[:200])
-        if self.stay:  # with room for the next job, and what has been so far in words
-            self.mind = self.wake()
-            await self.ask()
+        mind.end()
 
     async def make(self, move, why):
         """One move, from its beginning to what came of it."""
@@ -256,8 +266,8 @@ class Brain:
         except SyntaxError as no:
             self.next, self.instead = [], []
             return self.tell(f"{move} isn't Python: {no}")
-        self.now, self.since = move, time.time()
-        self.begun.append((self.since, move))
+        self.now, self.since, self.enough = move, time.time(), False
+        self.begun.append(move)
         self.note("move", move=move.replace("\n", " / "), why=why)
         self.tell(f"The arm begins {move}")
         text, *own = (await self.arm.call_tool("act", dict(program=move))).content[:-1]  # the last one is of the desk, and it gets a newer one
@@ -270,7 +280,7 @@ class Brain:
             text, *more = (await self.arm.call_tool("replay", {})).content
             shown, sheets = shown + "\nThe sheets of that: " * bool(more) + "; ".join(json.loads(text.text)), sheets + more
         if failed or broke:
-            self.next, self.instead, self.valid = [] if broke else self.instead, [], time.time()  # the plan was for the case that it works
+            self.next, self.instead, self.valid = self.next if broke and self.enough else [] if broke else self.instead, [], time.time()  # the plan was for the case that it works
         line = " / ".join(came.splitlines())
         self.note("came", came=line[:200] + line[200:][-200:])  # its end says why
         self.now, took, self.since = "", time.time() - self.since, time.time()
@@ -293,8 +303,8 @@ class Brain:
             for o in others:
                 if o.done():
                     o.result()  # says why
-            while self.mind.busy.locked():  # at its notebook
-                await asyncio.sleep(.1)
+            if self.tidying:
+                await self.tidying
         finally:
             self.over = True
             self.news.set()

@@ -37,6 +37,9 @@ def lift_flat(thing, others=(), across_long=(False, True)):
         try:
             reach(*m, 90, tilt, roll)  # it has to get up there again with it
             reach(*m, 60, tilt, roll)
+            near = closer(thing)
+            m = m + (near["x"] - thing["x"], near["y"] - thing["y"])
+            reach(*m, 60, tilt, roll)
             break
         except Exception:  # out of reach like that
             pass

@@ -2,6 +2,8 @@
 plain words if that didn't work. None decides what comes next. server.py runs this file in the world of its programs, so reach(), jaws() and the moves are at hand here.
 """
 
+LEANS = 3.5  # deg: what leans more than that as the jaws open often falls over. Under 4 deg 3 of 33 dominoes did on film, from 4 to 7 deg 8 of 18, and beyond that all 8
+
 
 def numbered(n):
     if n not in desk.things:
@@ -173,11 +175,11 @@ def stand(n, x, y, lean=0, careful=False):
             if hands.held:
                 desk.held = [desk.things.pop(n) | dict(rel=90, off=(0, min(0, t["long"] / 2 - 41.5)), up=up and up | dict(n=n))]
         off = plumb()
-        if off is None or abs(off) < 5:
+        if off is None or abs(off) < LEANS:
             break
     if careful:
         return print("it stands on the desk there, and is still held")
-    if off is None or abs(off) >= 5:
+    if off is None or abs(off) >= LEANS:
         raise RuntimeError("it is still held upright there: " + ("the side camera can't tell whether it leans" if off is None else f"its top leans {side(off)}, so it would fall over") + ". Look at that, then tilt(), let_go() or lay()")
     let_go()
 
