@@ -46,7 +46,7 @@ import arm  # noqa: E402
 import eyes  # noqa: E402
 import grain  # noqa: E402
 import skills.gripper  # noqa: E402
-from record import Desk  # noqa: E402
+from record import Desk, box  # noqa: E402
 from hands import OVER, PARK, SPEED, WIDEST, Bumped, Hands, Left, Refused, Stopped, alongside, turned  # noqa: E402
 from kinematics import CHAIN, Kinematics  # noqa: E402
 from sim_arm import SimClock  # noqa: E402
@@ -166,7 +166,8 @@ tall(x, y)               How tall what stands within 45 mm of there is, by the l
 reach(x, y, z, tilt=0, roll=-90)  Go there, with what it holds. tilt: 0 points the fingers straight down and 90 straight ahead, away from the base. What
                          pointed ahead on a thing it holds points up then. Level it gets 27 to 36 cm out, with z over 45. Pointing down it gets up to
                          z 110 at 12 cm from its base, 160 at 20 and 130 at 30. roll: the wrist, -135 to
-                         40. At -90 the jaws close level with the desk, whatever the tilt. Pointing down, they close along roll + atan2(y, x)
+                         40. At -90 the jaws close level with the desk, whatever the tilt. Pointing down, they close along roll + atan2(y, x).
+                         Returns the tilt that the hand really has there: from 27 cm out on it can't point straight down, and leans
 ring(x, y, wide=90, foot=52, high=72)  Where a clear cup of that size stands by now, by the lines of its rim and its foot: (x, y), or None if it isn't sure. (x, y): where it stood,
                          up to 6 cm from there
 stow()                   Folds the arm up, low over its base, until the next order. Last in a program
@@ -1288,6 +1289,9 @@ class Robot:
             for n, t in [*self.desk.things.items()]:  # clear plastic is overlooked now and then, so it is only gone if its rim isn't there either
                 if t.get("open") and t["name"] not in {f["name"] for f in found} and names.bare[cell(t["x"], t["y"])] and not self.ring(t["x"], t["y"], t["wide"], .58 * t["wide"], t["high"]):
                     del self.desk.things[n]
+        if self.hands.holding():  # what it holds is in the picture, too, and doesn't lie there
+            x, y = eye.place(eye.pixel(self.hands.grasp(arm.read_arm(self.bus))[0]))
+            found = [f for f in found if cv2.pointPolygonTest(cv2.boxPoints(box(f, 5)), (float(x), float(y)), False) < 0]
         self.desk.saw([f for f in found if np.hypot(f["x"], f["y"]) < FAR], bare, eye)
 
     def standing(self):
@@ -1308,18 +1312,19 @@ class Robot:
         with self.names.other(im, eye):
             self.names.called(name, eye.pixel([x, y, self.hands.high(x, y) + 6]))
 
-    def leans(self, wide, high):
+    def leans(self, wide, high, there=None):
         """How far the top of what it holds upright leans towards the arm (deg), by the camera at the side. wide, high: how large that is across the way out from the arm and
-        along it (mm). None if that can't be told. Without such a camera it says what was wanted."""
+        along it (mm). there: (x, y, how tall) of something that stands by itself. None if that can't be told. Without such a camera it says what was wanted."""
         if not self.side_eye:
-            return self.desk.held[0]["up"]["lean"]
+            return None if there else self.desk.held[0]["up"]["lean"]
         pictures = []
         for _ in range(2):
             self.wait(.2)  # the first one has to be from now, not from when it still moved
             pictures.append(self.side.now())
-        x, y, z = self.hands.grasp(arm.read_arm(self.bus))[0]
-        deg, sure = eyes.lean(pictures, self.side_eye, (x, y), wide, high, z - self.hands.high(x, y) - 10)
-        return deg if sure > 1.15 else None  # on 59 films of dominoes in its jaws that said something about 4 in 5, and was never more than 5 deg off
+        x, y, z = there or self.hands.grasp(arm.read_arm(self.bus))[0]
+        deg, sure = eyes.lean(pictures, self.side_eye, (x, y), wide, high, z - 5 if there else z - self.hands.high(x, y) - 10)
+        return deg if sure > (1.3 if there else 1.15) else None  # on 59 films of dominoes in its jaws that said something about 4 in 5, and was never more than 5 deg off.
+        # Of those it had let go it knew at least 34 of 40 that stood, and took none of 19 that fell for one
 
     def glance(self, pictures=True):
         """What it believes and does, and the newest pictures with that drawn on them. For another thread: it asks neither the servos nor the arm's own maths."""
@@ -1360,7 +1365,7 @@ class Robot:
         file = self.things.with_name("notebook.txt")
         lines = file.read_text("utf-8").splitlines() if file.exists() else []
         if write or strike:
-            lines = [line for i, line in enumerate(lines) if i + 1 not in strike] + [" ".join(line.split()) for line in write]
+            lines = [*dict.fromkeys([line for i, line in enumerate(lines) if i + 1 not in strike] + [" ".join(line.split()) for line in write])]
             file.write_text("\n".join(lines), "utf-8")
         return "\n".join(f"{i + 1}. {line}" for i, line in enumerate(lines))
 
@@ -1394,6 +1399,7 @@ class Robot:
         self.ahead += self.hands.path(self.ahead[-1] if self.ahead else self.hands.here(), q)
         if z < OVER - 20:  # down there it has to be just so. Higher up it needn't stop, if the program goes on from there
             self.arrive()
+        return round(90 - self.hands.kin.pitch(q))
 
     def arrive(self):
         """Goes where reach() has sent it since it last stood still, without a stop on the way."""

@@ -13,7 +13,8 @@ def leave_standing(name, o, x, y, low, wide, lean=0):
 
     for r in (min(230, far - 75), min(far - 40, 290)):  # from right above, it wouldn't hide any of the desk
         reach(r * np.cos(way), r * np.sin(way), 130)
-        stands, = stands_at([(x, y)], name, o)
+        off = leans(o["wide"], o["high"], (x, y, o["long"]))
+        stands = off is not None and abs(off) < 3 or stands_at([(x, y)], name, o)[0]
         if stands:
             break
     print(f"the {name} " + ("stands" if stands else "has fallen over, or can't be seen to stand"))
