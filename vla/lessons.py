@@ -138,6 +138,8 @@ class ByHand:
         self.hands = hands = Hands(b, b.kin, b.clock)
         b.kin.lo[4], b.kin.hi[4], b.kin.hi[0] = -135, 50, 65
         b.goal, hands.pace, hands.bend, hands.grip = was, 1.5, 4, Gripper(b)  # it goes on holding what it holds
+        if b.skill == "stand":
+            hands.held = Held(hands.width(), 0, True)
         self.world = dict(np=np, reach=self.reach, sink=self.sink, jaws=self.jaws, hangs=hands.hangs)
         self.off = off
 
@@ -166,7 +168,6 @@ class ByHand:
 
     def stand(self):
         hands, (long, wide, _) = self.hands, self.b.about
-        hands.held = Held(hands.width(), 0, True)
         x, y = (hands.tip() + (hands.width() / 2 + OPEN) * hands.turn()[:, 0])[:2]
         low = self.sink(long / 2 + max(0, 41.5 - long / 2) - 4)
         self.jaws(wide + 15)
@@ -177,12 +178,14 @@ class ByHand:
         self.reach(x * back, y * back, 110, 90)
 
 
+BY_HAND = HERE / "runs" / "sim_hand"
 CASES = {"normal": dict(askew=0), "4 mm higher than it believes": dict(askew=0, high=4), "cameras 8 mm off": dict(askew=0, cameras=8), "held 8 deg askew": dict(askew=8)}
 
 
 def exam(args):
-    """The same unseen tries for the policy, the moves written by hand and the teacher. One line for each try goes to runs/NAME/exam_PART.jsonl; tally() counts them."""
-    out = args.policy or HERE / "runs" / "sim_hand"
+    """The same unseen tries for the policy, the moves written by hand and the teacher. One line for each try goes to runs/NAME/exam_PART.jsonl; tally() counts them. What isn't
+    the policy's goes to BY_HAND, for that is the same for any policy."""
+    out = args.policy or BY_HAND
     out.mkdir(parents=True, exist_ok=True)
     policy = None
     if args.policy:
@@ -228,12 +231,15 @@ def exam(args):
                             else:
                                 film = [] if who == "policy" else None
                                 ok = attempt(b, rng, policy if who == "policy" else Teach(b), every=AGAIN if who == "policy" else 0, film=film)
-                                kind = f"{skill}_{name.replace(' ', '_')}_{'went_well' if ok else 'failed'}"
-                                if film and len([*out.glob(f"{kind}_*.jpg")]) < args.films:
-                                    cv2.imwrite(str(out / f"{kind}_{desk}_{n}.jpg"), sheet(film, ", it " + "went well" * ok + "failed" * (not ok)))
+                            kept = skill == "stand" and not ok and b.told[5] == bench.SHUT and len(b.touching()) == 2
+                            if who == "policy":
+                                kind = "went well" if ok else "kept it" if kept else "failed"
+                                name_ = f"{skill} {name} {kind}".replace(" ", "_")
+                                if len([*out.glob(f"{name_}_*.jpg")]) < args.films:
+                                    cv2.imwrite(str(out / f"{name_}_{desk}_{n}.jpg"), sheet(film, ", it " + kind))
                             at, B = b.lies()
                             aside = abs((b.tip() - at) @ B[:, 0]) if skill == "grip" else 0  # how far from its middle it holds it
-                            notes.write(json.dumps(dict(who=who, skill=skill, case=name, desk=desk, n=n, ok=bool(ok), s=round(b.t - began, 1), aside=round(float(aside), 1), why=why)) + "\n")
+                            notes.write(json.dumps(dict(who=who, skill=skill, case=name, desk=desk, n=n, ok=bool(ok), kept=kept, s=round(b.t - began, 1), aside=round(float(aside), 1), why=why)) + "\n")
             b.close()
     tally(out)
 
@@ -250,13 +256,14 @@ def noted(out):
 
 def tally(out):
     """How often each of them did it, in each case."""
-    rows = noted(out)
+    rows = noted(out) + (noted(BY_HAND) if out.resolve() != BY_HAND.resolve() else [])
     for skill, case in sorted({(r["skill"], r["case"]) for r in rows}):
-        for who in ("policy", "hand", "teacher"):
+        for who in ("policy", "arm", "hand", "teacher"):
             some = [r for r in rows if (r["skill"], r["case"], r["who"]) == (skill, case, who)]
             if some:
+                kept = sum(r.get("kept", False) for r in some)
                 print(f"{skill:6} {case:30} {who:8} {sum(r['ok'] for r in some):4} of {len(some):4}   {np.median([r['s'] for r in some]):.1f} s" +
-                      f", {np.median([r['aside'] for r in some if r['ok']] or [0]):.1f} mm off its middle" * (skill == "grip"), flush=True)
+                      f", {np.median([r['aside'] for r in some if r['ok']] or [0]):.1f} mm off its middle" * (skill == "grip") + f", and kept {kept} in the hand" * (kept > 0), flush=True)
 
 
 def make(args):

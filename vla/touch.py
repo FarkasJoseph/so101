@@ -115,7 +115,7 @@ class Policy(Driver):
             raise Refused(f"policy: it only knows {self.knows}")
         if (ask == "stand") != bool(hands.holding()):
             raise Refused("policy: it has to hold the block already" if ask == "stand" else "it is holding something: put that down first")
-        past, left = deque([demo.goal(hands)] * 4, maxlen=4), None
+        past, left, rests = deque([demo.goal(hands)] * 4, maxlen=4), None, 0
         sent = deque([past[-1][:5]], maxlen=HZ // 5)
         for _ in range(lessons.MOST[ask] // lessons.AGAIN):
             now = demo.state(hands)
@@ -123,6 +123,10 @@ class Policy(Driver):
             if lessons.over(ask, now, past[-1], tip, left):
                 break
             rows = self(0, None, self.pictures(), lessons.feel(kin, now, past[-1], past[0], ask, along, about))
+            rests = rests + 1 if lessons.keeps(ask, rows) else 0
+            if rests > 3:
+                say(f"policy: it can't bring it upright here, so it keeps it: its top leans {abs(self.truth[0]):.0f} deg {'away from' if self.truth[0] > 0 else 'towards'} the arm")
+                break
             goals = [goal(kin, row, past[-1]) for row in rows[:lessons.AGAIN]]
             left = tip if left is None and goals[-1][5] > bench.SHUTS else left
             yield from follow(hands, goals, TICK, bench.SHUTS, FASTEST, sent)
@@ -167,8 +171,9 @@ def another_light(x):
     grey = x.mean(2, keepdim=True)
     x = grey + (x - grey) * (.4 + 1.1 * some(*n, 1, 1, 1))
     x = x.clamp(1e-3, 1) ** (.7 + .7 * some(*n, 1, 1, 1))
-    soft = torch.nn.functional.avg_pool2d(x.flatten(0, 1), 3, 1, 1).view_as(x)
-    x = torch.lerp(x, soft, 1.6 * some(*n, 1, 1, 1) - .4)  # below 0 it is sharper
+    soft = lambda x: torch.nn.functional.avg_pool2d(x.flatten(0, 1), 3, 1, 1).view_as(x)
+    x = torch.lerp(x, soft(x), 1.6 * some(*n, 1, 1, 1) - .4)  # below 0 it is sharper
+    x = torch.lerp(x, soft(soft(x)), (2 * some(*n, 1, 1, 1) - 1).clamp(0))  # and the camera at the side is out of focus
     x = x + (torch.rand_like(x) - .5) * .12 * some(*n, 1, 1, 1)
     high, wide = x.shape[-2:]
     rows, columns = torch.arange(high, device=on).view(1, 1, -1, 1), torch.arange(wide, device=on).view(1, 1, 1, -1)
