@@ -18,21 +18,29 @@ def stand_up(name, thing=None, to=None, swing=None, gap=0, lean=0, stay=False):
         roll = min((o["turn"] + 90 - way + 130) % 180 - 130, 44)  # so that the jaws close across it. What points along way + roll + 90 then will point up
         shut, ahead = [np.array([np.cos(a), np.sin(a)]) for a in np.radians([way + roll, way + roll + 90])]
         middle = np.array([o["x"], o["y"]]) + off * ahead
-        return middle, middle + 3.5 * shut, roll  # the finger that stays still comes down 5 mm beside it, the other one 12: pushed any further by its end, it would turn
+        return middle, shut, roll
     for again in (0, 1, 2):
+        wide = 0
         try:
             jaws(o["wide"] + 17)
             for closer_by in (False, True):  # that near its end it slips out of the jaws if they are 5 mm off
-                middle, down, roll = grip(closer(o) if closer_by else o)
-                reach(*down, 60, 0, roll)
+                middle, shut, roll = grip(closer(o) if closer_by else o)
+                reach(*(middle + 3.5 * shut), 60, 0, roll)  # the finger that stays still comes down 5 mm beside it, the other one 12: pushed any further by its end, it would turn
             low = sink(0, 0)  # until it feels the desk: closed a few mm higher, the jaws squeeze a flat thing out from between them
             wide = jaws(0) if low < o["high"] else 0
-            reach(*middle, 90, 0, roll)
+            for up in (middle, middle - 5 * shut, .92 * middle):  # what stands beside it may only leave the way straight up, or back
+                try:
+                    reach(*up, 90, 0, roll)
+                    break
+                except Exception as no:
+                    blocked = no
+            else:
+                raise blocked
             if not wide:
                 raise RuntimeError(f"the jaws missed the {name}" if low < o["high"] else "a finger came down on something beside it")
             break
         except Exception as no:
-            if again == 2:
+            if again == 2 or wide:
                 raise
             print(f"{no}. Looks at it from nearer")
             o = look_closer(name, o["x"], o["y"])

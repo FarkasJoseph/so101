@@ -744,9 +744,11 @@ class Robot:
         file.write_text(json.dumps(dict(camera=self.eye.camera.tolist(), desk=self.eye.desk.tolist(), size=self.eye.size, shut=self.hands.shut, bend=self.hands.bend, fingers=self.fingers), indent=1))
 
     def straighten(self, eye, im, views):
-        """Somebody may have bumped the camera over the desk: by the desk's grain it sees that, and puts it right."""
+        """Somebody may have bumped the camera over the desk: by the desk's grain it sees that, and puts it right. By the views at a wrist_roll of about -90, where the arm was measured."""
         try:
-            new, off, left = grain.refit(eye, im, views) or (None, 0, 0)
+            new, off, left = grain.refit(eye, im, [v[:2] for v in views if not v[2]]) or (None, 0, 0)
+            if turned := grain.compare(eye, im, [v[:2] for v in views if v[2]]):
+                print(f"With the wrist turned the hand is {grain.error(eye, eye, turned):.1f} mm from where it should be: see wrist_axis in the arm's calibration")
         except Exception as e:  # it is only a check
             return print(f"Can't check the camera: {e!r}")
         if off:
@@ -1497,7 +1499,7 @@ class Robot:
             if max(eyes.shift(c, a), eyes.shift(a, b)) < 1:  # twice, because it also stands still where it turns round
                 break
         if self.sits and not self.sim and 80 < self.hands.tip()[2] < 200:
-            self.views = [*self.views[-15:], (b.copy(), self.carried())]
+            self.views = [*self.views[-15:], (b.copy(), self.carried(), abs(self.hands.at()[4] + 90) > 25)]
         self.stood = self.hands.runs, time.monotonic(), b
         return b
 
