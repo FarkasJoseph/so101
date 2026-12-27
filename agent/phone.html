@@ -187,7 +187,7 @@ function show() {
   $("#now time").textContent = !turn || off ? "" : brain ? runs ? "for " + secs(state.now + (Date.now() - heardState) / 1000 - move.began) : "" : works ? "for " + secs(state.now + (Date.now() - heardState) / 1000 - turn.began) : `took ${secs(turn.ended - turn.began)}`;
   if ($("#why").textContent !== why) $("#why").textContent = why, draw();
   $("#asked").onclick = () => $("#asked").classList.toggle("all");
-  $("#act").textContent = brain ? [brain.sees && `Sees: ${brain.sees}`, runs && brain.next.length && `Next: ${brain.next[0]}`].filter(Boolean).join("\n") : title === "Moving" && last ? `Right now: ${doing(state.doing || "start")}` : "";
+  $("#act").textContent = brain ? [runs && brain.reflex?.at(-1)?.[1] === null && "The reflex has the hand", brain.sees && `Sees: ${brain.sees}`, runs && brain.next.length && `Next: ${brain.next[0]}`].filter(Boolean).join("\n") : title === "Moving" && last ? `Right now: ${doing(state.doing || "start")}` : "";
 
   if (which === "stopped") pressed = 0;
   const deaf = pressed && Date.now() - pressed > 1500 && Date.now() - pressed < 8000 && which !== "stopped";

@@ -544,7 +544,7 @@ class Story:
         present move fails, as (move, why)."""
         what, at = e["what"], e["at"]
         if what == "begin" or not self.brain:
-            self.brain = dict(works=False, done=False, began=0, ended=0, sees="", ok=True, why="", heard=[], thoughts=[], moves=[])
+            self.brain = dict(works=False, done=False, began=0, ended=0, sees="", ok=True, why="", heard=[], thoughts=[], moves=[], eyes=[], reflex=[])
         b = self.brain
         b |= dict(over=what == "end", latest=at, next=[[self.does(move), move] for move, _ in then], instead=[self.does(move) for move, _ in instead], why=self.worded(then[0][1]) if then else b["why"])
         thought, move = (b["thoughts"] or [{}])[-1], (b["moves"] or [{}])[-1]
@@ -584,10 +584,23 @@ class Story:
             b |= dict(works=False, done=b["done"] or e.get("done", False), ended=b["ended"] if b["done"] else at)
         self.thoughts = json.dumps(dict(brain=b))
 
+    def helped(self, s):
+        """When the eyes and the trained reflex were at work in the brain's moves, by the last steps of the server: [began, ended, what]."""
+        b, steps, news = self.brain, s["steps"], False
+        for row, mark in ("eyes", "look"), ("reflex", "by reflex"):
+            was = {since: end for since, end, _ in b[row]}
+            now = [[since, after[0] if after else None if s["busy"] else was.get(since) or time.time(), what] for (since, what, _), after in zip(steps, [*steps[1:], None]) if mark in what]
+            row_now = [*[one for one in b[row] if one[0] < steps[0][0]], *now][-40:]
+            b[row], news = row_now, news or row_now != b[row]
+        if news:
+            self.thoughts = json.dumps(dict(brain=b))
+
     def does(self, program):
         """In words. What it has written itself is told best by its reason, which stands below that."""
+        if about := re.match(r"\s*(print\(code|change|keep)\((\w+)", program):
+            return {"change": "Mend its move {}()", "keep": "Keep the mended {}()"}.get(about[1], "Read how {}() works").format(about[2])
         words = plain(program, {}, self.called)
-        return "A move of its own" if ", then " in words else words[:1].upper() + words[1:]
+        return "A move of its own" if ", then " in words or words == program.strip().split("\n")[-1] else words[:1].upper() + words[1:]
 
     def worded(self, said):
         """What the brain said, with each move in it as the page calls that."""
@@ -655,6 +668,8 @@ class Story:
                 if s["brain"] != bool(self.was and self.was["brain"]) and s["brain"] != self.at_it():  # it was there before this page, or has gone without a word
                     self.note(dict(what="there" if s["brain"] else "end", at=time.time()))
                 self.see(s)
+                if self.at_it() and s["steps"]:
+                    self.helped(s)
             self.was = s
             if (goals := s["heard"].get("Goal_Position")) != self.goals:
                 self.goals, self.moved = goals, time.monotonic()

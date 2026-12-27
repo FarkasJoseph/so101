@@ -136,7 +136,7 @@ servos are under **details**.
 
 While `brain.py` is at the arm the page shows that instead, in large words: what the brain sees, what the arm does and why, what it will do if
 that fails, and the next moves. Under the desk runs the last minute: what you said, each thought, and each move, so one sees that it thinks while
-the arm moves. Below that is the newest line of its notebook, and the thought that wrote it has a pencil. Beside the pictures is what came of each
+the arm moves. Blue is when the eyes looked, and violet when the trained reflex had the hand. Below that is the newest line of its notebook, and the thought that wrote it has a pencil. Beside the pictures is what came of each
 move so far. Red is what failed, or what the brain broke off. The outlines on the desk are the numbered list that it goes by: filled is what the
 arm is at, dashed what comes next. The mouse over a thought or a move shows the rest of it.
 

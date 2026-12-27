@@ -1266,6 +1266,7 @@ class Robot:
     def closer(self, thing):
         """The same flat thing, but where it lies by the wrist's camera from right above it. Seen from elsewhere it was up to 1 cm off: the camera sits a little askew on the wrist,
         and that shows more the further away it is. Unchanged if it isn't all in the picture."""
+        self.begin("look closely")
         im, eye = self.still(), self.carried()
         near = [f for f in self.names.all_round(im, eye) if f["whole"] and np.hypot(f["x"] - thing["x"], f["y"] - thing["y"]) < 18 and abs(f["long"] - thing["long"]) + abs(f["wide"] - thing["wide"]) < 10]
         if not near:
@@ -1282,6 +1283,7 @@ class Robot:
     def survey(self, wrist=True):
         """Puts the list of what lies on the desk right, by the wrist's camera from where it is, or by the one above the desk with the arm out of the way."""
         if wrist:
+            self.begin("look closely")
             im, eye = self.still(), self.carried()
             found, bare = [f for f in self.names.all_round(im, eye) if not self.opens(f)], lambda places: self.names.bare_at(im, eye, places)  # of a cup it only sees a part
         else:
@@ -1336,6 +1338,7 @@ class Robot:
         u, v = self.side_eye.pixel((x, y, self.hands.high(x, y)))
         if not (0 < u < WIDTH and 0 < v < HEIGHT):
             return None
+        self.begin("look from the side")
         pictures = []
         for _ in range(2):
             self.wait(.2)  # the first one has to be from now, not from when it still moved
@@ -1650,6 +1653,7 @@ class Robot:
             return None
         if skill != "stand":
             self.cool(grip=True)
+        self.begin("set it down by reflex" if skill == "stand" else "grip it by reflex")
         self.hands.run(alongside(self.small.do(skill, self.say, [thing[side] for side in self.small.sizes]), self.mind(None, None, -np.inf)))
         return round(self.hands.width()) if self.hands.holding() else 0
 

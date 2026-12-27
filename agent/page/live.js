@@ -314,6 +314,7 @@ function tick({ now, state: s, awake }) {  // the clocks, what waits, who is at 
 
 // --- while brain.py is at the arm: what it sees and has chosen, what the arm does, and who did what when ---
 
+const NOBODY = { works: false, done: false, over: false, sees: "", ok: true, why: "", latest: 0, heard: [], thoughts: [], moves: [], eyes: [], reflex: [], next: [], instead: [] };
 let brain = null, zero = 0, chosen = {};  // what live.py made of its notes last, when the strip begins, and what stands under "next"
 const ROWS = document.querySelectorAll("#strip ol:not(#then)"), SECOND = 64 / 60, lines = (...all) => all.filter(Boolean).join("\n");
 const all = ({ program, why, note, came }) => lines(program, why, note, came.replaceAll(" / ", "\n"));  // for the mouse
@@ -338,6 +339,8 @@ function thought(b) {
   fill($("#said"), b.heard, ([at, words]) => bar(at, undefined, { textContent: `“${words}”` }));
   fill($("#thoughts"), b.thoughts, ({ began, ended, sees, why, ok, wrote }) => bar(began, ended, { className: !ended ? "now" : ok ? "" : "no", textContent: wrote && "✎", title: lines(ended && `thought for ${secs(ended - began)}`, sees, why, wrote && `into the notebook: ${wrote}`) }));
   fill($("#did"), b.moves, move => bar(move.began, move.ended, { className: move.how || "now", title: all(move) }, make("span", { textContent: move.does })));
+  fill($("#looks"), b.eyes, ([began, ended, title]) => bar(began, ended, { title }));
+  fill($("#reflex"), b.reflex, ([began, ended, title]) => bar(began, ended, { title }));
   fill($("#then"), b.next, ([textContent]) => make("li", { textContent }));
   fill($("#past"), b.moves.filter(move => move.ended && (move.note || !move.program.startsWith("see("))).reverse(), move => make("li", { className: move.how, title: all(move) }, move.does, ...move.note ? [make("small", { textContent: move.note })] : []));
 }
@@ -356,10 +359,11 @@ function mind({ now, status: [which, , todo], state }) {
     : move?.how === "failed" ? [`✕ ${move.does}`, `That didn't work: ${move.note}`, "no"] : ["Waits", "The brain is choosing the next move", ""];
   put($("#does"), does), $("#does").className = kind, put($("#why"), because);
   put($("#else"), kind === "now" && instead.length ? `if that fails: ${small(instead.join(", then "))}` : "");
-  put($("#last"), kind === "now" && before?.note ? `another way, after ✕ ${small(before.does)}` : ""), put($("#takes"), kind === "now" ? secs(now - move.began) : "");
+  const hand = kind === "now" && brain.reflex.at(-1)?.[1] === null;
+  put($("#last"), hand ? "the reflex has the hand" : kind === "now" && before?.note ? `another way, after ✕ ${small(before.does)}` : ""), $("#last").className = hand ? "reflex" : "", put($("#takes"), kind === "now" ? secs(now - move.began) : "");
   put($("#sees"), sees), $("#sees").className = ok ? "" : "no";
   put($("#thinks"), thinks ? `thinking ${secs(now - thought.began)}` : thought && works ? `thought for ${secs(thought.ended - thought.began)}` : ""), $("#thinks").className = thinks ? "now" : "";
-  const plan = works ? next.map(([does]) => does) : [], [first] = plan, at = move?.began, other = first && chosen.first && chosen.first !== first && at === chosen.at;  // it has changed its mind
+  const plan = works ? next.slice(0, 3).map(([does]) => does) : [], [first] = plan, at = move?.began, other = first && chosen.first && chosen.first !== first && at === chosen.at;  // it has changed its mind
   if (works && !first && kind) plan.push(kind === "no" ? "Another way" : thinks ? "It thinks about that" : "First see how this one ends");
   if (chosen.plan !== `${plan}`) $("#next").replaceChildren(...plan.map((textContent, i) => make("li", { textContent }, ...other && !i ? [make("s", { textContent: chosen.first })] : [])));
   chosen = { plan: `${plan}`, first, at };
@@ -485,6 +489,7 @@ function connect() {
     if (m.talk) return conversation(m.talk);
     if ("brain" in m) return thought(m.brain);
     last = m, heard = performance.now();
+    if (!brain && m.status[0] === "off" || brain === NOBODY && m.status[0] !== "off") thought(brain ? null : NOBODY);  // until the arm is on, the page says who does what
     header(m), boxed(m), tick(m), mind(m), missing(), text(m), map(m), outlines(m);
     if (!m.state) return;
     if ($("#more").open) details(m);

@@ -13,7 +13,7 @@ summary { cursor: pointer; }
 time { color: var(--dim); font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
 
 /* on the left the desk, and under it the conversation. On the right the wrist's camera, and how it goes about an order */
-body { --wide: min(66vw, (95dvh - 330px) * 16 / 9); height: 100dvh; padding: 12px; display: grid; grid: auto minmax(0, 1fr) / var(--wide) minmax(0, 1fr); gap: 12px 16px; overflow: hidden; }
+body { --wide: min(66vw, (95dvh - 350px) * 16 / 9); height: 100dvh; padding: 12px; display: grid; grid: auto minmax(0, 1fr) / var(--wide) minmax(0, 1fr); gap: 12px 16px; overflow: hidden; }
 main { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 aside { min-width: 0; min-height: 0; display: grid; grid-template: auto auto auto minmax(0, 1fr) auto / repeat(3, minmax(0, 1fr)); column-gap: 16px; align-items: start; }
 aside > * { grid-column: 1 / 4; min-width: 0; }
@@ -181,6 +181,7 @@ body:not(.brain) :is(#strip, #mind, #past), .brain :is(#layers, #how) { display:
 #takes { color: var(--now); }
 #mind .yes { color: var(--go); }
 :is(#mind .no, #last) { color: var(--no); }
+#mind #last.reflex { color: #b795f0; }
 #next s { margin-left: 14px; color: var(--dim); animation: gone 5s forwards; }  /* it has changed its mind */
 @keyframes gone { 60% { opacity: 1; } to { opacity: 0; } }
 #past { grid-area: 1 / 3 / 3 / 4; align-self: stretch; contain: size; overflow: auto; mask: linear-gradient(#000 calc(100% - 40px), transparent); line-height: 1.35; color: var(--mid); }
@@ -192,17 +193,20 @@ body:not(.brain) :is(#strip, #mind, #past), .brain :is(#layers, #how) { display:
 :is(#past, #did) :is(.failed, .broken, .stopped)::before { content: "✕"; color: var(--no); }
 
 /* and under the desk who did what when, up to now, and what comes next: each thought, and each move of the arm. Below that the newest line of the notebook */
-#strip { display: grid; grid: 22px 20px 36px 22px / 76px minmax(0, 1fr); gap: 6px 0; align-items: center; padding-left: 4px; font-size: 15px; color: var(--dim); }
+#strip { display: grid; grid: 22px 18px 32px 12px 12px 20px / 76px minmax(0, 1fr); gap: 4px 0; align-items: center; padding-left: 4px; font-size: 15px; color: var(--dim); }
 #strip b { font-weight: 400; }
 #strip p { grid-column: 2; font-size: 17px; color: var(--mid); }  /* for whoever has never seen it, until somebody says something */
 #strip :is(b, p):nth-of-type(1) { grid-row: 1; }
 #strip :is(b, p):nth-of-type(2) { grid-row: 2; }
 #strip :is(b, p):nth-of-type(3) { grid-row: 3; }
-#strip :is(b, p):nth-of-type(4), #notes { grid-row: 4; }
-#strip.new { grid-template-rows: repeat(4, 25px); }
+#strip :is(b, p):nth-of-type(4) { grid-row: 4; }
+#strip :is(b, p):nth-of-type(5) { grid-row: 5; }
+#strip :is(b, p):nth-of-type(6), #notes { grid-row: 6; }
+#strip:not(.new) :is(b:nth-of-type(4), b:nth-of-type(5)) { font-size: 14px; line-height: 12px; }
+#strip.new { grid-template-rows: repeat(6, 24px); }
 #strip:not(.new) p, #strip.new :is(div:first-of-type, span), #strip:has(~ #need:not([hidden])) { display: none; }
-.brain #need { min-height: 118px; }  /* it stands in the strip's place, so that nothing jumps */
-#strip > div:first-of-type { grid-area: 1 / 2 / 4 / 3; align-self: stretch; position: relative; overflow: hidden; container-type: inline-size; }
+.brain #need { min-height: 136px; }  /* it stands in the strip's place, so that nothing jumps */
+#strip > div:first-of-type { grid-area: 1 / 2 / 6 / 3; align-self: stretch; position: relative; overflow: hidden; container-type: inline-size; }
 #strip > div:first-of-type::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, var(--back), transparent 30px calc(100% - 60px), var(--back)); pointer-events: none; }
 #strip :is(ol, li, i) { position: absolute; }
 #strip ol { left: 64%; will-change: transform; }  /* that is now. live.js moves the rows on */
@@ -213,12 +217,16 @@ body:not(.brain) :is(#strip, #mind, #past), .brain :is(#layers, #how) { display:
 #strip i { left: 64%; top: 0; bottom: 0; border-left: 1px solid var(--dim); }
 #said { top: 0; }
 #strip #said li { max-width: 26ch; padding-left: 8px; line-height: 22px; color: var(--ink); background: var(--back); border-left: 1px solid var(--ink); }
-#thoughts { top: 28px; }
-#thoughts li { height: 20px; padding-left: 5px; border-radius: 6px; font-size: 14px; line-height: 20px; color: var(--ink); background: #5b564f; }
+#thoughts { top: 26px; }
+#thoughts li { height: 18px; padding-left: 5px; border-radius: 6px; font-size: 14px; line-height: 18px; color: var(--ink); background: #5b564f; }
 #thoughts .now { background: var(--ink); }
 #thoughts .no { background: var(--no); }
-:is(#did, #then) { top: 54px; }
-:is(#did, #then) li { height: 36px; line-height: 34px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); color: var(--mid); }
+:is(#did, #then) { top: 48px; }
+:is(#did, #then) li { height: 32px; line-height: 30px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); color: var(--mid); }
+#looks { top: 85px; }
+#reflex { top: 101px; }
+:is(#looks, #reflex) li { height: 10px; border-radius: 4px; background: #6fa8cf; }
+#reflex li { background: #b795f0; }
 #did li { container-type: inline-size; display: flex; }
 #did li::before { margin-left: 8px; }
 #did span, #then li { padding: 0 8px; }
