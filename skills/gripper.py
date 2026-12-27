@@ -39,7 +39,7 @@ class Gripper:
         self.least = self.cal.range_min - OVERDRIVE  # the furthest it asks for
         self.squeezed = None  # when the full squeeze began, None once it is over
         self.depth, self.last, self.due = DEPTH[0], 0, 0
-        self.gentle = False
+        self.gentle, self.full = False, FULL_S
 
     def read(self, reg):
         return self.bus.read(reg, "gripper", normalize=False, num_retry=3)
@@ -55,6 +55,11 @@ class Gripper:
         """Keeps what the jaws have just touched with little squeeze, for what a full one would crush."""
         self.closed, self.gentle, self.squeezed, self.depth, self.due = True, True, None, GENTLE, 0
 
+    def again(self, full=FULL_S):
+        """Squeezes what it holds with full force once more, for that long."""
+        self.goal(self.least)
+        self.squeezed, self.full = time.monotonic(), full
+
     def toggle(self):
         self.closed, self.gentle = not self.closed, False
         if self.closed:
@@ -68,7 +73,7 @@ class Gripper:
     def tick(self):
         if self.squeezed:
             t = time.monotonic() - self.squeezed
-            if t > FULL_S[1] or t > FULL_S[0] and self.read("Present_Temperature") >= HOT_C:
+            if t > self.full[1] or t > self.full[0] and self.read("Present_Temperature") >= HOT_C:
                 self.squeezed, self.depth, self.last, self.due = None, DEPTH[1], 0, 0
         elif self.closed and time.monotonic() > self.due:
             self.due = time.monotonic() + 3

@@ -40,6 +40,7 @@ LATE = .2  # s that a reading can be behind the goals: a servo lags a little, an
 LAG, GAIN = .08, 6  # s that the arm really is behind them, and how fast a stroke makes up for friction (1/s)
 DOWN = 60  # mm/s
 PARK = np.array([0, -75, 60, 60, 0.])  # folded back over its own base
+LIGHT = 1, 1.5  # s of full squeeze at each grip, at least and at most. With 5 s the servo was at its limit of 55 C after ten minutes, and only a lid needs that much
 BOARD = 0, 75, 55  # mm from the tip, along the gripper: the wrist camera's board, which the model of the arm hasn't got
 UP = -40, 0, 60  # deg: lift, elbow and wrist with the tip 29 cm over the desk, to swing round over tall things
 OVER, LOW = 80, 12  # mm over the desk: where the tip travels, and where it stops to correct itself before the last bit
@@ -165,6 +166,7 @@ class Hands:
         self.grip, self.stopped, self.enough = Gripper(bus), False, False  # enough: end the program as soon as the arm is up
         self.extra = np.zeros(5)  # deg added to every goal, from settle()
         self.desk, self.shut = np.zeros(3), 0.  # the desk's height, for level(), and what the jaws read shut on nothing (mm)
+        self.grip.full = LIGHT
         self.bend = 0.  # mm that the fingers give as they squeeze something. In simulation they don't
         self.held, self.wide = None, 0  # or a Held, and how wide the last thing was that it held (mm)
         self.opening = False  # the jaws may still have hold of something thin then, like the rim of a cup
@@ -781,10 +783,13 @@ class Hands:
             if off > 2 or not self.kin.lo[4] <= roll <= self.kin.hi[4] or self.hits(q):
                 raise Refused(f"it can only turn from {self.kin.lo[4] - was:.0f} to {self.kin.hi[4] - was:.0f} deg from here, and less where it is out of reach or would hit itself")
             rows.append(q)
+        if held and not self.grip.gentle:
+            self.grip.again()
         try:
             yield from self.stroke(np.array(rows), abs(deg) / TWIST, hard=True)
         except Bumped:
             pass
+        self.grip.full = LIGHT
         return read_arm(self.bus)[4] - was
 
     def tug(self, seconds):
