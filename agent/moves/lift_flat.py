@@ -36,10 +36,10 @@ def lift_flat(thing, others=(), across_long=(False, True)):
         jaws(wide)  # before it goes there: the place is that of the middle between the fingers
         try:
             reach(*m, 90, tilt, roll)  # it has to get up there again with it
-            reach(*m, 60, tilt, roll)
+            reach(*m, 40, tilt, roll)
             near = thing if not tilt and learnt("grip", thing) else closer(thing)  # the reflex looks for itself
             m = m + (near["x"] - thing["x"], near["y"] - thing["y"])
-            reach(*m, 60, tilt, roll)
+            reach(*m, 40, tilt, roll)
             break
         except Exception:  # out of reach like that
             pass
