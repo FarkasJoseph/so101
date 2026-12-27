@@ -57,6 +57,8 @@ from typist import PLAIN, SHIFTED, SHOW, Keyboard, Typist  # noqa: E402
 
 PORT = 8013
 HOT = 55  # C: a servo this warm gets a rest. At 60 the gripper lets go
+FAR = 450  # mm: what lies further out is no concern of brain.py's, the hand gets to 420
+REPLAY = -.3, .3, .7, 1.2, 2., 3.5  # s: what replay() shows, from when the jaws began to close or to open
 GIVE = 215, 160, 170, 45  # x, y and z in mm, and the tilt in deg: where it holds something out to somebody at its left front
 DARK = 25  # of 255: how bright a picture has to be, on average
 IDLE = 20  # s that the arm stays out over the desk with nothing to do
@@ -400,6 +402,8 @@ class Robot:
         bus.sync_read("Present_Position", num_retry=3)
         self.past = deque(maxlen=50)  # those angles in the last second, and when
         threading.Thread(target=self.remember, daemon=True).start()
+        self.reel, self.played = deque(maxlen=600), (0, 0)  # what the cameras have seen in the last minute, as JPEGs, and from when to when the last act() was
+        threading.Thread(target=self.film, daemon=True).start()
         self.names = None
         if args.names:
             from names import Names
@@ -443,6 +447,7 @@ class Robot:
         if at and at < self.stopped_at:
             return "Somebody has stopped the arm since"
         self.memory.asked(words)
+        self.names.words_used |= {name for name in self.names.met if name in words.lower()}
         self.orders.append([time.time(), words])
         self.spoken()
 
@@ -590,7 +595,9 @@ class Robot:
         if self.halted and self.args.alone:  # a move that waited here would begin with their next word, whatever that is
             self.said = [STOPPED]
             return self.answer("act", program)
+        self.hands.moments, began = [], time.monotonic()
         self.safely(lambda: self.follow(program, stay=True))
+        self.played = began, time.monotonic()
         if not self.hands.held:  # it may have lost that on the way, or put it back after a bump
             self.desk.held = []
         return self.answer("act", program)
@@ -815,8 +822,9 @@ class Robot:
                 self.upset(why)
                 self.fresh(fold=False)
 
-    def cool(self):
-        hot, C = max(self.bus.sync_read("Present_Temperature", num_retry=3).items(), key=lambda t: t[1])
+    def cool(self, grip=False):
+        """grip: the jaws are about to close. Only then it matters how warm the gripper is: it may still go and look, and it has to get clear of what it has just let go of."""
+        hot, C = max([t for t in self.bus.sync_read("Present_Temperature", num_retry=3).items() if grip or t[0] != "gripper"], key=lambda t: t[1])
         if C >= HOT:
             raise Refused(f"the {hot} servo is at {C} C: give it a few minutes")
 
@@ -824,7 +832,6 @@ class Robot:
         """Shows on the page what it is going for, and with --ask waits until somebody lets it. then: see begin()."""
         if not self.eye:
             raise Refused("the camera isn't calibrated yet: calibrate() first")
-        self.hands.held or self.cool()  # what it holds comes down first
         if self.names:
             self.memory.acted = self.memory.order
         if self.page:
@@ -862,6 +869,7 @@ class Robot:
         if on + high > 95:
             raise Refused(f"that is {on + high:.0f} mm tall. The arm comes in 80 mm over the desk, so it would knock it over")
         self.aim("pick" if lift else "grab", a, b)
+        self.cool(grip=True)
         wide = self.hands.run(self.hands.pick(self.mm(a, on + high / 2), self.mm(b, on + high / 2), on, lift, top=on + high, gently=gently))
         self.say(f"pick: holding something about {wide:.0f} mm wide")
         return round(wide)
@@ -1267,7 +1275,7 @@ class Robot:
             for n, t in [*self.desk.things.items()]:  # clear plastic is overlooked now and then, so it is only gone if its rim isn't there either
                 if t.get("open") and t["name"] not in {f["name"] for f in found} and names.bare[cell(t["x"], t["y"])] and not self.ring(t["x"], t["y"], t["wide"], .58 * t["wide"], t["high"]):
                     del self.desk.things[n]
-        self.desk.saw([f for f in found if np.hypot(f["x"], f["y"]) < eyes.REACH], bare, eye)
+        self.desk.saw([f for f in found if np.hypot(f["x"], f["y"]) < FAR], bare, eye)
 
     def opens(self, f):
         return bool(f["name"]) and not OPEN.isdisjoint(f["name"].split())
@@ -1284,8 +1292,37 @@ class Robot:
         q, self.seer.offsets = min([*self.past], key=lambda p: abs(p[0] - when))[1], self.hands.kin.offsets
         wrist = eyes.carried(self.sits, self.seer.fk(q)[0].copy(), self.seer.d.xmat[self.seer.gripper].reshape(3, 3).copy(), self.eye.desk)
         views = [(im, eye) for im, eye in zip(self.shots(), (self.eye, wrist, None)) if im is not None]
-        said = dict(orders=self.orders, stopped=self.halted, desk=self.desk.text(), holds=(" and ".join(t["name"] or "something" for t in self.desk.held) or "something") * bool(self.hands.held), said=[*self.said])
+        said = dict(orders=self.orders, stopped=self.halted, desk=self.desk.text(), learnt=self.notebook(), holds=(" and ".join(t["name"] or "something" for t in self.desk.held) or "something") * bool(self.hands.held), said=[*self.said])
         return [json.dumps(said), *[jpeg(cv2.resize(self.desk.draw(im, eye) if eye else im, (768, 432), interpolation=cv2.INTER_AREA), 80) for im, eye in views]]
+
+    def film(self):
+        while True:
+            self.reel.append((time.monotonic(), [im is not None and im is not False and cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, 80])[1] for im in self.shots()]))
+            time.sleep(.1)
+
+    def replay(self):
+        """How the last act() went: [what the sheets are, *sheets], see eyes.sheet(). Around the last time in it that the jaws closed on something and that they let go, by
+        the cameras at the side and on the wrist, or else all through it, by the one above the desk and the one at the side."""
+        began, ended = self.played
+        reel = [(t, ims) for t, ims in [*self.reel] if began <= t <= ended]
+        last = {what: t for t, what in self.hands.moments}
+        shows = [(f"as the jaws {'closed' if what == 'closed' else 'let go'}", [t + s for s in REPLAY], t, (2, 1)) for what, t in last.items()] or [("all through it", np.linspace(began, ended, 6), began, (0, 2))]
+        out = []
+        for what, times, zero, cameras in shows:
+            for k in cameras if reel else ():
+                seen = [min(reel, key=lambda r: abs(r[0] - t)) for t in times]
+                if all(len(ims) > k and ims[k] is not False for _, ims in seen):
+                    out.append((f"{what}, by the camera {('above the desk', 'on the wrist', 'at the side')[k]}", jpeg(eyes.sheet([cv2.imdecode(ims[k], 1) for _, ims in seen], [t - zero for t, _ in seen], near=k == 2), 85)))
+        return [json.dumps([what for what, _ in out]), *[im for _, im in out]]
+
+    def notebook(self, write=(), strike=()):
+        """What brain.py has learnt so far, also on other days, as numbered lines. write: more of them. strike: the numbers of those that go."""
+        file = self.things.with_name("notebook.txt")
+        lines = file.read_text("utf-8").splitlines() if file.exists() else []
+        if write or strike:
+            lines = [line for i, line in enumerate(lines) if i + 1 not in strike] + [" ".join(line.split()) for line in write]
+            file.write_text("\n".join(lines), "utf-8")
+        return "\n".join(f"{i + 1}. {line}" for i, line in enumerate(lines))
 
     def remember(self):
         while True:
@@ -1346,6 +1383,7 @@ class Robot:
             self.hands.run(self.hands.jaw(mm))
             self.hands.held = None
             return mm
+        self.hands.held or self.cool(grip=True)
         self.hands.run(self.hands.clamp(gently, thin))
         if not (held := self.hands.holding()):
             self.say("jaws: there is nothing between them")
@@ -1403,8 +1441,8 @@ class Robot:
         self.fresh(fold=False)  # until their hand is gone: they may still have it between the jaws
 
     def still(self):
-        """The wrist camera's picture once the arm has stopped swinging, for up to a second after a move. Until then it is blurred."""
-        if self.stood[0] == self.hands.runs and time.monotonic() - self.stood[1] < 1:  # it hasn't moved since: what looks at the same picture needn't read it again
+        """The wrist camera's picture once the arm has stopped swinging, for up to 3 s after a move. Until then it is blurred."""
+        if self.stood[0] == self.hands.runs and time.monotonic() - self.stood[1] < 3:  # it hasn't moved since: what looks at the same picture needn't read it again
             return self.stood[2]
         a, b = self.wrist(), self.wrist()
         for _ in range(15):
@@ -1580,6 +1618,16 @@ def serve(robot, pool):
         async def glance():
             """For brain.py, at any time, also while a program runs: what the arm believes and does, and the newest pictures with that drawn on them."""
             return robot.glance()
+
+        @mcp.tool()
+        async def replay():
+            """For brain.py: pictures of how the last act() went, in the order of time."""
+            return await asyncio.to_thread(robot.replay)
+
+        @mcp.tool()
+        async def learnt(write: list[str], strike: list[int]):
+            """For brain.py: adds lines to its notebook, and strikes those with these numbers."""
+            return robot.notebook(write, strike)
 
         @mcp.tool()
         async def moves():

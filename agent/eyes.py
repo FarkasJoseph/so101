@@ -107,6 +107,26 @@ def ring(im, eye, near, rim, foot, high, reach=60):
     return float(sure.max()), best
 
 
+def sheet(pictures, times, near=False):
+    """Six pictures by the same camera on one sheet, in time from left to right, three in a row, each with its time (s). near: only the part around what moves at first."""
+    h, w = pictures[0].shape[:2]
+    left, top, size = 0, 0, w
+    if near:
+        a, b, c = [cv2.blur(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY), (9, 9)) for im in pictures[:3]]
+        moved = np.argwhere(np.maximum(cv2.absdiff(a, b), cv2.absdiff(b, c)) > 18)
+        if len(moved) > 50:
+            (y0, x0), (y1, x1) = np.percentile(moved, (3, 97), axis=0)
+            size = int(np.clip(1.7 * max(x1 - x0, (y1 - y0) * w / h), .4 * w, w))
+            left, top = [int(np.clip((p + q) / 2 - s / 2, 0, full - s)) for p, q, s, full in ((x0, x1, size, w), (y0, y1, size * h // w, h))]
+    cells = []
+    for im, t in zip(pictures, times):
+        cell = cv2.resize(im[top:top + size * h // w, left:left + size], (512, 512 * h // w), interpolation=cv2.INTER_AREA if size > 512 else cv2.INTER_CUBIC)
+        for color, thick in (((0, 0, 0), 4), ((0, 235, 255), 1)):
+            cv2.putText(cell, f"{t:+.1f} s", (8, 24), 0, .7, color, thick, cv2.LINE_AA)
+        cells.append(cv2.copyMakeBorder(cell, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=(255, 255, 255)))
+    return np.vstack([np.hstack(cells[:3]), np.hstack(cells[3:6])])
+
+
 def show(hands, picture):
     """Takes the tip to each of SHOWN. Returns a picture from each, and the arm's idea of where its tip was."""
     hands.run(hands.park())

@@ -12,6 +12,7 @@ agent/looks.npz
 agent/practised.json
 agent/tried.json
 agent/notes.json
+agent/notebook.txt
 agent/desk.jsonl
 vla/recordings/
 vla/datasets/
