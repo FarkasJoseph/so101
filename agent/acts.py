@@ -131,7 +131,7 @@ def into(n):
     cup, wide = numbered(n), hands.width()
     if not hands.holding():
         raise RuntimeError("it holds nothing")
-    at = cup["x"], cup["y"]
+    cup["x"], cup["y"] = at = ring(cup["x"], cup["y"], cup["wide"], cup["high"]) or (cup["x"], cup["y"])  # a finger may have pushed it since the last look
     for over in (135, 120, 105):
         try:
             reach(*at, over, roll=0)
