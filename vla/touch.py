@@ -136,7 +136,8 @@ class Policy(Driver):
             rows = self(0, None, self.pictures(), lessons.feel(kin, now, past[-1], past[0], ask, along, about))
             rests = rests + 1 if lessons.keeps(ask, rows) else 0
             if rests > 3 or ask == "stand" and left is None and abs(bench.pitch(kin, now) - began) > TILTS:
-                say(f"policy: it can't bring it upright here, so it keeps it: its top leans {abs(self.truth[0]):.0f} deg {'away from' if self.truth[0] > 0 else 'towards'} the arm")
+                leans = f"its top leans {abs(self.truth[0]):.0f} deg {'away from' if self.truth[0] > 0 else 'towards'} the arm"
+                say(f"policy: it can't bring it upright here, so it keeps it: {leans}" if now[5] > about[1] - 8 else "policy: there is nothing in the jaws any more")
                 break
             goals = [goal(kin, row, past[-1]) for row in rows[:lessons.AGAIN]]
             left = tip if left is None and goals[-1][5] > bench.SHUTS else left
