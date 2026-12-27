@@ -140,7 +140,8 @@ class Policy(Driver):
 
 
 class Lessons:
-    """All parts of some recordings, or with NAME:stand only the lessons for that skill. The pictures stay on the disk, and new parts can come in while it learns."""
+    """All parts of some recordings, or with NAME:stand only the lessons for that skill: both of these have those count double. The pictures stay on the disk, and new
+    parts can come in while it learns."""
 
     def __init__(self, folders):
         self.folders, self.parts, self.size = folders, {}, 0
@@ -149,12 +150,12 @@ class Lessons:
     def fresh(self):
         for folder, _, only in [f.partition(":") for f in self.folders]:
             for f in sorted((HERE / "recordings" / folder).glob("*.npz")):
-                if f in self.parts or f.name.endswith(".tmp.npz"):
+                if (f, only) in self.parts or f.name.endswith(".tmp.npz"):
                     continue
                 with np.load(f) as z:
                     some = z["numbers"][:, STANDS] == (only == "stand") if only else slice(None)
                     truth = z["truth"] if "truth" in z else np.full((len(z["todo"]), len(SEEN)), np.nan, np.float32)
-                    self.parts[f] = z["numbers"][some], z["todo"][some], truth[some], z["tries"][some], np.memmap(str(f)[:-4] + ".jpgs", np.uint8, "r")
+                    self.parts[f, only] = z["numbers"][some], z["todo"][some], truth[some], z["tries"][some], np.memmap(str(f)[:-4] + ".jpgs", np.uint8, "r")
         self.numbers, self.todo, self.truth, self.tries = [np.concatenate([p[k] for p in self.parts.values()]) for k in range(4)]
         self.of = np.concatenate([np.full(len(p[0]), i) for i, p in enumerate(self.parts.values())])
         self.jpgs, self.size = [p[4] for p in self.parts.values()], len(self.numbers)
