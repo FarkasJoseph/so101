@@ -21,6 +21,29 @@ SETTLE_S = 1.0  # hold the target this long before measuring the error
 MARGIN_DEG = 5  # targets stay this far inside each joint's calibrated range
 
 
+class Steady:
+    """For a bus: positions to rely on. A servo sends one in two bytes, and every few minutes one of the two is from the moment before. Then it is
+    off by 256 steps, 22.5 deg, and that looks like a collision. So what has jumped since the last reading is read again, until two agree."""
+
+    def sync_read(self, reg, motors=None, *, normalize=True, num_retry=0):
+        was = self.__dict__.setdefault("was", {}).setdefault((reg, normalize), {})
+        while True:
+            now = super().sync_read(reg, motors, normalize=normalize, num_retry=num_retry)
+            jumped = reg == "Present_Position" and any(abs(v - was.get(m, 1e9)) > (11 if normalize else 128) for m, v in now.items())
+            was |= now
+            if not jumped:
+                return now
+
+    def read(self, reg, motor, *, normalize=True, num_retry=0):
+        if reg == "Present_Position":
+            return self.sync_read(reg, [motor], normalize=normalize, num_retry=num_retry)[motor]
+        return super().read(reg, motor, normalize=normalize, num_retry=num_retry)
+
+
+class Bus(Steady, SerialMotorsBus):
+    pass
+
+
 def find_ports():
     return [p for p in list_ports.comports() if p.vid in USB_VIDS]
 
@@ -34,7 +57,7 @@ def make_bus(port, arm_id):
     """LeRobot's bus for the six servos with lerobot-calibrate's file for arm_id, connected, torque untouched."""
     cal = {m: MotorCalibration(**c) for m, c in json.loads(calibration_file(arm_id).read_text()).items()}
     norm = {m: MotorNormMode.RANGE_0_100 if m == "gripper" else MotorNormMode.DEGREES for m in MOTORS}
-    bus = SerialMotorsBus(port, {m: Motor(i, "sts3215", norm[m]) for m, i in MOTORS.items()}, cal)
+    bus = Bus(port, {m: Motor(i, "sts3215", norm[m]) for m, i in MOTORS.items()}, cal)
     bus.connect(handshake=False)
     return bus
 
