@@ -3,6 +3,7 @@ in the ways the real one is, and everything that moves it is the code that moves
 
 Places are mm in the arm's work frame, as in kinematics.py: x ahead, y left, z up from the desk.
 """
+import json
 import sys
 import textwrap
 from dataclasses import dataclass
@@ -14,6 +15,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 sys.path[:0] = [str(Path(__file__).parents[1]), str(Path(__file__).parents[1] / "labs")]
+from kinematics import TIP  # noqa: E402
 from sim_arm import SimBus  # noqa: E402
 from typist import KEYS, PLAIN, typed  # noqa: E402
 
@@ -24,7 +26,7 @@ KEY = 19  # mm from one key of the keyboard to the next
 CAMERAS = {  # where, what it looks at (mm), and its field of view from top to bottom (deg)
     "stand": ((460, 0, 480), (195, 0, 0), 38),  # a webcam on a stand, half a metre up
     "laptop": ((620, 60, 215), (120, 30, 33), 44),  # the one in a laptop's lid, tipped forward 20 degrees
-}
+}  # and "real": both cameras where the real arm has them
 
 
 @dataclass
@@ -57,6 +59,20 @@ def facing(back, up):
     return q
 
 
+def calibrated():
+    """How the real arm's cameras sit: the desk's as eyes.Eye takes it, the wrist's as eyes.carried() does. None until both are calibrated."""
+    desk, wrist = [Path(__file__).parents[1] / "calibration" / name for name in ("eye.json", "wrist.json")]
+    return (json.loads(desk.read_text())["camera"], json.loads(wrist.read_text())) if desk.exists() and wrist.exists() else None
+
+
+def bent(focal, bend):
+    """What a bent lens makes of a straight picture: that one's focal length (pixels) if it is to show all of it, and the row and column of each pixel in it."""
+    x, y = np.meshgrid(*[(np.arange(n) - (n - 1) / 2) / focal for n in (WIDTH, HEIGHT)])
+    x, y = [v / (1 + bend * (x ** 2 + y ** 2)) for v in (x, y)]
+    straight = min((n - 1) / np.ptp(v) for n, v in ((WIDTH, x), (HEIGHT, y)))
+    return straight, tuple(np.rint(v * straight + (n - 1) / 2).astype(int) for n, v in ((HEIGHT, y), (WIDTH, x)))
+
+
 def letter(c):
     """A picture of it, see-through around it."""
     return cv2.putText(np.zeros((64, 64, 4), np.uint8), c, (14, 46), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (240, 240, 245, 255), 4, cv2.LINE_AA)
@@ -64,7 +80,7 @@ def letter(c):
 
 class Table(SimBus):
     def __init__(self, things, camera="stand", **sim):
-        self.things, self.camera, self.drawn, self.letters, self.text = things, camera, {}, {}, ""
+        self.things, self.camera, self.drawn, self.letters, self.text, self.lens = things, camera, {}, {}, "", None
         super().__init__(**sim)
         self.eye, self.glass = mujoco.Renderer(self.m, HEIGHT, WIDTH), mujoco.MjvOption()
         self.glass.geomgroup[4] = 1  # what is clear is only drawn for people: depth and outlines go through it
@@ -121,6 +137,13 @@ class Table(SimBus):
         spec.geom("desk").rgba = [.80, .78, .75, 1]
         w.add_light(pos=[.35, .35, 1.1], dir=[-.15, -.3, -1], diffuse=[.7] * 3, castshadow=True)
         spec.visual.global_.offwidth, spec.visual.global_.offheight = WIDTH, HEIGHT
+        if self.camera == "real":
+            desk, wrist = calibrated()
+            straight, self.lens = bent(np.exp(wrist[6]), wrist[7])
+            for body, name, at, sits, focal in ((w, "eye", o, desk, np.exp(desk[6])), (spec.body("gripper"), "wrist", TIP, wrist, straight)):
+                R = Rotation.from_rotvec(sits[:3]).as_matrix()  # right, down, ahead
+                body.add_camera(name=name, pos=at + np.array(sits[3:6]) / 1000, quat=facing(-R[:, 2], -R[:, 1]), fovy=2 * np.degrees(np.arctan(HEIGHT / 2 / focal)))
+            return
         at, to, fovy = CAMERAS[self.camera]
         at, to = np.array(at) + 10 * rng.normal(size=3), np.array(to) + 8 * rng.normal(size=3)  # about 1 cm and 1 deg off, for calibrating to find
         w.add_camera(name="eye", pos=o + at / 1000, quat=facing(at - to, [0, 0, 1]), fovy=fovy)
@@ -196,10 +219,15 @@ class Table(SimBus):
             return (want + lag + off) / 1000
         self.pull(to)
 
+    def drawn_for(self, camera, *option):
+        """What the renderer makes of a camera's view, as its lens bends it."""
+        self.eye.update_scene(self.d, camera, *option)
+        im = self.eye.render()
+        return im[self.lens] if self.lens and camera == "wrist" else im
+
     def picture(self, camera="eye"):
         """What a camera sees, (720, 1280, 3), BGR: the one that looks at the desk, or the "wrist" one, for policy.py."""
-        self.eye.update_scene(self.d, camera, self.glass)
-        return self.eye.render()[..., ::-1]
+        return self.drawn_for(camera, self.glass)[..., ::-1]
 
     def near(self):
         """1 / how far away (mm) everything in the desk camera's picture is."""

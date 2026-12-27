@@ -28,7 +28,7 @@ sys.modules["transformers"] = MagicMock()
 import names  # noqa: E402
 import tasks  # noqa: E402
 from kinematics import TIP  # noqa: E402
-from table import RGB, Thing  # noqa: E402
+from table import RGB, Thing, calibrated  # noqa: E402
 
 HERE = Path(__file__).parent
 OFF = 1  # mm: how far off an outline is, each way
@@ -53,10 +53,8 @@ class Outlines(names.Names):
         bus, asked, self.known, self.asked = self.hands.bus, self.asked, {}, ()
         bus.eye.enable_segmentation_rendering()
         camera = "wrist" if self.eye.bent else "eye"
-        bus.eye.update_scene(bus.d, camera)
-        geom = bus.eye.render()[..., 0].copy()
-        bus.eye.update_scene(bus.d, camera, bus.glass)
-        glass = np.r_[bus.m.geom_bodyid, 0][bus.eye.render()[..., 0]]
+        geom = bus.drawn_for(camera)[..., 0].copy()
+        glass = np.r_[bus.m.geom_bodyid, 0][bus.drawn_for(camera, bus.glass)[..., 0]]
         bus.eye.disable_segmentation_rendering()
         body = np.r_[bus.m.geom_bodyid, 0][geom]  # -1 is nothing at all
         mm = self.eye.f / self.eye.at[2]  # pixels
@@ -111,12 +109,12 @@ def trial(job):
     """One skill at one desk. job: (its source, the call, the judge's source, the kinds of things, vary, the desk's number). Says whether it took it for done, and
     whether it is right."""
     source, call, right, kinds, vary, seed = job
-    rng = np.random.default_rng(seed)
+    rng, real = np.random.default_rng(seed), calibrated()
     Outlines.rng = rng
     tasks.TASKS["practice"] = "", lambda: [*some(kinds, rng, vary)], {}, lambda table: False
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as log:
         with contextlib.redirect_stdout(io.StringIO()):
-            robot = server.Robot(argparse.Namespace(real=False, camera=None, wrist="", left=42, task="practice", seed=seed, view="stand", fast=True, policy=None, program=None, pace=1.5,
+            robot = server.Robot(argparse.Namespace(real=False, camera=None, wrist="", left=42, task="practice", seed=seed, view="real" if real else "stand", fast=True, policy=None, program=None, pace=1.5,
                                                     names=True, watch=False, ask=False, eye=HERE / "sim_eye_stand.json", log=log, port=0))
         m, bus = robot.bus.m, robot.bus
         for g in np.flatnonzero(np.isin(m.geom_bodyid, [*bus.at.values()]) | (np.arange(m.ngeom) == m.geom("desk").id)):
@@ -127,7 +125,8 @@ def trial(job):
             return [*Rotation.from_matrix(turned @ np.diag([1, -1, -1])).as_rotvec(), *at + rng.normal(0, SET, 3), np.log(360 / np.tan(np.radians(fov / 2)))]
         eye, wrist = m.camera("eye").id, m.camera("wrist").id
         robot.eye = eyes.Eye(camera("eye", bus.d.cam_xmat[eye].reshape(3, 3), bus.d.cam_xpos[eye] * 1000 - bus.kin.origin), robot.eye.desk, robot.eye.size)
-        robot.sits = [*camera("wrist", Rotation.from_quat(m.cam_quat[wrist], scalar_first=True).as_matrix(), (m.cam_pos[wrist] - TIP) * 1000), 1e-9]  # and hardly bent
+        sits = camera("wrist", Rotation.from_quat(m.cam_quat[wrist], scalar_first=True).as_matrix(), (m.cam_pos[wrist] - TIP) * 1000)
+        robot.sits = [*sits[:6], *(real[1][6:] if real else (sits[6], 1e-9))]  # how long its lens is, and how bent
         robot.hands.bend = 5  # mm: the fingers give way that much, and the real arm knows by how much its own do
         bus.kin.offsets = bus.true + rng.normal(0, SET / 5, 5)
         robot.names.met = {re.sub(r" \d+$", "", name): dict(note="", size=[float(v) for v in thing.size]) for name, thing in bus.named.items()}  # as the real arm knows its things

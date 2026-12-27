@@ -482,7 +482,7 @@ class Sight:
     def near(self, im):
         """How near things look to the depth network, in units of its own, for each place of the map."""
         if self.sim:
-            return cv2.remap(self.sim.near(), self.map, None, cv2.INTER_NEAREST)
+            return cv2.remap(self.sim.near(), self.map, None, cv2.INTER_NEAREST, borderMode=cv2.BORDER_REPLICATE)  # nothing is endlessly far at its edge
         rgb = (cv2.resize(im, (924, 518))[..., ::-1] / 255 - [.485, .456, .406]) / [.229, .224, .225]
         with torch.inference_mode():
             near = self.depth(torch.tensor(rgb.transpose(2, 0, 1)[None]).to("cuda", torch.float16)).predicted_depth[0].float().cpu().numpy()
