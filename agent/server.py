@@ -1319,11 +1319,14 @@ class Robot:
         along it (mm). there: (x, y, how tall) of something that stands by itself. None if that can't be told. Without such a camera it says what was wanted."""
         if not self.side_eye:
             return None if there else self.desk.held[0]["up"]["lean"]
+        x, y, z = there or self.hands.grasp(arm.read_arm(self.bus))[0]
+        sight = np.subtract((x, y), self.side_eye.at[:2])
+        if abs(sight @ (x, y)) > .6 * np.hypot(*sight) * np.hypot(x, y):  # it looks at it half from the front there, and was up to 7 deg off
+            return None
         pictures = []
         for _ in range(2):
             self.wait(.2)  # the first one has to be from now, not from when it still moved
             pictures.append(self.side.now())
-        x, y, z = there or self.hands.grasp(arm.read_arm(self.bus))[0]
         deg, sure = eyes.lean(pictures, self.side_eye, (x, y), wide, high, z - 5 if there else z - self.hands.high(x, y) - 10)
         return deg if sure > (1.3 if there else 1.15) else None  # on 59 films of dominoes in its jaws that said something about 4 in 5, and was never more than 5 deg off.
         # Of those it had let go it knew at least 34 of 40 that stood, and took none of 19 that fell for one
