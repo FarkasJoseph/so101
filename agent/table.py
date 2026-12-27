@@ -26,6 +26,7 @@ WIDTH, HEIGHT = 1280, 720
 ROUND = 1.5  # mm: how round a thing's edges are
 STICKY, SMOOTH = 1.5, .4  # friction: of the finger that stays still, which has a rubbery coat, and of the one that moves
 GIVES = .3  # N.m for each deg that the arm's plastic gives way behind each motor, where its encoder doesn't see it. Pressed on the desk, the hand is 1 cm from where its joints say, and springs there as the jaws open
+PLAYS = .75  # deg that each joint turns to either side behind its motor before that holds it, like the real arm's gears: its hand hangs 8 mm lower than its joints say, and stands on the desk from 13 to 18 mm on
 BENDS, TACK = 33, .02  # N.m for each radian that the fixed finger bends: squeezing a domino the jaws read 5 mm less than it is wide. And the N that its coat sticks with: more, and dominoes would turn as it leaves them
 WRIST = (.6, -.4, 1.5, 1.2)  # the line that the real arm's wrist turns about, see kinematics.py, less the (-.3, 3.3, -.2, 2.4) that its giving way makes of it here
 KEY = 19  # mm from one key of the keyboard to the next
@@ -98,6 +99,9 @@ class Table(Steady, SimBus):
         self.things, self.camera, self.drawn, self.letters, self.text, self.lens = things, camera, {}, {}, "", None
         self.wrist = WRIST if camera == "real" else None
         super().__init__(**sim)
+        if camera == "real":
+            soft = [self.m.joint(f"{name} gives") for name in ARM]
+            self.plays = [j.qposadr[0] for j in soft], [j.dofadr[0] for j in soft], self.m.jnt_stiffness[[j.id for j in soft]], np.radians(PLAYS)
         self.d.ctrl[self.m.actuator("tack").id] = 1
         self.eye, self.glass = mujoco.Renderer(self.m, HEIGHT, WIDTH), mujoco.MjvOption()
         self.glass.geomgroup[4] = 1  # what is clear is only drawn for people: depth and outlines go through it

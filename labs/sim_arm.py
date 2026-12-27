@@ -78,6 +78,7 @@ def leading(path, seconds, grip=1.0, wobble=0.0, seed=0):
 class SimBus:
     is_connected = is_calibrated = True
     wrist = None  # the line that its wrist turns about, as for Kinematics. None: the one in the calibration
+    plays = None  # where in qpos and qvel joints are that give way like springs, how stiff they are, and how far each turns before its spring holds it (radians)
 
     def __init__(self, arm_id="makecu", clock=None, start=(0, -75, 60, 60, 0), pen=None, boxes=(), seed=0):
         """pen: how far a pen in the gripper sticks out past the jaw, and how far its tip is off to two sides: (35, 4, -3)
@@ -160,6 +161,9 @@ class SimBus:
             else:
                 d.qfrc_applied[jaw] = 0
             self.heat += STEP * (HEATS * (d.actuator_force[5] / 2.9) ** 2 - (self.heat - REST) / COOLS)
+            if self.plays:
+                q, v, stiff, free = self.plays
+                d.qfrc_applied[v] = stiff * np.clip(d.qpos[q], -free, free)
             mujoco.mj_step(m, d)
             if self.pen is not None and self.tip()[2] < .5:
                 if self.t > self.wet + .1:  # the pen was up: a new mark

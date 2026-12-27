@@ -155,16 +155,16 @@ def calibrate(robot, bent, rng):
     """Both cameras and the desk's height, as the real arm has them: from where it thinks its own tip is. It sags under its own weight, the more the further out, and its encoders don't see that."""
     bus, down = robot.bus, np.array([0, 0, 0, 90, -90.])
     m, d, kin, five = bus.m, mujoco.MjData(bus.m), bus.kin, bus.j[:5]
-    gives = [m.joint(f"{name} gives").qposadr[0] for name in ARM]
+    gives, play = [m.joint(f"{name} gives").qposadr[0] for name in ARM], bus.plays[3] if bus.plays else 0
 
-    def sagging(at):
-        """With its tip there, as it thinks: where that and the wrist's camera really are, and how it thinks the gripper is turned."""
+    def sagging(at, pressed=False):
+        """With its tip there, as it thinks: where that and the wrist's camera really are, and how it thinks the gripper is turned. pressed: on the desk, which takes up the play in its joints the other way."""
         q = kin.ik(at, 90, np.r_[-np.degrees(np.arctan2(at[1], at[0])), down[1:]])[0]
         d.qpos[:] = bus.d.qpos
         d.qpos[five], d.qpos[gives] = np.radians(q + bus.true), 0
         for _ in range(3):
             mujoco.mj_forward(m, d)
-            d.qpos[gives] = -d.qfrc_bias[gives] / m.jnt_stiffness[gives]
+            d.qpos[gives] = -d.qfrc_bias[gives] / m.jnt_stiffness[gives] - np.sign(d.qfrc_bias[gives]) * (-play if pressed else play)
         kin.fk(q)
         return bus.tip(d), seen_by("wrist", bent), kin.d.xmat[kin.gripper].reshape(3, 3).copy()
 
@@ -177,7 +177,7 @@ def calibrate(robot, bent, rng):
     places, really = [], []
     for x, y in spots:  # it touches the desk where it thinks that it is this high
         tip = sagging((x, y, 0))[0]
-        places.append((x, y, -tip[2]))
+        places.append((x, y, -sagging((x, y, 0), True)[0][2]))
         really.append((*tip[:2], 0))
     places, really = np.array(places), np.array(really)
     desk = np.linalg.lstsq(np.c_[np.ones(len(places)), np.hypot(*places.T[:2]), places[:, 1]], places[:, 2], rcond=None)[0]
