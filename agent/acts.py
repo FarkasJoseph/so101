@@ -6,6 +6,13 @@ LEANS = 3.5  # deg: what leans more than that as the jaws open often falls over.
 ABOVE = 16  # mm over the desk: from there the small model sets a thing down by its eyes. The real hand hangs lower than its servos say, so by them alone it presses the thing on the desk, and that springs as the jaws open
 
 
+class No(RuntimeError):
+    """A move that can't be done as things are, and what until() can do about that. by: the number of what is in the way. helps: a function that puts it right."""
+    def __init__(self, why, by=None, helps=None):
+        super().__init__(why)
+        self.by, self.helps = by, helps
+
+
 def numbered(n):
     if n not in desk.things:
         raise RuntimeError(f"nothing has the number {n} now. There are: {', '.join(map(str, desk.things)) or 'none'}")
@@ -43,7 +50,7 @@ def closely(*ns):  # after a look at them from near, unless it has just had one:
             if n not in desk.things and len(now) == 1:
                 desk.things[n] = desk.things.pop(now[0])
     if not all(n in desk.things for n in ns):
-        raise RuntimeError("from near, that isn't where it was thought to be. The list is right now")
+        raise No("from near, that isn't where it was thought to be. The list is right now", helps=lambda: None)
     return [desk.things[n] for n in ns]
 
 
@@ -80,7 +87,12 @@ def hold(n, how="across"):
     try:
         read = lift_flat(one, [o | dict(turn=one["turn"]) if o.get("open") else o for k, o in desk.things.items() if k not in several], (how == "ends",))
     except RuntimeError as no:
-        raise RuntimeError(f"{no}" + f". So far out pull({n}) helps: it brings it nearer first" * bool(np.hypot(one["x"], one["y"]) > 305))
+        if np.hypot(one["x"], one["y"]) > 305:
+            raise No(f"{no}. So far out pull({n}) helps: it brings it nearer first", helps=lambda: pull(n))
+        beside = {k: apart for k, o in desk.things.items() if k not in several and not o.get("stands") and not o.get("open") and (apart := np.hypot(o["x"] - one["x"], o["y"] - one["y"])) < 70}
+        if not beside or "get around" not in str(no):
+            raise
+        raise No(f"{no}. What lies beside it, number {min(beside, key=beside.get)}, has to go first", by=min(beside, key=beside.get))
     want = one["long"] if how == "ends" else one["wide"]
     if read <= want - 12 and len(things) > 1:  # it has lost the others
         several, things, one, want, desk.near = several[:1], things[:1], things[0], things[0]["long" if how == "ends" else "wide"], None
@@ -94,6 +106,7 @@ def hold(n, how="across"):
     desk.held = [desk.things[k] | dict(rel=t["turn"] - hands.held.turn + askew, off=turned(t["x"] - one["x"], t["y"] - one["y"])) for k, t in zip(several, things)]
     for k in several:
         del desk.things[k]
+    desk.tries.append(dict(move="hold", name=one["name"], how=how, far=np.hypot(one["x"], one["y"]), wide=read, expected=want, beside_middle=slid, askew=askew))
     print(f"holds number {' and '.join(map(str, several))}, {read} mm wide between the jaws" + f". It should be {want:.0f} there, so it may be something else, or only a part of it" * (abs(read - want) > 5))
 
 
@@ -167,14 +180,14 @@ def stand(n, x, y, lean=0, careful=False):
     for k, o in desk.things.items():
         a, dx, dy = np.radians(o["turn"]), x - o["x"], y - o["y"]
         if k != n and not o.get("stands") and abs(dx * np.cos(a) + dy * np.sin(a)) < o["long"] / 2 + 8 and abs(dy * np.cos(a) - dx * np.sin(a)) < o["wide"] / 2 + 8:
-            raise RuntimeError(f"number {k} lies there: it would come down on that")
+            raise No(f"number {k} lies there: it would come down on that", by=k)
     for high in (110, 42):  # can it get there, and also up again? Else it says so before it has taken anything
         q = hands.pose((x, y), high, 90 + lean, -90, t["wide"] + 15)
     if (hangs := hands.kin.pitch(q) + lean) > 2.2:
         raise RuntimeError(f"so near to the arm the hand can't be held level, and it would stand leaning by {hangs:.0f} deg: 285 mm out is the nearest")
     lying = {k: (o["x"], o["y"], hands.high(o["x"], o["y"]), o["turn"], o["long"], o["wide"], o["high"], False) for k, o in desk.things.items() if k != n and not o.get("stands") and not o.get("open")}
     if under := [k for k, near in zip(lying, hands.around.near(q, t["wide"] + 15, lying.values(), None)) if near < -2]:  # what it only brushes far behind doesn't hold its foot off the desk
-        raise RuntimeError(f"the level hand would come down on number {under[0]} there: that has to go elsewhere first")
+        raise No(f"the level hand would come down on number {under[0]} there: that has to go elsewhere first", by=under[0])
     by_cup = any(o.get("open") and np.hypot(o["x"] - t["x"], o["y"] - t["y"]) < o["wide"] / 2 + 50 for o in desk.things.values())  # a finger would come down on its rim
     out = np.array(pol(1, bearing(t["x"], t["y"]), 0)[:2])
     a = np.radians(t["turn"])
@@ -228,6 +241,7 @@ def plumb():  # sets what it holds upright on the desk straight, by the camera a
     while True:
         deg = leans(up["o"]["wide"], up["o"]["high"])
         off = None if deg is None else deg - want
+        desk.tries.append(dict(move="tilt", name=desk.held[0]["name"], far=np.hypot(up["x"], up["y"]), wanted=want, leans=deg))
         if off is None or abs(off) < 2.5 or abs(off) > was - 1:  # that far out the hand can't always tilt any further
             return off
         print(f"by the side camera its top leans {side(deg)}")
@@ -280,10 +294,11 @@ def leave(by_hand=False):  # lets go of what stands there. by_hand: whatever a s
         far = 1 + desk.further / np.hypot(x, y)
         desk.things[n].update(x=float(x * far), y=float(y * far), placed=True)
         desk.went.append(desk.further)
+    desk.tries.append(dict(move="stand", name=t["name"], far=np.hypot(x, y), lean=up["lean"], further=desk.further, stands=stands))
     survey(sure=n)  # the hand is still over there
     if not stands:
         fell = [float(np.hypot(o["x"], o["y"]) - np.hypot(x, y)) for o in desk.things.values() if o["name"] == t["name"] and not o.get("stands") and np.hypot(o["x"] - x, o["y"] - y) < 60]
-        raise RuntimeError("it has fallen over there, or can't be seen to stand" + (f". It fell {'away from' if fell[0] > 0 else 'towards'} the arm" if fell and abs(fell[0]) > 12 else ""))
+        raise No("it has fallen over there, or can't be seen to stand" + (f". It fell {'away from' if fell[0] > 0 else 'towards'} the arm" if fell and abs(fell[0]) > 12 else ""), helps=lambda: None)
 
 
 def nudge(n, dx, dy):
@@ -350,4 +365,62 @@ def pour(n, x, y):
     at = pour_cup(t["name"], t["wide"], t["high"], deg=float(np.clip(bearing(x, y), -8, 42)), look=False)
     see()
     if n not in desk.things or np.hypot(desk.things[n]["x"] - at[0], desk.things[n]["y"] - at[1]) > 60:
-        raise RuntimeError(f"the {t['name']} isn't where I stood it. The list is right now")
+        raise No(f"the {t['name']} isn't where I stood it. The list is right now", helps=lambda: None)
+
+
+def aside(n):
+    "Takes number n, which is in the way, to a free place nearer to the arm."
+    t = numbered(n)
+    hold(n)
+    lay(*free(t["x"], t["y"], bearing(t["x"], t["y"])), t["turn"])
+
+
+def those(name, standing=False):
+    "The numbers of all things of that name, or with that word in it, that lie on the desk, by the list as it is at that moment, the nearest to the arm first. standing=True: of those that stand on their end."
+    return sorted((k for k, t in desk.things.items() if name in (t["name"], *(t["name"] or "").split()) and bool(t.get("stands")) == standing), key=lambda k: np.hypot(desk.things[k]["x"], desk.things[k]["y"]))
+
+
+def nearer(n, mm):
+    "The place (x, y) that is that many mm nearer to the arm's base than number n, in one line with it."
+    x, y = numbered(n)["x"], numbered(n)["y"]
+    part = 1 - mm / np.hypot(x, y)
+    return x * part, y * part
+
+
+def until(which, step, tries=3):
+    "The same for one thing after the other, until none is left. which: a function that gives the numbers still to do, by the list as it is then, the one to take first in front, like lambda: those('domino'). step: a function that does one, by its number, like lambda n: (hold(n), into(1)). If one is refused, it clears away what is in the way, or takes another one first, and looks. It ends with an error if so many steps in a row bring nothing, or if the jaws hold something that somebody has to look at."
+    from hands import Left
+    place = lambda n: np.array([desk.things[n]["x"], desk.things[n]["y"]])
+    there = lambda n, places: any(np.hypot(*(place(n) - p)) < 15 for p in places)  # a look may give it another number
+    least, idle, first, last = len(which()), 0, [], []
+    while now := which():
+        if hands.enough:  # something else is wanted by now
+            raise Left
+        n = min(now, key=lambda n: (there(n, last), not there(n, first)))
+        at, helped = place(n), False
+        try:
+            step(n)
+        except Exception as no:
+            if hands.holding():
+                raise
+            print(f"until: {no}")
+            by, helps = getattr(no, "by", None), getattr(no, "helps", None)
+            if helped := by in which():
+                first.append(place(by))
+            else:
+                try:
+                    aside(by) if by else helps() if helps else see()
+                    helped = bool(by or helps)
+                except Exception as also:
+                    print(f"until: {also}")
+                    see()
+            if not helped:
+                last.append(at)
+        left = len(which())
+        if left < least:
+            least, idle, first, last = left, 0, [], []
+        else:
+            idle += .5 if helped else 1  # what helps may take a step of its own
+        print(f"until: {left} still to do")
+        if idle >= tries:
+            raise RuntimeError(f"until: the last steps have brought nothing, and {left} are still to do")

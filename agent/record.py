@@ -45,12 +45,19 @@ def foot(f, thing, camera):
     return dict(x=float(x), y=float(y), turn=float(np.degrees(np.arctan2(b[1] - a[1], b[0] - a[0]))))
 
 
+def hides(t, camera):
+    """The part of the desk that a camera at that place can't see for what stands there: its foot, and what lies behind it. 12 mm more all around, for the list is that far off now and then."""
+    foot = cv2.boxPoints(box(dict(x=t["x"], y=t["y"], turn=t["turn"], long=t["wide"], wide=t["high"]), 24))
+    return cv2.convexHull(np.float32([*foot, *foot + (foot - camera[:2]) * t["long"] / max(camera[2] - t["long"], 1)]))
+
+
 class Desk:
     def __init__(self):
         self.things, self.held, self.n = {}, [], 0  # held: what it has in its jaws, as it lay before
         self.near = None  # where the wrist's camera has looked last, and when: (x, y, s)
         self.further = None  # how much further out than it was thought to be the camera at the side has just seen something stand (mm)
         self.went = collections.deque(maxlen=8)  # the last of those, of what the hand has set down there
+        self.tries = []  # what the moves have measured about themselves since the last answer. It goes in the log, for them to learn from
 
     def astray(self):
         """How much further out than the hand thinks things come to stand (mm). Below 0: nearer. The arm hangs a little in its joints, and its servos don't feel that."""
@@ -128,8 +135,10 @@ class Desk:
         for n, i in same.items():
             if found[i]["whole"] or not lay[n]["whole"]:
                 self.things[n] = found[i]
+        up = [hides(t, eye.at) for t in self.things.values() if t.get("stands")]
         for i, f in enumerate(found):
-            if i not in same.values() and not any(apart(t, f) < 20 for t in self.things.values() if t.get("stands")):
+            inner = cv2.boxPoints(((f["x"], f["y"]), (f["long"] * .7, f["wide"] * .7), f["turn"]))  # what stands looks as if it lay on the desk there, too
+            if i not in same.values() and sum(any(cv2.pointPolygonTest(h, tuple(map(float, c)), False) >= 0 for h in up) for c in [*inner, inner.mean(0)]) < 4:
                 size = sorted(f.get("size") or ())  # of such a thing, if that is known: seen whole and much shorter than it is long, it can only stand
                 self.add(f if not size or not f["whole"] or f["long"] > .8 * size[2] or f["wide"] > 1.3 * size[1] else self.upright(f, eye))
         gone = [n for n in lay if n not in same]

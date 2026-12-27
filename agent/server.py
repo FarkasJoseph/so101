@@ -293,9 +293,11 @@ def until(done, skill):
 
 
 def definitions(program):
-    """{name: source} of the functions and imports of a program."""
+    """{name: source} of the functions and imports of a program, also of a short function like far = lambda n: ..."""
+    short = lambda n: isinstance(n, ast.Assign) and isinstance(n.value, ast.Lambda) and isinstance(n.targets[0], ast.Name)
     try:
-        return {getattr(n, "name", None) or ast.unparse(n): ast.get_source_segment(program, n) for n in ast.parse(program).body if isinstance(n, (ast.FunctionDef, ast.Import, ast.ImportFrom))}
+        return {n.targets[0].id if short(n) else getattr(n, "name", None) or ast.unparse(n): ast.get_source_segment(program, n) for n in ast.parse(program).body
+                if short(n) or isinstance(n, (ast.FunctionDef, ast.Import, ast.ImportFrom))}
     except SyntaxError:  # it is about to be told
         return {}
 
@@ -507,6 +509,7 @@ class Robot:
         line = dict(at=time.strftime("%Y-%m-%d %H:%M:%S"), tool=tool, asked=asked, said=text, picture=f"{self.calls:03d}.jpg")
         if self.sim:
             line |= dict(clock=self.bus.clock.t, done=self.check(self.bus), typed=self.bus.text, things={n: list(self.bus.place(n)) for n in self.bus.at})
+        line["tries"], self.desk.tries = self.desk.tries, []
         with open(self.log / "log.jsonl", "a") as f:
             f.write(json.dumps(line, default=float) + "\n")
         if self.page:
