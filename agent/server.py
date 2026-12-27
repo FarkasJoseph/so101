@@ -394,7 +394,7 @@ class Robot:
             else:
                 from policy import Policy
                 self.small = Policy(args.policy, self.hands, self.camera, self.wrist)
-        self.orders = []  # what somebody has said to it, and when
+        self.orders, self.stopped_at, self.glanced = [], 0, 0  # what somebody has said to it, and when. When they have stopped it last, and when brain.py has last looked
         self.desk, self.heard, self.seer = Desk(), overhear(bus), copy.copy(kin)  # for brain.py: what lies there, and the arm's angles and maths for another thread
         self.seer.d, self.side = mujoco.MjData(kin.m), getattr(args, "side", None) is not None and Webcam(args.side)
         bus.sync_read("Present_Position", num_retry=3)
@@ -436,6 +436,15 @@ class Robot:
     def stop(self):
         """By somebody's hand. Then nothing moves until that somebody presses Go on."""
         self.hands.stopped = self.halted = True
+        self.stopped_at = time.time()
+
+    def told(self, words, at=0):
+        """Somebody has said that, and began to at that time (s). What they said before they stopped the arm counts no more."""
+        if at and at < self.stopped_at:
+            return "Somebody has stopped the arm since"
+        self.memory.asked(words)
+        self.orders.append([time.time(), words])
+        self.spoken()
 
     def spoken(self):
         """Somebody has said what they want. With --alone that is as good as Go on, after a stop."""
@@ -578,6 +587,9 @@ class Robot:
     def act(self, program):
         """One short move of many, for brain.py. The arm goes on from where it is, and stays where that ends."""
         self.program = program
+        if self.halted and self.args.alone:  # a move that waited here would begin with their next word, whatever that is
+            self.said = [STOPPED]
+            return self.answer("act", program)
         self.safely(lambda: self.follow(program, stay=True))
         if not self.hands.held:  # it may have lost that on the way, or put it back after a bump
             self.desk.held = []
@@ -1245,12 +1257,16 @@ class Robot:
             found, bare = [f for f in self.names.all_round(im, eye) if not self.opens(f)], lambda places: self.names.bare_at(im, eye, places)  # of a cup it only sees a part
         else:
             from sight import cell
+            self.hands.low = -np.inf  # or fresh() takes the last picture, with the arm in it
             names = self.fresh()
             eye, found, bare = self.eye, names.all_round(self.last, self.eye), lambda places: [bool(names.bare[cell(*p)]) for p in places]
             for f in filter(self.opens, found):  # its rim seems to be further away than its foot, so that says best where it is
                 high, wide, long = sorted(names.size(f["name"]) or (f["high"], f["wide"], f["wide"]))
                 x, y = self.ring(f["x"], f["y"], wide, .58 * wide, high) or (f["x"], f["y"])
                 f |= dict(x=x, y=y, long=long, wide=wide, high=high, open=True)
+            for n, t in [*self.desk.things.items()]:  # clear plastic is overlooked now and then, so it is only gone if its rim isn't there either
+                if t.get("open") and t["name"] not in {f["name"] for f in found} and names.bare[cell(t["x"], t["y"])] and not self.ring(t["x"], t["y"], t["wide"], .58 * t["wide"], t["high"]):
+                    del self.desk.things[n]
         self.desk.saw([f for f in found if np.hypot(f["x"], f["y"]) < eyes.REACH], bare, eye)
 
     def opens(self, f):
@@ -1264,7 +1280,7 @@ class Robot:
 
     def glance(self):
         """What it believes and does, and the newest pictures with that drawn on them. For another thread: it asks neither the servos nor the arm's own maths."""
-        when = self.taken()
+        when, self.glanced = self.taken(), time.time()
         q, self.seer.offsets = min([*self.past], key=lambda p: abs(p[0] - when))[1], self.hands.kin.offsets
         wrist = eyes.carried(self.sits, self.seer.fk(q)[0].copy(), self.seer.d.xmat[self.seer.gripper].reshape(3, 3).copy(), self.eye.desk)
         views = [(im, eye) for im, eye in zip(self.shots(), (self.eye, wrist, None)) if im is not None]
@@ -1572,11 +1588,9 @@ def serve(robot, pool):
                              if isinstance(f, ast.FunctionDef) and ast.get_docstring(f))
 
         @mcp.tool()
-        async def order(words: str):
+        async def order(words: str, at: float = 0):
             """For the quick half, before it does anything: what the person has said. All programs from then on are for that, so back() can undo them together."""
-            robot.memory.asked(words)
-            robot.orders.append([time.time(), words])
-            robot.spoken()
+            return robot.told(words, at)
 
         @mcp.tool()
         async def moved(name: str | None = None):

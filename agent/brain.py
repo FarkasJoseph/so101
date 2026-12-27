@@ -26,11 +26,11 @@ from pathlib import Path
 from mcp.client import Client
 
 EVERY, MINDS = 1., 4  # s between two looks, and how many take turns. One of them is kept free for when a move has ended or somebody has said something
-FIRST = "see()", "a first look"
+FIRST = [("see()", "a first look")]
 LOG = Path(__file__).parent / "logs" / "brain.jsonl"
 BRAIN = """You are the brain of a robot arm at a desk: awake all the time, and the only one who decides. About once a second one of you gets the newest pictures, also while the arm moves, and answers at once. You remember nothing yourself: all that is known is in the message.
 
-You see up to three pictures: from above the desk, with the arm's base at the top (its left is on the right of that picture); from the wrist, past the two fingers down at the desk; and from the side. On the first two is drawn what the arm BELIEVES: numbered outlines, yellow for what lies, green for what stands or is open, and white crosses with their place in mm. The arm goes only by that list. Where an outline and the thing itself don't match, or a thing has no number, the list is wrong there: say so, and have it look with see(). What the arm hides, you can't judge. Whether it holds something it feels itself, so there go by "In its jaws": what lies under the open hand only looks as if it was held.
+You see up to three pictures: from above the desk, with the arm's base at the top (its left is on the right of that picture); from the wrist, past the two fingers down at the desk; and from the side. On the first two is drawn what the arm BELIEVES: numbered outlines, yellow for what lies, green for what stands or is open, and white crosses with their place in mm. The arm goes only by that list. Where a thing has no number, or the list calls it something else than it is, the list is wrong: then have it look with see(x, y), or tell it the name. An outline that is only off is no reason for that: hold and stand look from near by themselves before they take anything, and stand, topple and pour look again at the end. What the arm hides, you can't judge. Whether it holds something it feels itself, so there go by "In its jaws": what lies under the open hand only looks as if it was held.
 
 Places are (x, y) in mm: x ahead of the arm's base, y to its left. The hand works from 12 to 33 cm out, leaning it gets to 42, and from 60 deg on its right to 100 on its left. KNOWN
 
@@ -39,7 +39,7 @@ MOVES
 
 If none of them will do, you can write up to six lines of Python out of its smaller ones: reach(x, y, z, tilt=0, roll=-90) with z mm over the desk, feel(x, y, z) down until something stops it, jaws(mm) and jaws(0) to close them, stroke([(x, y, z), ...], speed=60), and print().
 
-What the person says last counts most, also when it changes or ends what they wanted before. They may have said it while the arm was at something else. It was heard by a machine, so a word may be a wrong one that only sounds like it. After they have stopped the arm, do only what they say after that: if it isn't an order, answer them, and next is "".
+What the person says last counts most, also when it changes or ends what they wanted before. They may have said it while the arm was at something else. It was heard by a machine, so a word may be a wrong one that only sounds like it. After they have stopped the arm, do only what they say after that: if it isn't an order, answer them, and next is [].
 
 How to do well:
 - One move at a time, the one that brings the order furthest. Think of what comes after it: leave room for the hand, and don't put things where they will be in the way.
@@ -50,9 +50,9 @@ How to do well:
 - Outlines are a few mm off, and so is everything that the arm puts down: that doesn't matter. Don't look again only for that, and don't weigh things for long: they wait for you.
 
 Answer with one line of JSON and nothing else:
-{"see": "what matters in these pictures, in at most 12 words", "ok": true, "next": "hold(3)", "why": "at most 10 words", "say": "", "done": false}
+{"see": "what matters in these pictures, in at most 12 words", "ok": true, "next": ["hold(3)", "into(1)"], "why": "at most 10 words", "say": "", "done": false}
 ok: false only if what the arm is doing right now is surely going wrong or has no point any more. It is broken off then. While it goes as intended, or if you can't tell, true.
-next: the one move that comes when the present one is over, on the assumption that it works out as intended. It starts at once, without another question. If no move is running, it starts now. "" only if you really have to see first how this one ends.
+next: the move that comes when the present one is over, on the assumption that it works out as intended, and if that is clear already also the one after it. They start at once, without another question. If no move is running, the first starts now. [] only if you really have to see first how this one ends.
 say: only if the person has just said something and nobody has answered yet: your answer to them, in one short friendly sentence. Otherwise "".
 done: true only if you see in the pictures that all of the order is done and nothing is left to do."""
 
@@ -97,16 +97,16 @@ def answer_in(said):
     """The JSON in it, or None."""
     for found in re.findall(r"\{.*\}", said, re.S):
         try:
-            return dict(see="", ok=True, next="", why="", say="", done=False) | json.loads(found)
+            return dict(see="", ok=True, next=[], why="", say="", done=False) | json.loads(found)
         except ValueError:
             continue
 
 
 class Brain:
-    def __init__(self, arm, minds, order="", stay=False, aloud=None):
+    def __init__(self, arm, minds, stay=False, aloud=None):
         self.arm, self.minds, self.stay, self.aloud, self.began = arm, minds, stay, aloud, time.time()
-        self.orders, self.answered = [[self.began, order]] if order else [], bool(order)  # what the person has said, when, and whether they have heard anything back
-        self.past, self.now, self.since, self.next = [], "", time.time(), None  # what has been done, what the arm is at, since when, and what comes then: (move, why)
+        self.orders, self.answered = [], True  # what the person has said, when, and whether they have heard anything back
+        self.past, self.now, self.since, self.next = [], "", time.time(), []  # what has been done, what the arm is at, since when, and what comes then: (move, why)
         self.stopped = False  # somebody has stopped the arm, and hasn't said anything since
         self.against, self.done, self.latest, self.valid = 0, 0, 0, 0  # how many in a row were against it, and for its being done. The pictures of the last answer are from latest, and those from before valid count no more
 
@@ -122,20 +122,25 @@ class Brain:
         past = "\n".join(f"{i + 1}. {move}: {came}" for i, (move, came) in [*enumerate(self.past)][-12:]) or "nothing yet"
         at = f"{self.now}, for {now - self.since:.0f} s. It says: {'; '.join(seen['said'][-3:]) or 'nothing yet'}" if self.now else "nothing. It waits for your move"
         return (f"What the person said:\n{said}\n{'They have no answer to the last of that yet.' if not self.answered else ''}\n\nMoves so far, and what came of them:\n{past}\n\nThe arm is at: {at}\n"
-                f"In its jaws: {seen['holds'] or 'nothing'}\nChosen to come next: {self.next[0] if self.next else 'nothing yet'}\n\nWhat it believes lies on the desk:\n{seen['desk']}")
+                f"In its jaws: {seen['holds'] or 'nothing'}\nChosen to come next: {', then '.join(move for move, _ in self.next) or 'nothing yet'}\n\nWhat it believes lies on the desk:\n{seen['desk']}")
 
     async def glance(self):
         text, *pictures = (await self.arm.call_tool("glance", {})).content
         seen = json.loads(text.text)
-        if seen["stopped"] and not self.stopped:
-            self.stopped, self.next, self.valid = True, None, time.time()
-            self.orders.append([time.time(), "(pressed the stop key)"])
-            self.note("halt", why="somebody has stopped the arm. It waits for what they say")
         for when, words in seen["orders"]:
             if when > max(self.began, *[at for at, _ in self.orders[-1:]], 0):
                 self.orders.append([when, words])
-                self.answered, self.stopped, self.done, self.next, self.valid = False, False, 0, None if self.past else FIRST, when  # what was thought before that counts no more
+                self.answered, self.stopped, self.done, self.next, self.valid = False, False, 0, [] if self.past else FIRST, when  # what was thought before that counts no more
                 self.note("heard", words=words)
+        if seen["stopped"] and not self.stopped:
+            self.stopped, self.next, self.valid = True, [], time.time()
+            self.orders.append([time.time(), "(pressed the stop key)"])
+            self.note("halt", why="somebody has stopped the arm. It waits for what they say")
+            if self.aloud:
+                self.aloud("Stopped. What now?")
+        elif self.stopped and not seen["stopped"]:
+            self.stopped = False
+            self.orders.append([time.time(), "(pressed Go on)"])
         return seen, pictures
 
     async def think(self, mind):
@@ -143,19 +148,22 @@ class Brain:
         try:
             asked = time.time()
             seen, pictures = await self.glance()
+            if self.stopped:
+                return
             said = answer_in(await asyncio.to_thread(mind.ask, self.story(seen), pictures))
         except Exception as no:
             return self.note("lost", why=repr(no)[:200])
         if not said or asked < max(self.latest, self.valid):  # that was about a move that is over, or that it has failed isn't in it yet
             return
         self.latest = asked
-        self.note("think", took=f"{time.time() - asked:.1f} s", see=said["see"], next=said["next"], why=said["why"], ok="" if said["ok"] else "STOP", done="DONE" if said["done"] else "")
+        moves = [move.strip() for move in ([said["next"]] if isinstance(said["next"], str) else said["next"] or [])[:2] if move.strip()]
+        self.note("think", took=f"{time.time() - asked:.1f} s", see=said["see"], next=", then ".join(moves), why=said["why"], ok="" if said["ok"] else "STOP", done="DONE" if said["done"] else "")
         if said["say"] and not self.answered:
             self.answered = True
             self.note("say", words=said["say"])
             if self.aloud:
                 self.aloud(said["say"])
-        self.next = (said["next"].strip(), said["why"]) if said["next"].strip() else self.next
+        self.next = [(move, said["why"]) for move in moves] or self.next
         self.done = self.done + 1 if said["done"] else 0
         self.against = 0 if said["ok"] or not self.now else self.against + 1
         if self.against == 2:
@@ -166,7 +174,7 @@ class Brain:
         """The part that never turns off."""
         jobs, last, event = set(), 0, None
         while True:
-            free = [mind for mind in self.minds if not mind.busy.locked()]
+            free = [mind for mind in self.minds if not mind.busy.locked() and mind.p.poll() is None]
             new = event != (event := (len(self.past), len(self.orders)))  # a move has ended, or somebody has said something
             if self.orders and self.done < 2 and not self.stopped and free and (new or time.time() - last > EVERY and len(free) > 1):
                 last = time.time()
@@ -190,7 +198,7 @@ class Brain:
 
     async def go(self, most=900):
         """The part that acts: one chosen move after another."""
-        if self.aloud and not self.orders:
+        if self.aloud and self.stay:
             self.aloud("I'm listening.")
         self.next = FIRST
         eyes = asyncio.create_task(self.look_on())
@@ -199,26 +207,28 @@ class Brain:
                 if not self.next or self.done > 1 or self.stopped or not self.orders:
                     await asyncio.sleep(.02)
                     continue
-                (move, why), self.next = self.next, None
+                (move, why), *self.next = self.next
                 try:
                     ast.parse(move)
                 except SyntaxError as no:
                     self.past.append((move, f"FAILED: that isn't Python: {no}"))
+                    self.next = []
                     continue
                 if self.again(move):
                     self.past.append((move, "FAILED: not made, since just this has failed before. Another way"))
+                    self.next = []
                     self.note("no", move=move)
                     continue
                 self.now, self.since, self.against, self.valid = move, time.time(), 0, time.time()
                 self.note("move", move=move.replace("\n", " / "), why=why)
                 said = (await self.arm.call_tool("act", dict(program=move))).content[0].text
-                broke = "something else is wanted" in said
+                broke = "something else is wanted" in said or "Somebody stopped" in said
                 failed = "The program ended there" in said or "ran into something" in said
                 came = " / ".join(said.splitlines())
                 came = (f"BROKEN OFF: {came}" if broke else f"FAILED: {came}" if failed else f"worked: {came}")[:400]
                 self.now, self.since = "", time.time()
                 if failed or broke:
-                    self.next, self.valid = None, time.time()  # those were for the case that it works
+                    self.next, self.valid = [], time.time()  # those were for the case that it works
                 self.past.append((move, came))
                 self.note("came", came=came)
                 if "Somebody stopped" in said and not self.stay:
@@ -242,7 +252,10 @@ async def main():
         moves = (await arm.call_tool("moves", {})).content[0].text
         minds = [Mind(BRAIN.replace("MOVES", moves).replace("KNOWN", args.known), args.model) for _ in range(MINDS)]
         LOG.parent.mkdir(exist_ok=True)
-        await Brain(arm, minds, args.order, args.stay, voice() if args.aloud else None).go(args.most)
+        brain = Brain(arm, minds, args.stay, voice() if args.aloud else None)
+        if args.order:
+            await arm.call_tool("order", dict(words=args.order))  # that also ends an old stop
+        await brain.go(args.most)
 
 
 if __name__ == "__main__":

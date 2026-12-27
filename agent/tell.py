@@ -64,7 +64,7 @@ def cut(line, most):
 def state(robot, heard, thread):
     h, t, page = robot.hands, robot.typist, robot.page
     busy, line = at_line(thread)
-    s = dict(real=not robot.sim, up=robot.bus.is_connected, busy=busy, line=line, stopped=h.stopped, bumped=robot.stuck > 0 and robot.halted, alone=robot.args.alone,
+    s = dict(real=not robot.sim, brain=time.time() - robot.glanced < 30, up=robot.bus.is_connected, busy=busy, line=line, stopped=h.stopped, bumped=robot.stuck > 0 and robot.halted, alone=robot.args.alone,
              button=(page.offer or [None])[0], said=[cut(line, 500) for line in robot.said[-40:]], heard=heard,
              run=robot.steps[0][0], facts=robot.facts, then=robot.then, holds=bool(h.held),  # and the last steps: the page has the ones before that
              steps=[[since, what, [cut(line, 300) for line in said[-8:]]] for since, what, said in robot.steps[-12:]])
@@ -91,7 +91,7 @@ def tell(robot, thread):
                 data, sender = line.recvfrom(1 << 16)
                 if sender == page:
                     what = json.loads(data)
-                    robot.stop() if what == "stop" else robot.spoken() if what == "order" else robot.page.press(what)
+                    robot.stop() if what == "stop" else robot.spoken() if what == "order" else robot.told(what["order"]) if isinstance(what, dict) else robot.page.press(what)
             except Exception:  # Windows raises here whenever send() found no page. Stop has to work after that too
                 time.sleep(.001)
 
@@ -106,8 +106,8 @@ def tell(robot, thread):
                     program = robot.program
                     send(layout(robot))
                 send(state(robot, heard, thread))
-                live = [w and time.monotonic() - w.at < 2 and w.im for w in robot.webcams]  # no old ones, as if they were from now
-                for name, im in zip((b"", b"w"), live if any(robot.webcams) else [robot.page.aimed[0]]):  # b"w": the one on the wrist
+                live = [w and time.monotonic() - w.at < 2 and w.im for w in (*robot.webcams, robot.side)]  # no old ones, as if they were from now
+                for name, im in zip((b"", b"w", b"s"), live if any(robot.webcams) else [robot.page.aimed[0]]):  # b"w": the one on the wrist, b"s": at the side
                     if im is not None and im is not False and not robot.blind and (again or shown.get(name) is not im and k % 3 == 0):
                         shown[name] = im
                         small = cv2.resize(im, (640, 360), interpolation=cv2.INTER_AREA)

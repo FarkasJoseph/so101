@@ -14,10 +14,10 @@ const tell = what => line.send(JSON.stringify(what));
 
 // --- the pictures ---
 
-const twin = new Twin($("#twin div"), name), places = [$("#high"), $("#low")], busy = [];
-const own = [-Infinity, -Infinity];  // when the robot's own pictures came last, from the desk and from its wrist: these go before the webcams'
+const twin = new Twin($("#twin div"), name), places = [$("#high"), $("#low"), $("#side")], busy = [];
+const own = [-Infinity, -Infinity, -Infinity];  // when the robot's own pictures came last, from the desk, its wrist and the side: these go before the webcams'
 let webcams = [{}, {}];
-const robots = place => performance.now() - own[place] < (webcams[place].wrong === "isn't used" ? 1e9 : 2000);
+const robots = place => performance.now() - own[place] < (webcams[place]?.wrong === "isn't used" ? 1e9 : 2000);
 async function picture(data) {
   const i = new Uint8Array(data, 0, 1)[0], place = i > 1 ? i - 2 : i === 0 && webcams[1].lent ? 1 : i;
   if (i > 1) own[place] = performance.now();
@@ -391,7 +391,7 @@ setInterval(() => {  // live.py says something twice a second at least
 }, 500);
 
 function missing() {  // what is said in a picture's place
-  places[1].classList.toggle("wrist", robots(1));
+  places[1].classList.toggle("wrist", robots(1)), places[2].hidden = !robots(2);
   webcams.forEach(({ wrong = "" }, i) => {
     put($("i", places[i]), !wrong || robots(i) || i && webcams[1].lent && !webcams[0].wrong ? "" : `this camera ${wrong}`);
     if (i) places[i].hidden = wrong === "isn't used" && !robots(i);

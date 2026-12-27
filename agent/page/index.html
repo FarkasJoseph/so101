@@ -4,9 +4,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>The arm, live</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="live.css?3">  <!-- ?3: of the page before this one a browser may still have the files, and wouldn't ask for new ones -->
+<link rel="stylesheet" href="live.css?4">  <!-- ?3: of the page before this one a browser may still have the files, and wouldn't ask for new ones -->
 <script type="importmap">{"imports": {"three": "./three/three.module.min.js"}}</script>
-<script type="module" src="live.js?3"></script>
+<script type="module" src="live.js?4"></script>
 
 <body class="off">
 <section class="feed" id="high"><canvas width="1280" height="720"></canvas><canvas class="over" width="1280" height="720"></canvas><i></i></section>
@@ -25,6 +25,7 @@
 </main>
 <aside>
   <section class="feed" id="low"><canvas width="1280" height="720"></canvas><i></i></section>
+  <section class="feed" id="side" hidden><canvas width="1280" height="720"></canvas></section>
   <div id="map" hidden><svg viewBox="-.7 -.6 15.4 5.2"></svg></div>
   <ol id="layers">
     <li><b>Code</b><time></time><small>system 0, a program: finds things, moves, checks</small><p></p></li>

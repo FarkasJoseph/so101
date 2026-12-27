@@ -32,8 +32,9 @@ MODEL = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"  # Nvidia's Parakeet, CC BY
 CACHE = Path(__file__).parent.parent / ".cache"
 SPEECH = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"  # tells speech from noise, MIT
 HUM = re.compile(r"\b(mm+|hmm+|uh|um)\b\W*", re.I)  # what the arm's whine becomes, also in front of a "stop"
-STOP = re.compile(r"\W*((please|no|wait)\W+)*(stop|halt|freeze)\b.*", re.I | re.S)
-CALLED = re.compile(r"\W*(?:(?:hey|hi|ok|okay|yo)\W+)?robot\b\W*(.*)", re.I | re.S)
+BEFORE = r"\W*(?:(?:please|no|wait|ok|okay|oh|hey|hi|yo|whoa|so|and|just|now|you|can)\W+)*"  # what people say before that
+STOP = re.compile(BEFORE + r"(?:(?:the\W+)?(?:robots?|arm)\W+)*" + BEFORE + r"(?:stop|halt|freeze)\b.*|.*\brobots?\W+(?:please\W+)?(?:stop|halt|freeze)\b.*", re.I | re.S)
+CALLED = re.compile(BEFORE + r"(?:robots?\b\W*)+(.*)", re.I | re.S)
 
 
 def model():
@@ -66,7 +67,7 @@ def blocks(args):
 
     def listen(block, *_):  # and is F8 down now? By the time that somebody gets round to this block, it may not be any more
         if kept:
-            kept.writeframesraw(bytes(block))
+            kept.writeframes(bytes(block))  # also puts right how long it says it is, so it can end in any way
         heard.put((bytes(block), bool(ctypes.windll.user32.GetAsyncKeyState(F8) & 0x8000)))
     which = args.mic and next(i for i, d in enumerate(sounddevice.query_devices()) if args.mic in d["name"] and d["max_input_channels"])
     print("The microphone:", sounddevice.query_devices(which, "input")["name"])
@@ -76,7 +77,7 @@ def blocks(args):
                 yield heard.get()
     finally:
         if kept:
-            kept.close()  # only now the file says how long it is
+            kept.close()
 
 
 def pieces(sound, speech=None):
@@ -130,16 +131,20 @@ async def main():
     else:
         said = pieces(blocks(args), speech)
         print("Hold F8 and say what the arm should do" + ', or say "Robot, ..."' * args.open, flush=True)
+    named = 0  # when somebody has said "Robot", and nothing more yet
     async with Client(f"http://127.0.0.1:{args.port}/mcp") as arm:
         while piece := await asyncio.to_thread(next, said, None):
-            words = HUM.sub("", write_down(ears, piece[0])).strip()
+            sound, key = piece
+            began = time.time() - len(sound) / 2 / RATE - (0 if key else .7)  # a stop that came after that counts more
+            words = HUM.sub("", write_down(ears, sound)).strip()
             called = CALLED.match(words)
-            order = called[1] if called else words
-            print(f"{time.strftime('%H:%M:%S')}  {words}" + "  (not for the arm)" * (not called and not piece[1]), flush=True)
-            if STOP.fullmatch(order):
+            order, meant = called[1] if called else words, called or key or began - named < 5
+            print(f"{time.strftime('%H:%M:%S')}  {words}" + "  (not for the arm)" * (not meant), flush=True)
+            if STOP.fullmatch(words):
                 await arm.call_tool("stop", {})
-            elif order and (called or piece[1]):
-                await arm.call_tool("order", dict(words=order))
+            elif order and meant:
+                await arm.call_tool("order", dict(words=order, at=began))
+            named = time.time() if called and not order else 0
 
 
 if __name__ == "__main__":

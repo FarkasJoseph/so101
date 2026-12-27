@@ -290,6 +290,7 @@ class Story:
         self.goals, self.moved, self.away = None, 0, None  # where the arm is to go, when that last changed, and the entry that says that it has gone
         self.picture, self.pictures = b"", 0  # what the robot's own camera saw last
         self.wrist, self.wrists = b"", 0  # and the one on its wrist
+        self.side, self.sides = b"", 0  # and the one at the side
         self.lent = None, 0  # the number of the webcam that this is, and when the server last said so
         self.line = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.line.bind(("127.0.0.1", TOLD))
@@ -340,6 +341,11 @@ class Story:
 
     def order(self, text):
         """What somebody wants, for quick.py. It waits for the one before it. An empty one gets the layers ready: that takes some seconds."""
+        if text and self.was and self.was.get("brain") and not re.match(r"\W*((please|no|wait)\W+)*(stop|halt|freeze)\b", text, re.I):  # brain.py is at the arm, and hears it from the server
+            entry = self.add("order", text)
+            entry |= dict(began=time.time(), ended=time.time())
+            self.touch(entry)
+            return self.send(dict(order=text))
         if self.awake is None and self.layout:
             self.awake = False
             threading.Thread(target=lambda: asyncio.run(self.think()), daemon=True).start()
@@ -506,6 +512,9 @@ class Story:
             elif data and data[:1] == b"w":
                 if sender == self.sender:
                     self.wrist, self.wrists = data[1:], self.wrists + 1
+            elif data and data[:1] == b"s":
+                if sender == self.sender:
+                    self.side, self.sides = data[1:], self.sides + 1
             elif data:
                 self.hear(sender, json.loads(data))
             status = self.where()
@@ -749,7 +758,7 @@ def site(webcams, story):
             if new := [e for e in story.talk if e["n"] > told]:
                 told = max(e["n"] for e in new)
                 await ws.send_json(dict(talk=new))
-            for i, (n, frame) in enumerate([*((w.n, w.frame) for w in webcams.values()), (story.pictures, story.picture), (story.wrists, story.wrist)]):
+            for i, (n, frame) in enumerate([*((w.n, w.frame) for w in webcams.values()), (story.pictures, story.picture), (story.wrists, story.wrist), (story.sides, story.side)]):
                 if n and sent.get(i) != n:
                     sent[i] = n
                     await ws.send_bytes(bytes([i]) + frame)

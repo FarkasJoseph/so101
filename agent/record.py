@@ -69,19 +69,23 @@ class Desk:
             self.things[n]["holds"] = max(self.things[n].get("holds", 0), seen)  # from some places it sees fewer of them
         found = [f for f in found if not f.get("open") and not f.get("in")]
         up = {n: t for n, t in self.things.items() if t.get("stands")}
-        behind = [(t["x"] * (1 + 5 / np.hypot(t["x"], t["y"])), t["y"] * (1 + 5 / np.hypot(t["x"], t["y"]))) for t in up.values()]  # what stands hides the desk behind it
-        for (n, t), at, is_bare in zip([*up.items()], behind, bare(behind) if up else []):
-            flat = [f for f in found if .8 < f["long"] / t["long"] < 1.15 and .75 < f["wide"] / t["wide"] < 1.2 and across(f, *at)]
+        away = [np.array([t["x"], t["y"]]) - eye.at[:2] for t in up.values()]
+        behind = [(t["x"] + 5 * dx / max(np.hypot(dx, dy), 40), t["y"] + 5 * dy / max(np.hypot(dx, dy), 40)) for t, (dx, dy) in zip(up.values(), away)]  # what stands hides the desk behind it
+        for (n, t), way, at, is_bare in zip([*up.items()], away, behind, bare(behind) if up else []):
+            looks = t["high"] + t["long"] * np.hypot(*way) / max(eye.at[2] - t["long"], 1)  # so long as it stands: from the side that is as much as one that lies
+            flat = [f for f in found if f["whole"] and .8 < f["long"] / t["long"] < 1.15 and .75 < f["wide"] / t["wide"] < 1.2 and across(f, *at) and abs(f["long"] - looks) > 8]
             if is_bare or is_bare is False and flat:
                 del self.things[n], up[n]
         feet = sorted((apart(where := foot(f, t, eye.at), t), n, i, where) for n, t in up.items() for i, f in enumerate(found) if f["whole"])
         taken = {}  # which outline is which of those that stand
         for far, n, i, where in feet:
             if far < 20 and n not in taken and i not in taken.values():
-                taken[n], self.things[n] = i, up[n] | where
+                taken[n] = i
+                if abs((where["turn"] - up[n]["turn"] + 90) % 180 - 90) < 30:  # else that was another edge of it
+                    self.things[n] = up[n] | where
         found = [f for i, f in enumerate(found) if i not in taken.values()]
         lay = {n: t for n, t in self.things.items() if not t.get("open") and not t.get("stands")}
-        near = sorted((apart(t, f) + 60 * (t["name"] != f["name"]), n, i) for n, t in lay.items() for i, f in enumerate(found))
+        near = sorted((apart(t, f) + 30 * (t["name"] != f["name"]), n, i) for n, t in lay.items() for i, f in enumerate(found))
         same = {}
         for far, n, i in near:
             if n not in same and i not in same.values() and (far < NEAR or found[i]["name"] == lay[n]["name"] and sum(t["name"] == lay[n]["name"] for t in lay.values()) == 1):

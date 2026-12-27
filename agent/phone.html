@@ -17,6 +17,7 @@
   #eyes { position: relative; flex: 0 1 auto; min-height: 90px; width: 100%; aspect-ratio: 16 / 9; max-height: 40%; margin-top: env(safe-area-inset-top); background: var(--field); }
   #eyes img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   #eyes img.small { inset: 6px 6px auto auto; width: 30%; height: auto; max-height: 60%; z-index: 1; border-radius: 6px; box-shadow: 0 0 0 2px var(--back); }
+  #eyes .small ~ .small { inset: 6px auto auto 6px; }
   #eyes img:not([src]) { display: none; }
   #eyes p { position: absolute; inset: 0; display: grid; place-content: center; color: var(--dim); }
   #age { position: absolute; left: 8px; bottom: 8px; z-index: 1; padding: 1px 8px; border-radius: 6px; background: #000a; font-size: 13px; }
@@ -75,7 +76,7 @@
   @media (max-height: 560px) { #eyes { max-height: 26%; } #why { max-height: 50px; } #asked { -webkit-line-clamp: 1; } #stop { min-height: 48px; } }
 </style>
 
-<section id="eyes"><p>no picture</p><img alt="the desk"><img class="small" alt="from the wrist"><span id="age"></span></section>
+<section id="eyes"><p>no picture</p><img alt="the desk"><img class="small" alt="from the wrist"><img class="small" alt="from the side"><span id="age"></span></section>
 <section id="card" class="off">
   <p id="asked"></p>
   <div id="now"><span>Connecting</span><time></time></div>
@@ -92,7 +93,7 @@
 <script>
 const $ = what => document.querySelector(what);
 const make = (tag, props = {}, ...inside) => { const el = Object.assign(document.createElement(tag), props); el.append(...inside); return el; };
-const box = $("input"), talk = $("#talk"), views = [...document.querySelectorAll("#eyes img")];  // from the desk, from the wrist
+const box = $("input"), talk = $("#talk"), views = [...document.querySelectorAll("#eyes img")];  // from the desk, the wrist and the side
 let line, seen = 0, heard = 0, heardState = 0, state = null, up = false, pressed = 0, offered = "";
 const entries = new Map();  // id → what was said of that order last
 const tell = what => line?.readyState === 1 && (line.send(JSON.stringify(what)), true);
@@ -104,7 +105,10 @@ function picture(data) {
   img.onload = img.onerror = () => { URL.revokeObjectURL(old); tell({ got: place }); };
   img.src = URL.createObjectURL(new Blob([new Uint8Array(data, 1)], { type: "image/jpeg" }));
 }
-$("#eyes").onclick = () => views.forEach(img => img.classList.toggle("small"));
+$("#eyes").onclick = () => {  // the next one is the large one then
+  const next = (views.findIndex(img => !img.classList.contains("small")) + 1) % views.length;
+  views.forEach((img, i) => img.classList.toggle("small", i !== next));
+};
 
 // --- what has happened: of each order the steps, the newest first ---
 const secs = s => s < 60 ? `${Math.max(1, Math.round(s))} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
