@@ -185,6 +185,8 @@ class Sight:
         self.quick[0].image_processor.size = dict(height=QUICK, width=QUICK)
         self.quick[1].load_state_dict(self.sam.state_dict(), assign=True)  # the same weights, not a second time
         self.read = None, None  # the picture that it has read last, and what came of it
+        self.again = None, None, None, None  # the last picture of other(), and what all() and every() have found in that so far
+        self.words_used = set()  # the names that somebody has asked for since it began
         self.depth = sim or AutoModelForDepthEstimation.from_pretrained(DEPTH, dtype=torch.float16, device_map="cuda").eval()
         self.x, self.y = np.mgrid[:SHAPE[0], :SHAPE[1]] - BASE[:, None, None]
         self.inside = (np.hypot(self.x, self.y) < REACH) & (self.x > 0)
@@ -241,8 +243,11 @@ class Sight:
                     self.through(eye)
                 self.asked = names
                 self.see(im)
+                if self.again[0] is im:  # the arm looks at the same picture several times, for one thing after another
+                    self.known, self.single, self.spoken = self.known | self.again[1], self.again[2], self.again[3]
                 yield
             finally:
+                self.again = im, self.known, self.single, self.spoken
                 self.eye, self.ahead, self.map, self.shown, self.seen, self.known, self.single, self.spoken, self.asked, self.words, self.sam = before
 
     def close(self, im, eye, name, near):
@@ -349,7 +354,8 @@ class Sight:
     def every(self, *names):
         """All separate things in the picture that all() goes by, as dicts: outline (in there), seen (on the map), look, whole, place (its rectangle on the desk), high, name
         and sure. names: what somebody asks for. It has to know what a thing looks like, or SAM 3 what the word means."""
-        few = [name for name in dict.fromkeys([*names, *self.met]) if len(self.album.of.get(name, ())) < 3]  # there SAM 3's idea of the word helps
+        self.words_used |= {*names}
+        few = [name for name in sorted(self.words_used) if len(self.album.of.get(name, ())) < 3]  # there SAM 3's idea of the word helps, but each four of them take .2 s
         if self.single is None or any(name not in self.spoken for name in few):
             self.spoken = {name: got for some in batched([ITEM, *ITSELF, *few], 4) for name, got in zip(some, self.fits_in(some))}
             self.single = self.named(self.apart())
@@ -357,7 +363,7 @@ class Sight:
 
     def apart(self):
         """The outlines in the picture of all that lies there, each thing on its own: neither the arm, nor a part of a thing, nor several at once."""
-        own = np.any([np.zeros(self.eye.size[::-1], bool), *[m > 0 for s, m in self.spoken[ITSELF[0]] if s > SURE]], 0)
+        self.own = own = np.any([np.zeros(self.eye.size[::-1], bool), *[m > 0 for s, m in self.spoken[ITSELF[0]] if s > SURE]], 0)
         found = [(s, m) for s, m in self.spoken[ITEM] if s > ITEMS] + [(s, m) for name, got in self.spoken.items() if name not in (ITEM, *ITSELF) for s, m in got if s > SURE]
         found = sorted([(s, m) for s, m in found if 200 < m.sum() < m.size / 8 and (m & own).sum() < .5 * m.sum()
                         and np.hypot(*self.eye.place(np.argwhere(m).mean(0)[::-1], HIGH)) < 2 * REACH], key=lambda t: -t[0])
@@ -386,10 +392,10 @@ class Sight:
         if not outlines:
             return []
         looks, every, view = self.prints(outlines), [], tuple(self.eye.at // 40)
-        like = self.album.like(looks)
+        like, beside = self.album.like(looks), cv2.dilate(np.uint8(self.own), np.ones((9, 9), np.uint8)) > 0
         for i, m in enumerate(outlines):
             line, seen, says = edge(m), self.mapped(m), {}
-            whole = bool(line.min() > 3 and (line.max(0) < np.array(self.eye.size) - 4).all())
+            whole = bool(line.min() > 3 and (line.max(0) < np.array(self.eye.size) - 4).all() and beside[line[:, 1], line[:, 0]].mean() < .05)  # else a finger may hide a part of it
             for name in {*like, *self.spoken} - {ITEM, *ITSELF}:
                 says[name] = np.clip(like[name][i], -6, 6) if name in like else -1
                 if says[name] > -4:  # else nothing helps
