@@ -212,7 +212,7 @@ class Sight:
         if len(size) == 3:  # what is that much broader is something else, even where it stands nearer to the camera
             masks = [m for m in masks if min(edge_and_box(m)[1][1]) < 2 * size[1]]
         # all that isn't desk is a thing too, whatever it is called: SAM 3 knows no domino by its blank back
-        bare = np.any([m > 0 for s, m in desk if s > SURE] or [np.ones(im.shape[:2], bool)], 0) | (cv2.dilate(np.max([np.zeros(im.shape[:2], np.uint8), *masks], 0), np.ones((9, 9))) > 0)
+        bare = np.any([m > 0 for s, m in desk if s > HARDLY] or [np.ones(im.shape[:2], bool)], 0) | (cv2.dilate(np.max([np.zeros(im.shape[:2], np.uint8), *masks], 0), np.ones((9, 9))) > 0)
         _, parts, sizes, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(np.uint8(~bare), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8)))
         things = [m for s, m in things if m.sum() > 200] + [np.uint8(parts == i + 1) for i in np.flatnonzero(sizes[1:, cv2.CC_STAT_AREA] > 200)]
         rest = []
@@ -220,7 +220,7 @@ class Sight:
             if m.sum() < m.size / 12 and not any((m & o).any() for o in masks):  # larger than that is the gripper itself
                 edge, box = edge_and_box(m)
                 full = m.sum() > .85 * np.prod(cv2.minAreaRect(edge)[1])  # which a ring isn't
-                if len(size) == 3 and full and is_as_large(max(box[1]), min(box[1])) and self.its(name, m > 0, im):
+                if len(size) == 3 and full and is_as_large(max(box[1]), min(box[1])) and self.its(name, m > 0, im, box[1]):
                     masks.append(m)
                 else:
                     rest.append((m, box))
@@ -365,11 +365,15 @@ class Sight:
         was = getattr(name, "looks", None) or self.met.get(name, {}).get("looks")
         return float((soft(was["colours"]) * soft((now or self.looks(mask, im))["colours"])).sum()) if was else 1
 
-    def its(self, name, mask, im):
-        """Are those the colours of that thing, and not rather those of another one that it has met?"""
+    def its(self, name, mask, im, sides=None):
+        """Are those the colours of that thing, and not rather those of another one that it has met? sides: how long and wide it is, for then only another one of about that size counts."""
         now = self.looks(mask, im)
         mine = self.coloured(name, mask, im, now)
-        return mine > .6 or mine > .2 and all(self.coloured(other, mask, im, now) < mine + .2 for other, known in self.met.items() if known.get("looks") and other != name)  # a white side in the shade is as grey as a compass
+
+        def could_be(known):
+            size = sorted(known.get("size") or [])
+            return known.get("looks") and (not sides or len(size) == 3 and abs(size[2] - max(sides)) < 12 and abs(size[1] - min(sides)) < 8)
+        return mine > .6 or mine > .2 and all(self.coloured(other, mask, im, now) < mine + .2 for other, known in self.met.items() if other != name and could_be(known))  # a white side in the shade is as grey as a compass
 
     def fits(self, name, mask):
         """Not if its colours are other ones: "eraser" fits many a small thing. Nor if it looks different and the finder knows only a word that stands in for the name."""

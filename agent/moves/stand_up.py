@@ -36,9 +36,16 @@ def stand_up(name, thing=None, to=None, swing=None, gap=0):
     far, way = np.hypot(x, y), np.arctan2(y, x)
     side = np.arctan2(o["y"], o["x"]) - way
     side = way + np.sign(swing or side or 1) * (np.radians(15) if swing else max(abs(side), np.radians(15)))
-    if swing:
-        reach(200 * np.cos(side), 200 * np.sin(side), 130)
-    reach(far * np.cos(side), far * np.sin(side), 110, 90)  # level: what pointed ahead points up now. The hand swings out for that, so not over what stands there
+    for other in (False, True):  # something may stand on that side, where the arm must not go
+        try:
+            if swing:
+                reach(200 * np.cos(side), 200 * np.sin(side), 130)
+            reach(far * np.cos(side), far * np.sin(side), 110, 90)  # level: what pointed ahead points up now. The hand swings out for that, so not over what stands there
+            break
+        except Exception:
+            if other:
+                raise
+            side = 2 * way - side
     reach(x, y, 110, 90)
     want, place = o["long"] / 2 + off - 4, 1
     while (low := sink(want)) > want + 25:  # it came down on something. Held askew the fingers are up to 15 mm higher
@@ -53,10 +60,11 @@ def stand_up(name, thing=None, to=None, swing=None, gap=0):
             raise RuntimeError(f"there is no room to stand the {name} up: something is there already")
         x, y = far * np.cos(way), far * np.sin(way)
         reach(x, y, 110, 90)
-    jaws(wide + 9)  # not more, for its neighbours in a row
-    x, y = (x, y) + 3.5 * np.array([-np.sin(way), np.cos(way)])  # the finger that stays still away from it, or it would drag it over
+    jaws(wide + 15)  # not more, for its neighbours in a row
     reach(x, y, low + 1, 90)
-    reach(x, y, 110, 90)
+    back = max(np.hypot(x, y) - 14, 275) / np.hypot(x, y)
+    if back < 1: reach(x * back, y * back, low + 1, 90)  # straight back first, or the fingertips brush what stands behind it
+    reach(x * back, y * back, 110, 90)
 
     def there(p):
         "Is its near side where this one should stand? What stands behind it doesn't count."

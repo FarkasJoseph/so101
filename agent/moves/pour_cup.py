@@ -1,9 +1,14 @@
-def pour_cup(cup="clear plastic cup", wide=90, high=72, deg=None):
+def pour_cup(cup="clear plastic cup", wide=90, high=72, deg=None, at=None, held=False):
     "Pours out what is in the nearest open cup, onto the desk at deg to the arm's left, by itself onto a bare place, and stands the empty cup up on the arm's right, with bare desk all round it, where nothing knocks against it. Holds it by the far side of its rim, tips it toward the base and shakes it."
     if deg is None:
         x, y = mm(room(130, *pol(215, 10, 0)[:2]))
-        deg = np.degrees(np.arctan2(y, x))
-    g = hold_far_rim(cup_at(cup, high), wide, high)
+        deg = min(np.degrees(np.arctan2(y, x)), 42)
+    if held:
+        g = high - 15
+    else:
+        at = cup_at(cup, high) if at is None else at
+        g, a = hold_far_rim(at, wide, high), min(np.degrees(np.arctan2(at[1], at[0])), 58)
+        stroke([pol(245, float(w), high + 45) for w in np.linspace(a, deg, max(2, int(abs(deg - a) / 8)))], roll=0, speed=140)  # a full cup slipped out when it swung round fast
     pour_out(deg)
     for more in (110, 75, 40, 25, 10):  # the hand needs room beside it later. On a full desk a tighter place has to do
         try:
@@ -19,6 +24,7 @@ def pour_cup(cup="clear plastic cup", wide=90, high=72, deg=None):
     print("the cup stands. That was", feel(*pol(r, way, g), roll=0), "mm early")
     jaws(22)
     reach(*pol(r, way, high + 50), roll=0)
+    stow()  # the hand hid the cup from the camera
     off = np.hypot(*(cup_at(cup, high) - (x, y)))
     if off > 60:
         raise RuntimeError(f"the cup isn't where I stood it, but {off:.0f} mm away: it slipped out of the jaws on the way")

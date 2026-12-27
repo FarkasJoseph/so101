@@ -1,6 +1,6 @@
 def topple_row(name="domino", most=5, way=None, swing=-1, knock=False):
     "Lines dominoes up, standing in a row. knock=True: and then knocks them all down in one go, like a chain. They may lie about anywhere: it finds up to five and a bare strip for the row by itself, stands the farthest up first, and tips that one towards the arm. What touches others or lies too far out it first lays on a free place, and what has fallen it takes out of the row again. way: deg to the arm's left for the row. swing: 1 to bring them in from the arm's left, -1 from its right."
-    first, gap = 347, 17.5  # mm: the farthest place that a hand gets behind, and from one to the next. The nearest that a level hand gets is 276
+    first, gap = 351, 18.5  # mm: the farthest place that a hand gets behind, and from one to the next. The nearest that a level hand gets is 276
     strip = {}
 
     def along(d, w):
@@ -72,7 +72,14 @@ def topple_row(name="domino", most=5, way=None, swing=-1, knock=False):
         good = [w for w in ways if ways[w] == min(ways.values()) < 3]
         if not good:
             raise RuntimeError("there is no bare strip 40 cm long ahead of the arm for the row")
-        way = max(good, key=lambda w: min(abs(along(d, w)[1]) for d in flat) - abs(w) / 4)
+        for way in sorted(good, key=lambda w: abs(w) / 4 - min(abs(along(d, w)[1]) for d in flat)):
+            try:
+                reach(*pol(first + 24, way, 110), 50)  # as far out as the push at the end begins
+                break
+            except Exception:  # something stands near there
+                pass
+        else:
+            raise RuntimeError("the arm can't get behind any row that it could stand up here")
     flat = [d for d in flat if not on_edge(d)]
     k, falls, nearer, stuck = 0, 0, 0, []  # stuck: what it couldn't take, since it last took one. Another may set those free
     print(f"the row goes {way} deg to the arm's left")
@@ -106,7 +113,7 @@ def topple_row(name="domino", most=5, way=None, swing=-1, knock=False):
         stands = None
         try:
             if d["alone"] and np.hypot(d["x"], d["y"]) < limit:
-                stands = stand_up(name, d, pol(first - k * gap, way, 0)[:2], swing=swing, gap=gap)
+                stands = stand_up(name, d, pol(max(first - k * gap, 282), way, 0)[:2], swing=swing, gap=gap)
         except Exception as no:
             print(no)
             if "on its edge" in str(no):  # it has tipped it over
@@ -138,10 +145,19 @@ def topple_row(name="domino", most=5, way=None, swing=-1, knock=False):
     snap(wrist=True)
     jaws(0)
     for again in (0, 1):
-        push_over(*pol(first, way, 0)[:2], back=True, on=k * gap)
+        push_over(*pol(first, way, 0)[:2], back=True, on=14)
         up = standing()
         if not up:
             break
         print(f"{up} may still stand")
     snap(wrist=True)
     print(f"{k - up} of {k} went over")
+    if not up:  # far out it takes things badly, so it draws the whole line nearer
+        jaws(0)
+        for tilt in (50, 60, 70):
+            try:
+                reach(*pol(first + 48, way, 70), tilt)
+                stroke([pol(r, way, z) for r, z in ((first + 48, 70), (first + 48, 4), (first - 42, 4), (first - 42, 70))], tilt=tilt, speed=70)
+                break
+            except Exception as no:
+                print(no)

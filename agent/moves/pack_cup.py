@@ -52,8 +52,18 @@ def pack_cup(*names, cup="clear plastic cup", at=None, high=72):
         return {name: out[name] + [o for o in from_above(name) if all(apart(o, p) > 40 for p in out[name])] for name in names}
 
     def fetch(o, others):
+        if np.hypot(o["x"], o["y"]) > 330 and o["fits"]:  # that far out they often close beside it
+            try:
+                hook_in(o["x"], o["y"], 285, name)
+                o = look_closer(name, *pol(285, np.degrees(np.arctan2(o["y"], o["x"])), 0)[:2])
+            except Exception as no:
+                print(no)
         held = lift_flat(o, others)
-        reach(*c, over, roll=0)
+        try:
+            reach(*c, over, roll=0)
+        except Exception:  # something stands on the straight way there: round it, nearer to the base
+            reach(*pol(200, np.degrees(np.arctan2(o["y"], o["x"])), over), roll=0)
+            reach(*c, over, roll=0)
         for again in range(3):
             if o.get("soft"):
                 feel(*c, high - 40, roll=0)  # down until it lies on the others
