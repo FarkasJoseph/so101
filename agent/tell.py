@@ -13,6 +13,7 @@ import time
 import cv2
 import numpy as np
 
+from record import edge
 from typist import KEYS, SHIFTED
 
 PAGE = int(os.environ.get("LIVE_PORT", 8020))
@@ -53,7 +54,9 @@ def layout(robot):
     """What hardly ever changes."""
     t, kin = robot.typist, robot.hands.kin
     return dict(real=not robot.sim, blind=robot.blind, names=bool(robot.names), camera=None if robot.sim else robot.args.camera, port=robot.args.port, url=robot.sim and robot.page.view.url,
-                program=robot.program[:20000], offsets=kin.offsets, origin=kin.origin, keys=KEYS, signs=SHIFTED, at=t and t.at)
+                program=robot.program[:20000], offsets=kin.offsets, origin=kin.origin, keys=KEYS, signs=SHIFTED, at=t and t.at,
+                desk=[[n, thing["name"], robot.eye.pixel(edge(thing))] for n, thing in [*robot.desk.things.items()]] if robot.eye else [],  # brain.py's list, and where that is in the picture
+                notes=robot.notebook().splitlines())
 
 
 def cut(line, most):

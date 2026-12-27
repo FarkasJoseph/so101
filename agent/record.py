@@ -20,6 +20,14 @@ def box(t, more=0):
     return (float(t["x"]), float(t["y"])), (float(long + more), float(wide + more)), float(t["turn"])
 
 
+def edge(t):
+    """Its outline as one sees it from above, (x, y, z) mm: around its top."""
+    if t.get("open"):
+        a = np.linspace(0, 2 * np.pi, 30)
+        return np.c_[t["x"] + t["wide"] / 2 * np.cos(a), t["y"] + t["wide"] / 2 * np.sin(a), np.full(30, t["high"])]
+    return np.c_[cv2.boxPoints(box(t)), np.full(4, t["long"] if t.get("stands") else t["high"])]
+
+
 def across(t, x, y):
     """Does that thing lie over this place?"""
     a, (dx, dy) = np.radians(t["turn"]), (x - t["x"], y - t["y"])
@@ -133,25 +141,18 @@ class Desk:
     def draw(self, im, eye):
         """The list on top of a picture from there, and a cross every 100 mm."""
         im, size = im.copy(), im.shape[1] / 1280
-        def dots(places, high):
-            p = eye.pixel(np.c_[np.asarray(places, float), np.full(len(places), high)]) * im.shape[1] / eye.size[0]
-            return np.int32(np.clip(np.nan_to_num(p, nan=-1e4), -1e4, 1e4))
+        dots = lambda places: np.int32(np.clip(np.nan_to_num(eye.pixel(places) * im.shape[1] / eye.size[0], nan=-1e4), -1e4, 1e4))
         ahead = lambda x, y: (np.r_[x, y, 0] - eye.at) @ eye.R[:, 2] > 30
         for x in range(100, 401, 100):
             for y in range(-200, 201, 100):
                 if ahead(x, y):
-                    p = dots([(x, y)], 0)[0]
+                    p = dots([(x, y, 0)])[0]
                     cv2.drawMarker(im, tuple(map(int, p)), (255, 255, 255), cv2.MARKER_CROSS, round(14 * size) + 4, 1)
                     cv2.putText(im, f"{x},{y}", tuple(map(int, p + 5)), 0, .45 * size + .15, (255, 255, 255), 1, cv2.LINE_AA)
         for n, t in [*self.things.items()]:  # another thread may be at it
             if not ahead(t["x"], t["y"]):
                 continue
-            if t.get("open"):
-                a = np.linspace(0, 2 * np.pi, 30)
-                shape, high = np.c_[t["x"] + t["wide"] / 2 * np.cos(a), t["y"] + t["wide"] / 2 * np.sin(a)], t["high"]
-            else:
-                shape, high = cv2.boxPoints(box(t)), t["long"] if t.get("stands") else t["high"]
-            p = dots(shape, high)
+            p = dots(edge(t))
             cv2.polylines(im, [p], True, GREEN if t.get("stands") or t.get("open") else YELLOW, 2)
             at = tuple(map(int, p.mean(0) + (-8 * size, 8 * size)))
             for color, thick in (((0, 0, 0), 5), (YELLOW, 2)):
