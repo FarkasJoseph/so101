@@ -48,16 +48,20 @@ def closely(*ns):  # after a look at them from near, unless it has just had one:
 
 def name(n, what, stands=None):
     "Tells the arm what number n really is, if the list calls it something else or doesn't know it. For what you see but has no number, n is the place (x, y) of its middle: it gets one then. From then on the arm knows what such a thing looks like. stands=True or False: if it's only wrong about whether that stands on its end."
+    what, _, how = what.partition(",")  # "domino, stands on its end" is no name: every flat one that looks like it would be called that from then on
+    stands = "stands" in how if how and stands is None else stands
+    t = None
     if isinstance(n, (tuple, list)):
         see(*n)
         x, y = n
     else:
         t, = closely(n)
         x, y = t["x"], t["y"]
-        if stands is not None:
-            return bool(t.get("stands")) != stands and desk.told(n, stands, carried())
-    named(x, y, what)
-    survey()
+    if not t or stands is None or t["name"] != what:
+        named(x, y, what)
+        survey()
+    if t and stands is not None and n in desk.things and bool(desk.things[n].get("stands")) != stands:
+        desk.told(n, stands, carried())
 
 
 def hold(n, how="across"):

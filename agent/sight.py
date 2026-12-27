@@ -279,7 +279,7 @@ class Sight:
         """Every separate thing in a picture from either camera, the nearest to the arm first, as round() says how it lies. name: what it is, or None if that is
         something new. sure: how sure that is (0 to 1). whole: whether it is all in the picture. outline: its edge in there (pixels)."""
         with self.other(im, eye):
-            every = [o for o in self.every() if np.hypot(*o["place"][0]) > 70]  # nearer is the arm's own foot
+            every = [o for o in self.every() if np.hypot(*o["place"][0]) > 70 or o["sure"] > .9]  # nearer is the arm's own foot, and it is never that sure what that is
         return sorted([lying(*o["place"], o["high"]) | dict(name=o["name"], size=self.size(o["name"]), sure=round(float(o["sure"]), 2), whole=o["whole"], outline=cv2.approxPolyDP(o["line"], 1.5, True)[:, 0].tolist())
                        for o in every], key=lambda o: np.hypot(o["x"], o["y"]))
 
