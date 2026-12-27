@@ -101,8 +101,12 @@ class Desk:
         lay = {n: t for n, t in self.things.items() if not t.get("open") and not t.get("stands")}
         near = sorted((apart(t, f) + 30 * (t["name"] != f["name"]), n, i) for n, t in lay.items() for i, f in enumerate(found))
         same = {}
+
+        def went(t, f):
+            """The only one of its kind that it knew, and it isn't where it lay any more: so it has been moved."""
+            return f["name"] == t["name"] and sum(o["name"] == t["name"] for o in lay.values()) == 1 and bare([(t["x"], t["y"])])[0]
         for far, n, i in near:
-            if n not in same and i not in same.values() and (far < NEAR or found[i]["name"] == lay[n]["name"] and sum(t["name"] == lay[n]["name"] for t in lay.values()) == 1):
+            if n not in same and i not in same.values() and (far < NEAR or went(lay[n], found[i])):
                 same[n] = i
         for n, i in same.items():
             if found[i]["whole"] or not lay[n]["whole"]:
