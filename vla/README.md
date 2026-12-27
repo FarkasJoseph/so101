@@ -56,6 +56,79 @@ For SmolVLA it is `vla/train.py play` in step 2 and `--policy vla/runs/play` in 
 To try it all without the real arm, use `--task note` in place of `--real` and the cameras. Those films are kept apart: train on `sim/play`,
 and it is called `small_sim_play`.
 
+## The seconds of contact
+
+The moves in `agent/moves` are blind once they have begun. A domino that sits askew in the jaws is let go of askew, and a hand that is 4
+mm higher than it believes closes over a flat one, not around it. `touch.py` is a third model, for those seconds only. "Grip" goes from
+the open hand over a flat block to holding it 3 cm up, and "stand" from a block held upright over the desk to one that stands there by
+itself. Five times a second it looks through the camera on the wrist and one at the side, and says how the hand should go on. Where things
+go is still Claude's to say.
+
+**It has only driven the simulated arm.** These are a hundred new tries of each kind, judged by where everything really was:
+
+| | the model | the moves by hand | by hand, but the lean is measured first |
+|---|---|---|---|
+| Grip | **99** | 94 | |
+| Grip, with the hand 4 mm higher than it believes | **99** | 52 | |
+| Grip, with both cameras 8 mm off | **99** | 91 | |
+| Stand | **100** | 94 | 92 |
+| Stand, with the hand 4 mm higher than it believes | **100** | 99 | 96 |
+| Stand, with both cameras 8 mm off | **100** | 96 | 95 |
+| Stand, with the block held 8 deg askew | **88**, and it kept the other 12 in the jaws | 48 | 88 |
+
+It takes 2.5 s for either, and the moves by hand take 4. The last column looks better than it is: where the hand can't tilt far enough,
+that way drops the block from up to 15 mm, and in the simulator nothing bounces.
+
+It learns from a simulator, not from films. There one try can be had with any friction, light and camera pose, and one knows where
+everything really is:
+
+| | |
+|---|---|
+| `bench.py` | a piece of the simulated desk. `TOUCH` and `LOOKS` say how much changes from one try to the next: friction, motors, how far off the hand and the cameras are |
+| `teacher.py` | knows where everything is, and says from any state what to do next |
+| `lessons.py` | records what the teacher does, or what it would have done while the model drives, and examines the model |
+| `touch.py` | the network, 7 million numbers, and its training |
+
+```
+uv run --project vla vla/lessons.py make sim_touch --minutes 40
+uv run --project vla vla/touch.py sim_touch --minutes 70
+uv run --project vla vla/lessons.py make sim_touch --part 1 --minutes 40 --policy vla/runs/sim_touch
+uv run --project vla vla/touch.py sim_touch sim_touch:stand --minutes 80 --go-on vla/runs/sim_touch --out sim_touch_b
+uv run --project vla vla/lessons.py exam --policy vla/runs/sim_touch_b
+uv run --project vla vla/lessons.py exam --who hand,look
+```
+
+In the second round the model drives, and the teacher says what it should have done where it got to. The one in the table had 64,000
+lessons and two and a half hours of training, on a laptop that had other things to do as well.
+
+- **The simulator has to be as hard as the desk.** With my first guess at the friction the hand-written grip did 38 of 40 even with the
+  hand 4 mm too high, so there was nothing to learn. With the friction and the give measured on the real arm it does 52 of 100. Dominoes
+  now fall by how far they lean as 61 real ones did: let go of within 4 deg of upright, 29 of 31 stay up (30 of 33 real ones), from 4 to 6
+  deg 8 of 14 (8 of 14 real ones).
+- **It has to say what it sees.** At first it did the easy set-downs and hardly minded a lean. Since it also learns to say how the block
+  really lies in the hand, it does, in real pictures too. Just before 59 real set-downs the lean it sees goes with the one measured on
+  film (r = .86, and .34 early on), though it takes big ones for two thirds of what they are. Of the 26 that leaned 4 deg or more it would
+  have let go of 2 right then. The hand-written move let go of them all.
+- **It sees where to grip on the real desk.** In the pictures of 61 real grips it has the domino about 2 mm from where the arm's own plan
+  had it.
+- **It learns most from its own mistakes.** With only the teacher driving it got 13 of 16 grips: in the others it stood beside the block
+  and never shut the jaws.
+- **It should look often**, unlike the model above: with the hand 4 mm too high it did 20 of 24 grips looking every 0.2 s, and 15 of 24
+  every 0.44 s.
+- **Colours matter.** In `agent/`'s plain simulator, where the arm is yellow and the desk grey, it misjudged leans. With the arm cream,
+  its brown tape and a wooden desk it stood 15 of 16 there, as many as the hand-written move.
+- **Some blocks can't be brought upright there.** If the top leans away from the arm, the hand would have to point further up than its
+  heel or the wrist allows. The model keeps those in the jaws and says so.
+
+The arm's server takes it too, but **nobody has tried that on the real arm yet**. It needs the side camera where it stood for these
+pictures, and somebody beside the arm:
+
+```
+uv run --project vla agent/server.py --real --camera USB --wrist Innomaker --side LifeCam --policy vla/runs/sim_touch_b
+```
+
+Claude can then call `policy("grip")`, `policy("grip by the end")` and `policy("stand")`.
+
 ## What I found out
 
 - **It doesn't take many films.** 70 of them, made in under an hour, 34 of which showed the eraser going onto the card: 8 of 10 on the real
