@@ -246,7 +246,7 @@ def exam(args):
                             else:
                                 film = [] if who == "policy" else None
                                 ok = attempt(b, rng, policy if who == "policy" else Teach(b), every=AGAIN if who == "policy" else 0, film=film)
-                            kept = skill == "stand" and not ok and b.told[5] == bench.SHUT and len(b.touching()) == 2
+                            kept = bool(skill == "stand" and not ok and b.told[5] == bench.SHUT and len(b.touching()) == 2)
                             if who == "policy":
                                 kind = "went well" if ok else "kept it" if kept else "failed"
                                 name_ = f"{skill} {name} {kind}".replace(" ", "_")

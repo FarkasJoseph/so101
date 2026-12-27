@@ -80,7 +80,7 @@ class Scene:
             goal = -5 if self.jaw <= SHUTS else self.jaw
             wide = np.clip(goal, self.wide - 6, self.wide + 4)
             off = self.at - self.tip
-            between = abs(off @ self.v) < L / 2 and -W / 2 < off @ self.u < self.wide + W / 2 and (self.skill == "stand" or self.tip[2] < H * .7)
+            between = abs(off @ self.v) < L / 2 and -W / 2 < off @ self.u < self.wide + W / 2 and (self.skill == "stand" or self.held or self.tip[2] < H * .7)
             if between and wide <= W:
                 wide, self.held = W, True
             elif wide > W + 1:
