@@ -14,6 +14,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 from scipy.optimize import least_squares
+from scipy.spatial.transform import Rotation
 
 ROOT = Path(__file__).parent
 MODEL = ROOT / "model" / "so101_new_calib.xml"
@@ -27,22 +28,30 @@ def calibration_path(arm_id):
     return ROOT / "calibration" / f"{arm_id}.json"
 
 
+def turned_about(pos, quat, axis, at):
+    """For the model: the gripper's place (pos and quat, in its parent) and its joint's (pos and axis), when the wrist turns
+    about another line, and with it at `at` deg the gripper is where it was. axis: see Kinematics."""
+    beside, along = np.r_[axis[:2], 0] / 1000, np.r_[np.radians(axis[2:]), 1]
+    along /= np.linalg.norm(along)
+    there = Rotation.from_quat(quat, scalar_first=True) * Rotation.from_euler("z", at, degrees=True)
+    zero = there * Rotation.from_rotvec(-np.radians(at) * along)
+    return pos + there.apply(beside) - zero.apply(beside), zero.as_quat(scalar_first=True), beside, along
+
+
 class Kinematics:
-    def __init__(self, offsets=(0, 0, 0, 0, 0), table_z=0.0, axis=(0, 0)):
+    def __init__(self, offsets=(0, 0, 0, 0, 0), table_z=0.0, axis=(0, 0, 0, 0)):
         """offsets: degrees per ARM joint, from calibrate.py. table_z: the table's height in the model's base frame,
-        mm (0 for an arm standing on the table). axis: how far beside the model's own the wrist really turns (mm, x and y
-        in the gripper's frame). At -90 deg, where this arm was measured, that changes nothing."""
+        mm (0 for an arm standing on the table). axis: the line that the wrist really turns about: how far it runs beside
+        the model's (mm, x and y in the gripper's frame) and is tilted against it (deg). At -90 deg, where this arm was
+        measured, that changes nothing."""
         self.m = mujoco.MjModel.from_xml_path(str(MODEL))
         self.d = mujoco.MjData(self.m)
         self.qadr = [self.m.joint(j).qposadr[0] for j in ARM]
         self.gripper = self.m.body("gripper").id
         self.dof = [self.m.joint(j).dofadr[0] for j in ARM]
         self.offsets = np.asarray(offsets, float)
-        beside, at = np.r_[axis, 0.0] / 1000, np.radians(self.offsets[4] - 90)
-        there = np.array([[np.cos(at), -np.sin(at), 0], [np.sin(at), np.cos(at), 0], [0, 0, 1]]) @ beside
-        self.m.jnt_pos[self.m.joint("wrist_roll").id] = -beside
-        mujoco.mju_rotVecQuat(beside, beside - there, self.m.body_quat[self.gripper])
-        self.m.body_pos[self.gripper] += beside
+        hand, roll = self.m.body("gripper"), self.m.joint("wrist_roll")
+        hand.pos, hand.quat, roll.pos, roll.axis = turned_about(hand.pos, hand.quat, axis, self.offsets[4] - 90)
         # the model's limits, in LeRobot's degrees
         self.lo, self.hi = np.degrees(self.m.jnt_range[[self.m.joint(j).id for j in ARM]].T) - self.offsets
         mujoco.mj_kinematics(self.m, self.d)
@@ -57,7 +66,7 @@ class Kinematics:
             print(f"No {path}: using zero offsets, so positions may be off by a centimetre or two. Run calibrate.py.")
             return cls()
         cal = json.loads(path.read_text())
-        return cls([cal["offsets_deg"][j] for j in ARM], cal["table_z_mm"], cal.get("wrist_axis_mm", (0, 0)))
+        return cls([cal["offsets_deg"][j] for j in ARM], cal["table_z_mm"], cal.get("wrist_axis", (0, 0, 0, 0)))
 
     def fk(self, q):
         """Tip position (mm, work frame) and the unit vector it points along, for LeRobot joint angles q (deg)."""
