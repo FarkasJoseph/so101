@@ -247,7 +247,9 @@ class Watch:
         return sum(self.hand_in) >= SURE and self.when > self.doubt and not (self.mistaken and self.mistaken is self.hands.held)
 
     def wrong(self):
-        """That was no hand: the sun may be on the desk, or the pictures come in late because the PC is busy."""
+        """That was no hand: the arm has moved something itself, the sun is on the desk, or the pictures come in late because the PC is busy."""
+        with self.lock:
+            self.was[self.strange] = self.last[self.strange]
         self.doubt = self.when + DOUBT
 
     def awake(self):

@@ -48,7 +48,7 @@ import grain  # noqa: E402
 import skills.gripper  # noqa: E402
 from record import Desk, box  # noqa: E402
 from hands import OVER, PARK, SPEED, WIDEST, Bumped, Hands, Left, Refused, Stopped, alongside, turned  # noqa: E402
-from kinematics import CHAIN, Kinematics  # noqa: E402
+from kinematics import Kinematics  # noqa: E402
 from sim_arm import SimClock  # noqa: E402
 from table import HEIGHT, WIDTH, Table  # noqa: E402
 from tasks import TASKS, desk  # noqa: E402
@@ -416,7 +416,8 @@ class Robot:
         if args.names:
             from names import Names
             from sight import Looks
-            self.names, self.looks = Names(self.hands, bus if self.sim else None), ThreadPoolExecutor(1)
+            from watch import Arm
+            self.names, self.looks, self.shape = Names(self.hands, bus if self.sim else None), ThreadPoolExecutor(1), Arm(kin)
         self.log = Path(args.log or HERE / "logs" / time.strftime("%Y-%m-%d_%H%M%S"))
         self.log.mkdir(parents=True, exist_ok=True)
         self.typist, self.program, self.defined, self.worked_out = None, "", {}, {}  # defined: what the programs so far have, as source. worked_out: their numbers and lists
@@ -950,13 +951,15 @@ class Robot:
     def upset(self, why):
         """After an Upset it waits until whoever it was is done. If SAM 3 sees no hand where the watcher did, only SAM 3 looks for hands for a while."""
         self.say(f"It stopped on the way, because {why}")
-        look = None
         if self.names.watch.hand:
             self.wait(.2)  # a real one is further in by then
             look = self.looks.submit(self.names.reached, self.webcams[0].im)
+            while not look.done():
+                self.wait(.03)
+            if not look.result():
+                self.names.watch.wrong()
+                return self.say("That was no hand after all, so it went on")
         self.calm()
-        if look and not look.result():
-            self.names.watch.wrong()
 
     def replan(self, why, plan, name):
         """After an Upset: goes on at once if a hand has only passed by. Otherwise it gets out of the way, but only as far as it has to, looks again and goes on."""
@@ -1407,18 +1410,20 @@ class Robot:
         return [w.im if w else None for w in (*self.webcams, self.side)]
 
     def ring(self, x, y, wide=91, high=77):
-        kin, at = self.hands.kin, self.hands.at()
-        tip = kin.fk(at)[0].copy()
-        arm = np.array([*(kin.d.xpos[[kin.m.body(b).id for b in CHAIN[1:]]] * 1000 - kin.origin), tip])
-        arm = self.eye.pixel(np.concatenate([a + np.linspace(0, 1, 9)[:, None] * (b - a) for a, b in zip(arm, arm[1:])]))
-        enough = .85 if np.linalg.norm(arm - self.eye.pixel([x, y, high / 2]), axis=1).min() < 150 else .8  # the arm may be in front of it
+        """Where the open thing of that size stands by the lines of its rim, if that is within 60 mm of (x, y). None: it can't tell."""
+        hides = cv2.dilate(self.shape.shape(self.eye, [self.hands.at()], self.hands.held), np.ones((5, 5), np.uint8))
+        w = np.linspace(0, 2 * np.pi, 60)
+        for r, z in ((wide / 2, high), (.31 * wide, 1)):
+            p = self.eye.pixel(np.c_[x + r * np.cos(w), y + r * np.sin(w), np.full(60, self.hands.high(x, y) + z)]) * hides.shape[1] / self.eye.size[0]
+            if (cv2.remap(hides, np.float32([p]), None, cv2.INTER_NEAREST) > 0).mean() > .35:  # with the arm in front of it, it took other lines for them half the time
+                return None
         looks = []
         for _ in range(2):
             im = self.camera()
             here, near = [eyes.ring(im, self.eye, (x, y), wide, .62 * wide, high, reach) for reach in (8, 60)]
             looks.append(here if here[0] > .92 * near[0] else near)  # with things in it, other lines can fit about as well as its own
         (sure, at), (again, there) = looks
-        return tuple(((at + there) / 2).round(1).tolist()) if min(sure, again) > enough and np.hypot(*(at - there)) < 6 else None
+        return tuple(((at + there) / 2).round(1).tolist()) if min(sure, again) > .8 and np.hypot(*(at - there)) < 6 else None
 
     def reach(self, x, y, z, tilt=0, roll=-90):
         self.aim(f"go to {z / 10:.0f} cm over the desk" + ", with the gripper level" * (tilt > 60), self.pixel(x, y, z))
@@ -1654,7 +1659,12 @@ class Robot:
         if skill != "stand":
             self.cool(grip=True)
         self.begin("set it down by reflex" if skill == "stand" else "grip it by reflex")
-        self.hands.run(alongside(self.small.do(skill, self.say, [thing[side] for side in self.small.sizes]), self.mind(None, None, -np.inf)))
+        while bool(self.hands.holding()) == (skill == "stand"):
+            try:
+                self.hands.run(alongside(self.small.do(skill, self.say, [thing[side] for side in self.small.sizes]), self.mind(None, None, -np.inf)))
+                break
+            except Upset as why:  # it goes on from there
+                self.upset(why)
         return round(self.hands.width()) if self.hands.holding() else 0
 
     def miss(self, a, b, to=None):
