@@ -518,7 +518,7 @@ class Sight:
         found, sides = [], self.size(name)
         masks = [m for s, m in self.all(name) if s > SURE]
         if hasattr(name, "spot"):  # memory.py knows how that very one looks
-            masks += [o["seen"] for o in self.every() if self.like(name, o["seen"]) > SURE]
+            masks += [o["seen"] for o in self.every() if (o["seen"] & self.inside).sum() > 60 and self.like(name, o["seen"]) > SURE]
         for m in masks:
             if any((m & t.seen).sum() > .6 * min(m.sum(), t.seen.sum()) for t in found):  # only a part of that one
                 continue
