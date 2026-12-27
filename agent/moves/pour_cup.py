@@ -11,7 +11,7 @@ def pour_cup(cup="clear plastic cup", wide=91, high=77, deg=None, at=None, held=
     if held:
         g = high - 15
     else:
-        g, a = hold_far_rim(at, wide, high), min(np.degrees(np.arctan2(at[1], at[0])), 58)
+        g, a = hold_far_rim(at, wide, high), np.degrees(np.arctan2(at[1], at[0]))
         stroke([pol(245, float(w), high + 45) for w in np.linspace(a, deg, max(2, int(abs(deg - a) / 8)))], roll=0, speed=140)  # a full cup slipped out when it swung round fast
     pour_out(deg)
     for more in (110, 75, 40, 25, 10):  # the hand needs room beside it later. On a full desk a tighter place has to do

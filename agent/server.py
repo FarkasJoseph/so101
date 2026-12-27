@@ -58,7 +58,7 @@ from typist import PLAIN, SHIFTED, SHOW, Keyboard, Typist  # noqa: E402
 PORT = 8013
 HOT = 55  # C: a servo this warm gets a rest. At 60 the gripper lets go
 EASED = 6  # mm, see upright()
-FAR = 450  # mm: what lies further out is no concern of brain.py's, the hand gets to 420
+OWN, FAR = 80, 450  # mm: what lies nearer is the arm's own foot, and what lies further out is no concern of brain.py's: the hand gets from 110 to 420
 REPLAY = -.3, .3, .7, 1.2, 2., 3.5  # s: what replay() shows, from when the jaws began to close or to open
 GIVE = 215, 160, 170, 45  # x, y and z in mm, and the tilt in deg: where it holds something out to somebody at its left front
 DARK = 25  # of 255: how bright a picture has to be, on average
@@ -1313,7 +1313,7 @@ class Robot:
         if self.hands.holding():  # what it holds is in the picture, too, and doesn't lie there
             x, y = eye.place(eye.pixel(self.hands.grasp(arm.read_arm(self.bus))[0]))
             found = [f for f in found if cv2.pointPolygonTest(cv2.boxPoints(box(f, 5)), (float(x), float(y)), False) < 0]
-        self.desk.saw([f for f in found if np.hypot(f["x"], f["y"]) < FAR], bare, eye, sure)
+        self.desk.saw([f for f in found if OWN < np.hypot(f["x"], f["y"]) < FAR], bare, eye, sure)
 
     def standing(self):
         """What the hand could knock over, for Hands.knocks()."""

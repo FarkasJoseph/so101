@@ -181,10 +181,18 @@ def stand(n, x, y, lean=0, careful=False):
         a, dx, dy = np.radians(o["turn"]), x - o["x"], y - o["y"]
         if k != n and not o.get("stands") and abs(dx * np.cos(a) + dy * np.sin(a)) < o["long"] / 2 + 8 and abs(dy * np.cos(a) - dx * np.sin(a)) < o["wide"] / 2 + 8:
             raise No(f"number {k} lies there: it would come down on that", by=k)
-    for high in (110, 42):  # can it get there, and also up again? Else it says so before it has taken anything
-        q = hands.pose((x, y), high, 90 + lean, -90, t["wide"] + 15)
-    if (hangs := hands.kin.pitch(q) + lean) > 2.2:
+    way, up = np.array([x, y]) / np.hypot(x, y), [(o["x"], o["y"]) for k, o in desk.things.items() if k != n and o.get("stands")]
+    for more in (0, 3, 6, 9):  # so near to the arm the hand can't be held level: then a bit further out
+        at = (x, y) + more * way
+        for high in (110, 42):  # can it get there, and also up again? Else it says so before it has taken anything
+            q = hands.pose(at, high, 90 + lean, -90, t["wide"] + 15)
+        if (hangs := hands.kin.pitch(q) + lean) <= 2.2 and all(np.hypot(*(at - other)) > 13 for other in up):
+            break
+    else:
         raise RuntimeError(f"so near to the arm the hand can't be held level, and it would stand leaning by {hangs:.0f} deg: 285 mm out is the nearest")
+    if more:
+        x, y = at
+        print(f"so near to the arm the hand can't be held level: it goes {more} mm further out")
     lying = {k: (o["x"], o["y"], hands.high(o["x"], o["y"]), o["turn"], o["long"], o["wide"], o["high"], False) for k, o in desk.things.items() if k != n and not o.get("stands") and not o.get("open")}
     if under := [k for k, near in zip(lying, hands.around.near(q, t["wide"] + 15, lying.values(), None)) if near < -2]:  # what it only brushes far behind doesn't hold its foot off the desk
         raise No(f"the level hand would come down on number {under[0]} there: that has to go elsewhere first", by=under[0])

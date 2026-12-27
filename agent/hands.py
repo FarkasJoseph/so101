@@ -725,9 +725,13 @@ class Hands:
         q, (x, y, z) = self.at(), self.kin.fk(self.at())[0]
         end, rows, pitch = high + self.high(x, y), [], self.kin.pitch(q)
         for s in np.linspace(0, 1, max(2, round(abs(z - high - self.high(x, y)) / 10) + 1))[1:]:
-            q, off = self.kin.ik((x, y, z + s * (end - z)), pitch if tilt is None else pitch + s * (90 - tilt - pitch), q)
-            if off > 2 or self.hits(q):
+            for more in (0, 2, 4, 6, 8) if s == 1 else (0,):  # near the arm's base the camera's board keeps it a few mm off the desk
+                there, off = self.kin.ik((x, y, z + s * (end - z) + more), pitch if tilt is None else pitch + s * (90 - tilt - pitch), q)
+                if off <= 2 and not self.hits(there):
+                    break
+            else:
                 break
+            q = there
             rows.append(q)
         *most, last = rows or [None]
         blocked = False
