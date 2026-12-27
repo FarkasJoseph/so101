@@ -61,6 +61,7 @@ GIVE = 215, 160, 170, 45  # x, y and z in mm, and the tilt in deg: where it hold
 DARK = 25  # of 255: how bright a picture has to be, on average
 IDLE = 20  # s that the arm stays out over the desk with nothing to do
 TALL = 18  # mm: the desk's camera is right about where lower things are, so there a second look from the wrist doesn't help
+OPEN = {"cup", "mug", "glass", "bowl", "jar", "pot", "tin", "tray"}  # what others can lie in
 BEHIND = .07  # s: how old the wrist's newest picture is as it comes in
 CLEAR = 15  # mm over where the fingers close: until there it minds the desk
 ABOUT = """You have a small robot arm on a desk, and a camera that looks at it. Say where things are in pixels of the camera's picture,
@@ -576,6 +577,8 @@ class Robot:
         """One short move of many, for brain.py. The arm goes on from where it is, and stays where that ends."""
         self.program = program
         self.safely(lambda: self.follow(program, stay=True))
+        if not self.hands.held:  # it may have lost that on the way, or put it back after a bump
+            self.desk.held = []
         return self.answer("act", program)
 
     def safely(self, job, first=""):
@@ -629,7 +632,7 @@ class Robot:
                 exec(compile(f.read_text("utf-8"), f.name, "exec"), world)
                 world[f.stem] = self.kept(world[f.stem])
             if stay:
-                world |= dict(desk=self.desk, survey=self.once_there(self.survey), hands=self.hands)
+                world |= dict(desk=self.desk, survey=self.once_there(self.survey), named=self.once_there(self.named), hands=self.hands)
                 exec(compile((HERE / "acts.py").read_text("utf-8"), "acts.py", "exec"), world)
         if self.typist:
             world["write"] = self.write
@@ -1237,12 +1240,25 @@ class Robot:
         """Puts the list of what lies on the desk right, by the wrist's camera from where it is, or by the one above the desk with the arm out of the way."""
         if wrist:
             im, eye = self.still(), self.carried()
-            found, bare = self.names.all_round(im, eye), lambda places: self.names.bare_at(im, eye, places)
+            found, bare = [f for f in self.names.all_round(im, eye) if not self.opens(f)], lambda places: self.names.bare_at(im, eye, places)  # of a cup it only sees a part
         else:
             from sight import cell
             names = self.fresh()
             eye, found, bare = self.eye, names.all_round(self.last, self.eye), lambda places: [bool(names.bare[cell(*p)]) for p in places]
+            for f in filter(self.opens, found):  # its rim seems to be further away than its foot, so that says best where it is
+                high, wide, long = sorted(names.size(f["name"]) or (f["high"], f["wide"], f["wide"]))
+                x, y = self.ring(f["x"], f["y"], wide, .58 * wide, high) or (f["x"], f["y"])
+                f |= dict(x=x, y=y, long=long, wide=wide, high=high, open=True)
         self.desk.saw(found, bare, eye)
+
+    def opens(self, f):
+        return bool(f["name"]) and not OPEN.isdisjoint(f["name"].split())
+
+    def named(self, x, y, name):
+        """What lies there is called that, whatever it looked like so far. By the wrist's camera, from where it is."""
+        im, eye = self.still(), self.carried()
+        with self.names.other(im, eye):
+            self.names.called(name, eye.pixel([x, y, self.hands.high(x, y) + 6]))
 
     def glance(self):
         """What it believes and does, and the newest pictures with that drawn on them. For another thread: it asks neither the servos nor the arm's own maths."""
@@ -1250,7 +1266,7 @@ class Robot:
         q, self.seer.offsets = min([*self.past], key=lambda p: abs(p[0] - when))[1], self.hands.kin.offsets
         wrist = eyes.carried(self.sits, self.seer.fk(q)[0].copy(), self.seer.d.xmat[self.seer.gripper].reshape(3, 3).copy(), self.eye.desk)
         views = [(im, eye) for im, eye in zip(self.shots(), (self.eye, wrist, None)) if im is not None]
-        said = dict(orders=self.orders, stopped=self.halted, desk=self.desk.text(), holds=" and ".join(t["name"] or "something" for t in self.desk.held) or "something" * bool(self.hands.held), said=[*self.said])
+        said = dict(orders=self.orders, stopped=self.halted, desk=self.desk.text(), holds=(" and ".join(t["name"] or "something" for t in self.desk.held) or "something") * bool(self.hands.held), said=[*self.said])
         return [json.dumps(said), *[jpeg(cv2.resize(self.desk.draw(im, eye) if eye else im, (768, 432), interpolation=cv2.INTER_AREA), 80) for im, eye in views]]
 
     def remember(self):

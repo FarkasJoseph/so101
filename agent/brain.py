@@ -26,6 +26,7 @@ from pathlib import Path
 from mcp.client import Client
 
 EVERY, MINDS = 1., 4  # s between two looks, and how many take turns. One of them is kept free for when a move has ended or somebody has said something
+FIRST = "see()", "a first look"
 LOG = Path(__file__).parent / "logs" / "brain.jsonl"
 BRAIN = """You are the brain of a robot arm at a desk: awake all the time, and the only one who decides. About once a second one of you gets the newest pictures, also while the arm moves, and answers at once. You remember nothing yourself: all that is known is in the message.
 
@@ -133,7 +134,7 @@ class Brain:
         for when, words in seen["orders"]:
             if when > max(self.began, *[at for at, _ in self.orders[-1:]], 0):
                 self.orders.append([when, words])
-                self.answered, self.stopped, self.done, self.next, self.valid = False, False, 0, None, when  # what was thought before that counts no more
+                self.answered, self.stopped, self.done, self.next, self.valid = False, False, 0, None if self.past else FIRST, when  # what was thought before that counts no more
                 self.note("heard", words=words)
         return seen, pictures
 
@@ -189,11 +190,11 @@ class Brain:
 
     async def go(self, most=900):
         """The part that acts: one chosen move after another."""
-        self.next = ("see()", "a first look")
+        self.next = FIRST
         eyes = asyncio.create_task(self.look_on())
         try:
             while not eyes.done() and (self.stay or self.done < 2 and time.time() - self.began < most):
-                if not self.next or self.done > 1 or self.stopped or not self.orders and self.past:
+                if not self.next or self.done > 1 or self.stopped or not self.orders:
                     await asyncio.sleep(.02)
                     continue
                 (move, why), self.next = self.next, None

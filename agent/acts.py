@@ -19,6 +19,24 @@ def see(x=None, y=None):
         return survey(wrist=False)
     reach(*pol(np.clip(np.hypot(x, y) - 60, 150, 285), np.clip(bearing(x, y), -60, 90), 130))
     survey()
+    desk.near = x, y, hands.clock.perf_counter()
+
+
+def closely(*ns):
+    """Those things, after a look at them from near, unless it has just had one: they may be a bit elsewhere than was thought."""
+    x, y = np.mean([(numbered(n)["x"], numbered(n)["y"]) for n in ns], axis=0)
+    if not desk.near or np.hypot(x - desk.near[0], y - desk.near[1]) > 40 or hands.clock.perf_counter() - desk.near[2] > 10:
+        see(x, y)
+    if not all(n in desk.things for n in ns):
+        raise RuntimeError("from near, that isn't where it was thought to be. The list is right now")
+    return [desk.things[n] for n in ns]
+
+
+def name(n, what):
+    "Tells the arm what number n really is, if the list calls it something else or doesn't know it. From then on it knows what that looks like."
+    t, = closely(n)
+    named(t["x"], t["y"], what)
+    survey()
 
 
 def hold(n, how="across"):
@@ -26,11 +44,7 @@ def hold(n, how="across"):
     several = [*n] if isinstance(n, (list, tuple)) else [n]
     if hands.holding():
         raise RuntimeError("it still holds something: lay() that down first, or into()")
-    here = np.mean([(numbered(k)["x"], numbered(k)["y"]) for k in several], axis=0)
-    see(*here)
-    if not all(k in desk.things for k in several):
-        raise RuntimeError("from near, that isn't where it was thought to be. The list is right now")
-    things = [desk.things[k] for k in several]
+    things = closely(*several)
     if things[0].get("stands"):  # from above, by the two narrow sides of its foot
         things, how = [things[0] | dict(long=things[0]["wide"], wide=things[0]["high"], high=things[0]["long"], stands=False)], "ends"
     (x, y), (a, b), turn = cv2.minAreaRect(np.concatenate([cv2.boxPoints(((t["x"], t["y"]), (t["long"], t["wide"]), t["turn"])) for t in things]).astype(np.float32))
@@ -92,15 +106,14 @@ def into(n):
 
 def stand(n, x, y):
     "Takes number n, which lies flat, and stands it up on its end at (x, y), its broad side to the arm. That works 28 to 35.5 cm out. The hand comes from the arm's side, so what stands there already has to be further out."
-    t = numbered(n)
     if hands.holding():
         raise RuntimeError("it still holds something: lay() that down first, or into()")
+    t, = closely(n)
     if hands.slant((t["x"], t["y"]), (x, y), t["wide"]) > 4:  # from there it would stand askew, and fall. So first it goes nearer
         hold(n)
         lay(*free(t["x"], t["y"], bearing(x, y)), bearing(x, y))
         n = max(desk.things)
-        see(desk.things[n]["x"], desk.things[n]["y"])
-        t = numbered(n)
+        t, = closely(n)
     del desk.things[n]
     if not stand_up(t["name"], t, (x, y), swing=-1):
         raise RuntimeError("it has fallen over there, or can't be seen to stand")

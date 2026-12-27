@@ -38,6 +38,7 @@ def foot(f, thing, camera):
 class Desk:
     def __init__(self):
         self.things, self.held, self.n = {}, [], 0  # held: what it has in its jaws, as it lay before
+        self.near = None  # where the wrist's camera has looked last, and when: (x, y, s)
 
     def add(self, thing):
         self.n += 1
@@ -101,7 +102,7 @@ class Desk:
                         and cv2.rotatedRectangleIntersection(box(t, 5), box(o, 5))[0]]
             how = f"open, {t['wide']:.0f} wide, {t['high']:.0f} high, seen in it: {t.get('holds', 0)}" if t.get("open") else "stands on its end" if t.get("stands") else \
                 f"lies, {t['long']:.0f} x {t['wide']:.0f}, turn {t['turn']:.0f}" + ", touches " * bool(touching) + " and ".join(map(str, touching)) + ", only partly seen" * (not t["whole"])
-            lines.append(f"{n}: {t['name'] or 'something unknown'} at ({t['x']:.0f}, {t['y']:.0f}), {how}")
+            lines.append(f"{n}: {t['name'] or 'something unknown'}{'?' * (t.get('sure', 1) < .8)} at ({t['x']:.0f}, {t['y']:.0f}), {how}")
         return "\n".join(lines) or "nothing that it knows of"
 
     def draw(self, im, eye):
