@@ -18,6 +18,7 @@ NEAR, WIDER, ROOM = 5, 13, 16  # mm between the block and the finger that stays 
 PRESS, HARD = .5, 1.2  # N that a block stands on the desk with when it is let go of. And that the fingertips press with as they close: the squeeze pushes them up
 SOFT = .07  # N for each mm that the goal is too low: about how the arm gives
 UP = 45  # mm: how high it lifts what it has taken
+DROP = 4  # mm: from so high up it lets go of a block that it can only hold upright there. Of the real ones let go of 2.5 to 6.5 mm up, all 7 stood that leaned less than 4 deg
 UPRIGHT, KEEPS = 1.8, 4  # deg: how straight it wants a block before it lets go of it, and if it can't get it any straighter than the second one it keeps it in the jaws:
 # of 61 real dominoes 30 of 33 stood that leaned less than 4 as they were let go of, 8 of 14 from 4 to 6, and 2 of 12 beyond that
 
@@ -49,7 +50,7 @@ class Scene:
         other, C = b.lies("other")
         told, down = b.told, np.array([0, 0, self.low])
         by_wrist = pitch(b.kin, solve(b.kin, b.kin.fk(told[:5])[0] - down, -40, told[4], told[:5])) - pitch(b.kin, told) + self.pitch + pending[3]
-        self.least = max(by_wrist, -max(0, tip[2] - self.low - self.heel - 3) / 1.8) if self.skill == "stand" else 0  # deg: the wrist can't bend up any further there, or the hand's heel is in the way
+        self.least, self.spare = (by_wrist, tip[2] - self.low - self.heel - 1.5) if self.skill == "stand" else (0, 0)  # deg: the wrist can't bend up any further. mm: from the desk to the hand's heel if it is level
         self.room = float((other - self.at) @ self.v) - self.size[2] if abs(C[2, 0]) > .9 and abs((other - self.at) @ u) < self.size[1] else np.inf  # mm to the one that stands behind it
         self.step(np.r_[pending, self.jaw], moved=False)
 
@@ -120,10 +121,11 @@ def stand(s):
     L, W, H = s.size
     beside = (s.at - s.tip) @ s.u - W / 2 - OPEN  # mm between it and the finger that stays
     if s.jaw <= SHUTS and s.held:
-        bend = max(-s.lean, s.least - s.pitch)
+        bend = max(-s.lean, s.least - s.pitch, -(s.spare + DROP) / 1.8 - s.pitch)
+        up = np.clip(-1.8 * (s.pitch + bend) - s.spare, 0, DROP)  # mm: the heel is 1.8 lower with each deg that the hand points up
         off, keeps = max(abs(bend), abs(s.sideways)), abs(s.lean + bend) > KEEPS
-        over = 4 if keeps or off > 2 and s.low > 3 else 0
-        if s.low < .3 and off < UPRIGHT and s.push > .6 * PRESS and not keeps:
+        over = 4 if keeps or off > 2 and s.low > 3 else up
+        if off < UPRIGHT and not keeps and (s.low < .3 and s.push > .6 * PRESS or up > .3 and s.low < up + .5):
             return np.r_[0, 0, 0, 0, 0, W + 2]
         down = np.clip(.3 * (over - s.low), -2.6 if s.low > 12 else -1.2, 1) if over or s.low > 3 else -.8 if s.low > .3 else -1.4 if s.push < .6 * PRESS else 0
         return np.r_[0, max(-2, s.room - 8) if s.room < 7 else 0, down, np.clip(.3 * bend, -1.8, 1.8), np.clip(.3 * s.sideways, -1.8, 1.8), SHUT]
