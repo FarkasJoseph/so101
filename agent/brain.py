@@ -190,6 +190,8 @@ class Brain:
 
     async def go(self, most=900):
         """The part that acts: one chosen move after another."""
+        if self.aloud and not self.orders:
+            self.aloud("I'm listening.")
         self.next = FIRST
         eyes = asyncio.create_task(self.look_on())
         try:

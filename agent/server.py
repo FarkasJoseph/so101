@@ -1251,7 +1251,7 @@ class Robot:
                 high, wide, long = sorted(names.size(f["name"]) or (f["high"], f["wide"], f["wide"]))
                 x, y = self.ring(f["x"], f["y"], wide, .58 * wide, high) or (f["x"], f["y"])
                 f |= dict(x=x, y=y, long=long, wide=wide, high=high, open=True)
-        self.desk.saw(found, bare, eye)
+        self.desk.saw([f for f in found if np.hypot(f["x"], f["y"]) < eyes.REACH], bare, eye)
 
     def opens(self, f):
         return bool(f["name"]) and not OPEN.isdisjoint(f["name"].split())
