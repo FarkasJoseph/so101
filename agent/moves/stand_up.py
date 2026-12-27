@@ -76,7 +76,7 @@ def stand_up(name, thing=None, to=None, swing=None, gap=0, lean=0, stay=False, o
                 raise
             side = 2 * way - side
     reach(x, y, 110, 90 + lean)
-    want, place = o["long"] / 2 + off - 4 + over * learnt("stand", o), 1
+    want, place = upright(o) + over * learnt("stand", o), 1
     while (low := sink(want)) > want + 25:  # it came down on something. Held askew the fingers are up to 15 mm higher
         reach(x, y, 110, 90 + lean)
         far, place = far - gap, place + 1

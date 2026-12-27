@@ -98,7 +98,8 @@ class Driver:
 class Policy(Driver):
     """For ../agent/server.py --policy, when that is a folder with a touch.pt. It has only ever driven the simulated arm."""
     fingers = False
-    sizes, out = dict(long=(43, 62), wide=(19, 28), high=(7, 14)), dict(grip=(165, 300), stand=(298, 355))  # mm: the blocks that it has learnt with, and how far from the base
+    sizes, out = dict(long=(43, 62), wide=(19, 28), high=(7, 14)), dict(grip=(165, 300))  # mm: the blocks that it has learnt with, and how far from the base. Not "stand" yet:
+    # it has learnt that on an arm with less play than the real one, so it leant on what it set down, and 2 of 10 fell as the arm sprang down
     knows = """"grip", with the open hand 3 to 8 cm over a flat block, "grip by the end", so that it can be stood up afterwards, and "stand", with
                          one upright in the level hand, up to 6 cm over the place where it is to stand"""
 

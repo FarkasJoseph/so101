@@ -57,6 +57,7 @@ from typist import PLAIN, SHIFTED, SHOW, Keyboard, Typist  # noqa: E402
 
 PORT = 8013
 HOT = 55  # C: a servo this warm gets a rest. At 60 the gripper lets go
+EASED = 6  # mm, see upright()
 FAR = 450  # mm: what lies further out is no concern of brain.py's, the hand gets to 420
 REPLAY = -.3, .3, .7, 1.2, 2., 3.5  # s: what replay() shows, from when the jaws began to close or to open
 GIVE = 215, 160, 170, 45  # x, y and z in mm, and the tilt in deg: where it holds something out to somebody at its left front
@@ -497,7 +498,7 @@ class Robot:
         """What a tool sends back: what has been said, and a picture. Also goes in the log, in simulation with where things really are."""
         self.calls += 1
         try:
-            self.last = self.camera()
+            self.last = self.webcams[0].now() if tool == "act" and self.webcams and self.webcams[0] else self.camera()  # brain.py doesn't look at this one, so its next move needn't wait for it
         except OSError as gone:  # with the picture before that, or nobody would hear of it
             self.say(gone)
         picture, text, snaps, self.snaps = jpeg(self.last, 70 if self.snaps else 90), "\n".join(self.said)[0 if tool == "look" else -8000:], self.snaps[-4:], []  # over 1 MB it wouldn't get through
@@ -653,9 +654,9 @@ class Robot:
             world |= dict(demo=self.demo, miss=self.miss)
         if self.names:
             world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, practice=self.practice, code=self.code, change=self.change, keep=self.keep, about=self.about, called=self.called, back=self.back, moved=self.moved,
-                          changed=self.news, give=self.give, outline=self.outline, outlines=self.outlines, closer=self.closer, by_eye=self.by_eye, learnt=self.learnt, leans=self.leans, bare=self.bare, reach=self.reach, feel=self.feel, stroke=self.stroke, twist=self.twist, sink=self.sink,
+                          changed=self.news, give=self.give, outline=self.outline, outlines=self.outlines, closer=self.closer, by_eye=self.by_eye, learnt=self.learnt, leans=self.leans, upright=self.upright, bare=self.bare, reach=self.reach, feel=self.feel, stroke=self.stroke, twist=self.twist, sink=self.sink,
                           jaws=self.jaws, hangs=self.hands.hangs, snap=self.snap, stow=self.stow, tall=self.tall, ring=self.ring)
-            here = "reach", "hangs", "print", "mm", "pixel", "tall", "code", "change", "keep", "about"  # these don't mind where the arm is
+            here = "reach", "hangs", "print", "mm", "pixel", "tall", "code", "change", "keep", "about", "upright"  # these don't mind where the arm is
             world |= {name: self.once_there(f) for name, f in world.items() if inspect.ismethod(f) and name not in here}
             self.ahead = []
             for f in self.moves.glob("*.py"):
@@ -1283,8 +1284,8 @@ class Robot:
     def tall(self, x, y):
         return self.names.tall(x, y)
 
-    def survey(self, wrist=True):
-        """Puts the list of what lies on the desk right, by the wrist's camera from where it is, or by the one above the desk with the arm out of the way."""
+    def survey(self, wrist=True, sure=None):
+        """Puts the list of what lies on the desk right, by the wrist's camera from where it is, or by the one above the desk with the arm out of the way. sure: see Desk.saw()."""
         if wrist:
             self.begin("look closely")
             im, eye = self.still(), self.carried()
@@ -1309,7 +1310,7 @@ class Robot:
         if self.hands.holding():  # what it holds is in the picture, too, and doesn't lie there
             x, y = eye.place(eye.pixel(self.hands.grasp(arm.read_arm(self.bus))[0]))
             found = [f for f in found if cv2.pointPolygonTest(cv2.boxPoints(box(f, 5)), (float(x), float(y)), False) < 0]
-        self.desk.saw([f for f in found if np.hypot(f["x"], f["y"]) < FAR], bare, eye)
+        self.desk.saw([f for f in found if np.hypot(f["x"], f["y"]) < FAR], bare, eye, sure)
 
     def standing(self):
         """What the hand could knock over, for Hands.knocks()."""
@@ -1329,9 +1330,15 @@ class Robot:
         with self.names.other(im, eye):
             self.names.called(name, eye.pixel([x, y, self.hands.high(x, y) + 6]))
 
+    def upright(self, o):
+        """How high its servos say that the level hand is (mm) as something that it holds upright near its top just stands on the desk: 41.5 mm or half its length, and some more, because the
+        hand hangs 8 mm lower than they say. Any lower the arm leans on it, and springs down by all of that as the jaws open."""
+        return max(o["long"] / 2, 41.5) + EASED
+
     def leans(self, wide, high, there=None):
         """How far the top of what it holds upright leans towards the arm (deg), by the camera at the side. wide, high: how large that is across the way out from the arm and
         along it (mm). there: (x, y, how tall) of something that stands by itself. None if that can't be told. Without such a camera it says what was wanted."""
+        self.desk.further = None
         if not self.side_eye:
             return None if there else self.desk.held[0]["up"]["lean"]
         x, y, z = there or self.hands.grasp(arm.read_arm(self.bus))[0]
@@ -1349,7 +1356,9 @@ class Robot:
                 pictures.append(self.side.now())
             except OSError:  # it has stopped
                 return None
-        deg, sure = eyes.lean(pictures, self.side_eye, (x, y), wide, high, z - 5 if there else z - self.hands.high(x, y) - 10)
+        deg, sure, further = eyes.lean(pictures, self.side_eye, (x, y), wide, high, z - 5 if there else z - self.hands.high(x, y) - 10)
+        if sure > 1.3:
+            self.desk.further = further
         return deg if sure > (1.3 if there else 1.15) or there and abs(deg) > 8 else None  # on 59 films of dominoes in its jaws that said something about 53, and nine in
         # ten of those were within 3 deg. Of those it had let go it knew 33 of 35 that stood, and took none of 18 that fell for one: where nothing stands it finds edges far from upright
 

@@ -159,8 +159,11 @@ def stand(n, x, y, lean=0, careful=False):
     if not t["name"]:
         raise RuntimeError(f"it doesn't know what that is. If you do, tell it with name({n}, ...)")
     for k, o in desk.things.items():
-        if o.get("stands") and np.hypot(o["x"] - x, o["y"] - y) < 15:
-            raise RuntimeError(f"number {k} stands at ({o['x']:.0f}, {o['y']:.0f}), so near to that place that it would be knocked over")
+        if o.get("stands") and (apart := np.hypot(o["x"] - x, o["y"] - y)) < 15:
+            if apart < 8:
+                raise RuntimeError(f"number {k} stands at ({o['x']:.0f}, {o['y']:.0f}), so near to that place that it would be knocked over")
+            x, y = o["x"] + (x - o["x"]) * 16 / apart, o["y"] + (y - o["y"]) * 16 / apart
+            print(f"that is too near to number {k}, which stands at ({o['x']:.0f}, {o['y']:.0f}): it goes to ({x:.0f}, {y:.0f})")
     for k, o in desk.things.items():
         a, dx, dy = np.radians(o["turn"]), x - o["x"], y - o["y"]
         if k != n and not o.get("stands") and abs(dx * np.cos(a) + dy * np.sin(a)) < o["long"] / 2 + 8 and abs(dy * np.cos(a) - dx * np.sin(a)) < o["wide"] / 2 + 8:
@@ -241,7 +244,7 @@ def tilt(deg):
         raise RuntimeError("it holds nothing that stands on the desk")
     reach(up["x"], up["y"], up["low"] + 12, 90 + up["lean"] + deg)
     up["lean"] += deg
-    up["low"] = sink(max(up["o"]["long"] / 2, 41.5) - 4)
+    up["low"] = sink(upright(up["o"]))
 
 
 def let_go():
@@ -269,8 +272,12 @@ def leave(by_hand=False):  # lets go of what stands there. by_hand: whatever a s
             desk.held = []
             desk.things[n] = {k: v for k, v in t.items() if k not in ("rel", "off", "up")} | dict(x=x, y=y, turn=bearing(x, y) + 90, stands=True, whole=True, beside=[])
     if not stands:
+        for k in chain(n):
+            desk.things[k].pop("placed", None)
         del desk.things[n]
-    survey()  # the hand is still over there
+    elif desk.further is not None:  # the camera at the side sees best how far out it stands
+        desk.things[n].update(x=float(x * (1 + desk.further / np.hypot(x, y))), y=float(y * (1 + desk.further / np.hypot(x, y))), placed=True)
+    survey(sure=n)  # the hand is still over there
     if not stands:
         fell = [float(np.hypot(o["x"], o["y"]) - np.hypot(x, y)) for o in desk.things.values() if o["name"] == t["name"] and not o.get("stands") and np.hypot(o["x"] - x, o["y"] - y) < 60]
         raise RuntimeError("it has fallen over there, or can't be seen to stand" + (f". It fell {'away from' if fell[0] > 0 else 'towards'} the arm" if fell and abs(fell[0]) > 12 else ""))
@@ -313,11 +320,21 @@ def pull(n, to=285):
     see(t["x"], t["y"])
 
 
+def chain(n):  # the numbers of all that falls over with that one: what stands within its reach, and within theirs
+    falls = [n]
+    for k in falls:
+        t = desk.things[k]
+        falls += [j for j, o in desk.things.items() if o.get("stands") and j not in falls and np.hypot(o["x"] - t["x"], o["y"] - t["y"]) < t["long"]]
+    return falls
+
+
 def topple(n, toward_arm=True):
     "Pushes over number n, which stands, at its top: towards the arm, or away from it. What stands behind it in a row falls too, like a chain. Looks at the end."
     empty()
-    t = numbered(n)
+    t, falls = numbered(n), chain(n)
     push_over(t["x"], t["y"], back=toward_arm)
+    for k in falls:  # the look says how they lie
+        del desk.things[k]
     see(*pol(max(np.hypot(t["x"], t["y"]) - 40, 200), bearing(t["x"], t["y"]), 0)[:2])
 
 

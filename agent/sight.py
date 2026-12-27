@@ -452,7 +452,7 @@ class Sight:
 
     def reaching(self):
         """Is there a hand in the arm's reach?"""
-        hands = [np.argwhere(m).mean(0) - BASE for name in HAND for s, m in self.all(name) if s > SURE and (m & self.inside).any()]
+        hands = [np.argwhere(m).mean(0) - BASE for name in HAND for s, m in self.all(name) if s > SURE and (m & self.inside).sum() > 300]  # mm2: a pink eraser's end at the picture's edge passed for one
         return any(self.held is None or np.linalg.norm(at - self.eye.place(self.eye.pixel(self.held), HIGH)) > 60 for at in hands)
 
     def reached(self, im):

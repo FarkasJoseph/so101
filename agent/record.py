@@ -47,6 +47,7 @@ class Desk:
     def __init__(self):
         self.things, self.held, self.n = {}, [], 0  # held: what it has in its jaws, as it lay before
         self.near = None  # where the wrist's camera has looked last, and when: (x, y, s)
+        self.further = None  # how much further out than it was thought to be the camera at the side has just seen something stand (mm)
 
     def add(self, thing):
         self.n += 1
@@ -63,8 +64,9 @@ class Desk:
                 if -.7 * r < at @ away / far < far + .8 * r and abs(at[0] * away[1] - at[1] * away[0]) / far < .8 * r:
                     return n
 
-    def saw(self, found, bare, eye):
-        """found: what a look shows, as names.all_round() says it. bare(places): whether the desk is bare there, None if that can't be seen. eye: what looked."""
+    def saw(self, found, bare, eye, sure=None):
+        """found: what a look shows, as names.all_round() says it. bare(places): whether the desk is bare there, None if that can't be seen. eye: what looked. sure: the number of what
+        stands there, whatever this look says, because others have just shown it from better places."""
         cups, was = [f for f in found if f.get("open")], {}  # first, for what lies in them
         for _, n, i in sorted((apart(t, cup), n, i) for n, t in self.things.items() for i, cup in enumerate(cups) if t["name"] == cup["name"]):
             if n not in was.values() and i not in was:
@@ -95,12 +97,14 @@ class Desk:
         for far, n, i, where in feet:
             if far < 25 and n not in taken and i not in taken.values():
                 taken[n] = i
-                if abs((where["turn"] - up[n]["turn"] + 90) % 180 - 90) < 30:  # else that was another edge of it
+                if abs((where["turn"] - up[n]["turn"] + 90) % 180 - 90) < 30 and not (up[n].get("placed") and far < 20):  # else that was another edge of it. In a row this look is over 1 cm off
                     self.things[n] = up[n] | where
         lost = {n: t for n, t in up.items() if n not in taken}
         away = [np.array([t["x"], t["y"]]) - eye.at[:2] for t in lost.values()]
         behind = [(t["x"] + 5 * dx / max(np.hypot(dx, dy), 40), t["y"] + 5 * dy / max(np.hypot(dx, dy), 40)) for t, (dx, dy) in zip(lost.values(), away)]  # what stands hides the desk behind it
         for (n, t), at, is_bare in zip(lost.items(), behind, bare(behind) if lost else []):
+            if n == sure or t.get("placed") and any(f["name"] == t["name"] and apart(t, f) < 35 and not flat(t, f) for f in found):
+                continue
             if is_bare or is_bare is False and any(flat(t, f) and across(f, *at) for f in found):
                 del self.things[n], up[n]
         found = [f for i, f in enumerate(found) if i not in taken.values()]

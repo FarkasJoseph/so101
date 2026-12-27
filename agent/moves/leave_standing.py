@@ -5,9 +5,8 @@ def leave_standing(name, o, x, y, low, wide, lean=0, by_hand=False):
     if by_itself:
         raise RuntimeError(f"the {name} can't be set down upright there, so the jaws still hold it")
     if by_itself is None:
-        rest = max(o["long"] / 2, 41.5) - 4
-        if low > rest + 8:  # held higher, for the small model to set it down
-            low = sink(rest)
+        if low > upright(o) + 8:  # held higher, for the small model to set it down
+            low = sink(upright(o))
         jaws(wide + 15)  # not more, for its neighbours in a row
     back = max(far - 14, 275) / far
     for near, tilt in () if by_itself is not None else ((back, 90 + lean), (1, 90 + lean), (back, 90)):  # straight back first, or the fingertips brush what stands behind it. If the hand can't get any nearer, straight up
