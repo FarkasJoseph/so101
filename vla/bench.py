@@ -116,14 +116,14 @@ def solve(kin, tip, bend, roll, q):
         mujoco.mj_comPos(kin.m, kin.d)
         mujoco.mj_jac(kin.m, kin.d, jac, None, kin.d.xpos[kin.gripper] + kin.d.xmat[kin.gripper].reshape(3, 3) @ TIP, kin.gripper)
         J = jac[:, kin.dof[:4]] * 1000 * np.pi / 180  # mm for each deg
-        step = np.linalg.lstsq(np.c_[J[:, 0], J[:, 1] - J[:, 3], J[:, 2] - J[:, 3]], off - left * J[:, 3], rcond=1e-3)[0]
+        step = np.clip(np.linalg.lstsq(np.c_[J[:, 0], J[:, 1] - J[:, 3], J[:, 2] - J[:, 3]], off - left * J[:, 3], rcond=1e-3)[0], -15, 15)
         wrist = left - step[1] - step[2]
         if not kin.lo[3] <= q[3] + wrist <= kin.hi[3]:
             wrist = np.clip(q[3] + wrist, kin.lo[3], kin.hi[3]) - q[3]
-            step = np.linalg.lstsq(J[:, :3], off - wrist * J[:, 3], rcond=1e-3)[0]
+            step = np.clip(np.linalg.lstsq(J[:, :3], off - wrist * J[:, 3], rcond=1e-3)[0], -15, 15)
             if np.abs(step).max() < .005 and abs(wrist) < .005:
                 break
-        q[:4] += [*np.clip(step, -15, 15), wrist]
+        q[:4] += [*step, wrist]
     return q
 
 

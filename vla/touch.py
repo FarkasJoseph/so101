@@ -22,8 +22,8 @@ from torchvision.ops import FrozenBatchNorm2d
 import bench
 import demo
 import lessons
-from arm import read_arm
-from hands import Refused
+from arm import ARM, read_arm
+from hands import Bumped, Refused
 from policy import follow
 from skills import HZ
 from teacher import ROOM, TICK, goal
@@ -33,6 +33,7 @@ CHUNK, WIDE, SEES = 15, 256, 2  # goals, 25 a second. Numbers for each spot or g
 UNITS = torch.tensor([10, 10, 10, 3, 4, 20.])  # what counts as much as what: mm, mm, mm, deg, deg, mm of the jaws
 SEEN, WORTH = torch.tensor([3, 3, 5, 5, 5, 5.]), 1  # the same for how the block is in the hand, which it learns to say too (Scene.truth()), and how much that counts beside the goals
 FASTEST = 100  # deg/s
+STRAYS = 110, 40  # mm and deg from where it began: neither skill takes the hand any further, so something is wrong
 TILTS = 16  # deg: no block needs the hand to turn any more than this to stand upright. When everything looked unlike its lessons it went on and on
 STANDS = 23  # which of lessons.feel()'s numbers says that it is to stand a block up
 
@@ -121,13 +122,17 @@ class Policy(Driver):
         along = max(0, bench.HOLD - about[0] / 2) if end else 0  # mm beyond its middle, towards the wrist's camera
         if (ask == "stand") != bool(hands.holding()):
             raise Refused("policy: it has to hold the block already" if ask == "stand" else "it is holding something: put that down first")
-        past, left, rests, began = deque([demo.goal(hands)] * 4, maxlen=4), None, 0, bench.pitch(kin, demo.state(hands))
+        past, first, left, rests, began = deque([demo.goal(hands)] * 4, maxlen=4), None, None, 0, bench.pitch(kin, demo.state(hands))
         sent = deque([past[-1][:5]], maxlen=HZ // 5)
         for _ in range(lessons.MOST[ask] // lessons.AGAIN):
             now = demo.state(hands)
             tip = kin.fk(now[:5])[0].copy()
             if lessons.over(ask, now, past[-1], tip, left):
                 break
+            first = tip if first is None else first
+            if np.linalg.norm(tip - first) > STRAYS[0] or abs(bench.pitch(kin, now) - began) > STRAYS[1]:
+                yield dict(zip(ARM, now[:5]))
+                raise Bumped("policy: the hand went astray, so the arm holds there")
             rows = self(0, None, self.pictures(), lessons.feel(kin, now, past[-1], past[0], ask, along, about))
             rests = rests + 1 if lessons.keeps(ask, rows) else 0
             if rests > 3 or ask == "stand" and left is None and abs(bench.pitch(kin, now) - began) > TILTS:

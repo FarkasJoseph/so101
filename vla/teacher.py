@@ -22,6 +22,7 @@ DROP = 4  # mm: from so high up it lets go of a block that it can only hold upri
 UPRIGHT, KEEPS = 1.8, 4  # deg: how straight it wants a block before it lets go of it, and if it can't get it any straighter than the second one it keeps it in the jaws:
 # of 61 real dominoes 30 of 33 stood that leaned less than 4 as they were let go of, 8 of 14 from 4 to 6, and 2 of 12 beyond that
 
+JUMPS = 40  # deg: no joint turns that far in one chunk
 MOST = np.array([20, 20, 40, 40, 40, 40])  # deg, deg, and mm: as much of the truth is of use
 
 
@@ -158,5 +159,7 @@ def goal(kin, row, told):
     tip = kin.fk(told[:5])[0].copy()
     x = kin.d.xmat[kin.gripper].reshape(3, 3)[:2, 0]
     u = x / np.hypot(*x)
-    q = solve(kin, tip + [row[0] * u[0] - row[1] * u[1], row[0] * u[1] + row[1] * u[0], row[2]], pitch(kin, told) + row[3], told[4] + row[4], told[:5])
+    q, was = solve(kin, tip + [row[0] * u[0] - row[1] * u[1], row[0] * u[1] + row[1] * u[0], row[2]], pitch(kin, told) + row[3], told[4] + row[4], told[:5]), told[:5]
+    if np.abs(q - was)[:4].max() > JUMPS:  # it can't get there, or only with the arm the other way round
+        q = was
     return np.r_[np.clip(q, kin.lo, kin.hi), row[5]]
