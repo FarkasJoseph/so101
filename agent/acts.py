@@ -134,7 +134,8 @@ def stand(n, x, y, lean=0, careful=False):
         a, dx, dy = np.radians(o["turn"]), x - o["x"], y - o["y"]
         if k != n and not o.get("stands") and abs(dx * np.cos(a) + dy * np.sin(a)) < o["long"] / 2 + 8 and abs(dy * np.cos(a) - dx * np.sin(a)) < o["wide"] / 2 + 8:
             raise RuntimeError(f"number {k} lies there: it would come down on that")
-    hands.pose((x, y), 110, 90, -90, t["wide"])  # can it get there? Else it says so before it has taken anything
+    for high in (110, 40):  # can it get there, and also up again? Else it says so before it has taken anything
+        hands.pose((x, y), high, 90 + lean, -90, t["wide"] + 15)
     by_cup = any(o.get("open") and np.hypot(o["x"] - t["x"], o["y"] - t["y"]) < o["wide"] / 2 + 50 for o in desk.things.values())  # a finger would come down on its rim
     if by_cup or np.hypot(t["x"], t["y"]) > 290 or hands.slant((t["x"], t["y"]), (x, y), t["wide"]) > 4:  # or from there it would stand askew, and fall. So first it goes elsewhere
         hold(n)

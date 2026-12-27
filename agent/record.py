@@ -69,20 +69,24 @@ class Desk:
             self.things[n]["holds"] = max(self.things[n].get("holds", 0), seen)  # from some places it sees fewer of them
         found = [f for f in found if not f.get("open") and not f.get("in")]
         up = {n: t for n, t in self.things.items() if t.get("stands")}
-        away = [np.array([t["x"], t["y"]]) - eye.at[:2] for t in up.values()]
-        behind = [(t["x"] + 5 * dx / max(np.hypot(dx, dy), 40), t["y"] + 5 * dy / max(np.hypot(dx, dy), 40)) for t, (dx, dy) in zip(up.values(), away)]  # what stands hides the desk behind it
-        for (n, t), way, at, is_bare in zip([*up.items()], away, behind, bare(behind) if up else []):
-            looks = t["high"] + t["long"] * np.hypot(*way) / max(eye.at[2] - t["long"], 1)  # so long as it stands: from the side that is as much as one that lies
-            flat = [f for f in found if f["whole"] and .8 < f["long"] / t["long"] < 1.15 and .75 < f["wide"] / t["wide"] < 1.2 and across(f, *at) and abs(f["long"] - looks) > 8]
-            if is_bare or is_bare is False and flat:
-                del self.things[n], up[n]
-        feet = sorted((apart(where := foot(f, t, eye.at), t), n, i, where) for n, t in up.items() for i, f in enumerate(found) if f["whole"])
+
+        def flat(t, f):
+            """Is that outline as large as this thing is when it lies? What stands can also look as long as that, from the side."""
+            looks = t["high"] + t["long"] * apart(t, dict(x=eye.at[0], y=eye.at[1])) / max(eye.at[2] - t["long"], 1)
+            return f["whole"] and .8 < f["long"] / t["long"] < 1.15 and .75 < f["wide"] / t["wide"] < 1.2 and abs(f["long"] - looks) > 8
+        feet = sorted((apart(where := foot(f, t, eye.at), t), n, i, where) for n, t in up.items() for i, f in enumerate(found) if f["whole"] and not flat(t, f))
         taken = {}  # which outline is which of those that stand
         for far, n, i, where in feet:
-            if far < 20 and n not in taken and i not in taken.values():
+            if far < 25 and n not in taken and i not in taken.values():
                 taken[n] = i
                 if abs((where["turn"] - up[n]["turn"] + 90) % 180 - 90) < 30:  # else that was another edge of it
                     self.things[n] = up[n] | where
+        lost = {n: t for n, t in up.items() if n not in taken}
+        away = [np.array([t["x"], t["y"]]) - eye.at[:2] for t in lost.values()]
+        behind = [(t["x"] + 5 * dx / max(np.hypot(dx, dy), 40), t["y"] + 5 * dy / max(np.hypot(dx, dy), 40)) for t, (dx, dy) in zip(lost.values(), away)]  # what stands hides the desk behind it
+        for (n, t), at, is_bare in zip(lost.items(), behind, bare(behind) if lost else []):
+            if is_bare or is_bare is False and any(flat(t, f) and across(f, *at) for f in found):
+                del self.things[n], up[n]
         found = [f for i, f in enumerate(found) if i not in taken.values()]
         lay = {n: t for n, t in self.things.items() if not t.get("open") and not t.get("stands")}
         near = sorted((apart(t, f) + 30 * (t["name"] != f["name"]), n, i) for n, t in lay.items() for i, f in enumerate(found))
@@ -95,7 +99,9 @@ class Desk:
                 self.things[n] = found[i]
         for i, f in enumerate(found):
             if i not in same.values() and not any(apart(t, f) < 20 for t in self.things.values() if t.get("stands")):
-                self.add(f)
+                size = sorted(f.get("size") or ())  # of such a thing, if that is known: seen whole and much shorter than it is long, it can only stand
+                self.add(f if not size or not f["whole"] or f["long"] > .8 * size[2] or f["wide"] > 1.3 * size[1] else
+                         (t := f | dict(long=size[2], wide=size[1], high=size[0])) | foot(f, t, eye.at) | dict(stands=True))
         gone = [n for n in lay if n not in same]
         for n, is_bare in zip(gone, bare([(lay[n]["x"], lay[n]["y"]) for n in gone]) if gone else []):
             if is_bare:
