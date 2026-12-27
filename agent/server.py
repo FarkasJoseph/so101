@@ -296,7 +296,11 @@ def save(file, what):
         json.dump(what, f, default=lambda v: np.round(v, 1).tolist())
         f.flush()
         os.fsync(f.fileno())  # or the new file can be there with nothing but zeros in it
-    new.replace(file)
+    for last in (False,) * 9 + (True,):
+        try:
+            return new.replace(file)
+        except PermissionError:  # another program is reading it just now. Such a note mustn't end a move
+            last or time.sleep(.1)
 
 
 def store(file, source):

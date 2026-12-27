@@ -32,6 +32,12 @@ def stand_up(name, thing=None, to=None, swing=None, gap=0):
         reach(*middle, 70, 0, roll)
         tip_flat(o)
         raise RuntimeError(f"the {name} stood on its edge")
+    if gap and wide > o["wide"] + 6:
+        reach(*middle, 70, 0, roll)
+        feel(*middle, 12, 0, roll)
+        jaws(min(wide + 12, 66))
+        reach(*middle, 70, 0, roll)
+        raise RuntimeError(f"the jaws took what lies beside the {name} along")
     x, y = to
     far, way = np.hypot(x, y), np.arctan2(y, x)
     side = np.arctan2(o["y"], o["x"]) - way
@@ -66,22 +72,9 @@ def stand_up(name, thing=None, to=None, swing=None, gap=0):
     if back < 1: reach(x * back, y * back, low + 1, 90)  # straight back first, or the fingertips brush what stands behind it
     reach(x * back, y * back, 110, 90)
 
-    def there(p):
-        "Is its near side where this one should stand? What stands behind it doesn't count."
-        lies, out = np.radians(p["turn"]) - way, np.hypot(p["x"], p["y"])
-        near = out - (p["long"] * abs(np.cos(lies)) + p["wide"] * abs(np.sin(lies))) / 2
-        return -o["wide"] < near - far < 9 and abs(out * np.sin(np.arctan2(p["y"], p["x"]) - way)) < 25
-
-    def upright(p, tilt):
-        "One that lies looks as long from everywhere. The top of one that stands is nearer to the camera: it looks wider, or stretched away from it, or short from above."
-        if there(p) and (p["long"] > 1.2 * o["long"] or tilt and p["wide"] > 1.2 * o["wide"]):
-            return True
-        close = np.hypot(p["x"] - far * np.cos(way), p["y"] - far * np.sin(way)) < 25
-        return not tilt and p.get("whole", True) and p["long"] < .92 * o["long"] and close
-    stands = False
-    for r, z, tilt in ((far - 60, 120, 60), (230, 130, 0), (min(far - 40, 290), 130, 0)):
-        reach(r * np.cos(way), r * np.sin(way), z, tilt)
-        stands = any(upright(p, tilt) for p in outlines(name, wrist=True))
+    for r in (230, min(far - 40, 290)):
+        reach(r * np.cos(way), r * np.sin(way), 130)
+        stands, = stands_at([(x, y)], name, o)
         if stands:
             break
     print(f"the {name} " + ("stands" if stands else "has fallen over, or can't be seen to stand"))

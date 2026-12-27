@@ -1,12 +1,16 @@
 def pour_cup(cup="clear plastic cup", wide=90, high=72, deg=None, at=None, held=False):
     "Pours out what is in the nearest open cup, onto the desk at deg to the arm's left, by itself onto a bare place, and stands the empty cup up on the arm's right, with bare desk all round it, where nothing knocks against it. Holds it by the far side of its rim, tips it toward the base and shakes it."
+    if not held:
+        at = cup_at(cup, high) if at is None else np.array(at, float)
+        if np.hypot(*at) > 268:  # its far rim is out of reach then
+            pull_cup(*at, 255, high)
+            at = cup_at(cup, high)
     if deg is None:
         x, y = mm(room(130, *pol(215, 10, 0)[:2]))
-        deg = min(np.degrees(np.arctan2(y, x)), 42)
+        deg = np.clip(np.degrees(np.arctan2(y, x)), -8, 42)  # further round, the cup knocks against what stands beside the desk's free part
     if held:
         g = high - 15
     else:
-        at = cup_at(cup, high) if at is None else at
         g, a = hold_far_rim(at, wide, high), min(np.degrees(np.arctan2(at[1], at[0])), 58)
         stroke([pol(245, float(w), high + 45) for w in np.linspace(a, deg, max(2, int(abs(deg - a) / 8)))], roll=0, speed=140)  # a full cup slipped out when it swung round fast
     pour_out(deg)
