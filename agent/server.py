@@ -648,7 +648,7 @@ class Robot:
             world |= dict(demo=self.demo, miss=self.miss)
         if self.names:
             world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, practice=self.practice, code=self.code, change=self.change, keep=self.keep, about=self.about, called=self.called, back=self.back, moved=self.moved,
-                          changed=self.news, give=self.give, outline=self.outline, outlines=self.outlines, closer=self.closer, bare=self.bare, reach=self.reach, feel=self.feel, stroke=self.stroke, twist=self.twist, sink=self.sink,
+                          changed=self.news, give=self.give, outline=self.outline, outlines=self.outlines, closer=self.closer, leans=self.leans, bare=self.bare, reach=self.reach, feel=self.feel, stroke=self.stroke, twist=self.twist, sink=self.sink,
                           jaws=self.jaws, hangs=self.hands.hangs, snap=self.snap, stow=self.stow, tall=self.tall, ring=self.ring)
             here = "reach", "hangs", "print", "mm", "pixel", "tall", "code", "change", "keep", "about"  # these don't mind where the arm is
             world |= {name: self.once_there(f) for name, f in world.items() if inspect.ismethod(f) and name not in here}
@@ -657,7 +657,7 @@ class Robot:
                 exec(compile(f.read_text("utf-8"), f.name, "exec"), world)
                 world[f.stem] = self.kept(world[f.stem])
             if stay:
-                world |= dict(desk=self.desk, survey=self.once_there(self.survey), named=self.once_there(self.named), carried=self.once_there(self.carried), leans=self.once_there(self.leans), hands=self.hands)
+                world |= dict(desk=self.desk, survey=self.once_there(self.survey), named=self.once_there(self.named), carried=self.once_there(self.carried), hands=self.hands)
                 exec(compile((HERE / "acts.py").read_text("utf-8"), "acts.py", "exec"), world)
         if self.typist:
             world["write"] = self.write

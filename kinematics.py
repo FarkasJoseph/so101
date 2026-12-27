@@ -28,15 +28,21 @@ def calibration_path(arm_id):
 
 
 class Kinematics:
-    def __init__(self, offsets=(0, 0, 0, 0, 0), table_z=0.0):
+    def __init__(self, offsets=(0, 0, 0, 0, 0), table_z=0.0, axis=(0, 0)):
         """offsets: degrees per ARM joint, from calibrate.py. table_z: the table's height in the model's base frame,
-        mm (0 for an arm standing on the table)."""
+        mm (0 for an arm standing on the table). axis: how far beside the model's own the wrist really turns (mm, x and y
+        in the gripper's frame). At -90 deg, where this arm was measured, that changes nothing."""
         self.m = mujoco.MjModel.from_xml_path(str(MODEL))
         self.d = mujoco.MjData(self.m)
         self.qadr = [self.m.joint(j).qposadr[0] for j in ARM]
         self.gripper = self.m.body("gripper").id
         self.dof = [self.m.joint(j).dofadr[0] for j in ARM]
         self.offsets = np.asarray(offsets, float)
+        beside, at = np.r_[axis, 0.0] / 1000, np.radians(self.offsets[4] - 90)
+        there = np.array([[np.cos(at), -np.sin(at), 0], [np.sin(at), np.cos(at), 0], [0, 0, 1]]) @ beside
+        self.m.jnt_pos[self.m.joint("wrist_roll").id] = -beside
+        mujoco.mju_rotVecQuat(beside, beside - there, self.m.body_quat[self.gripper])
+        self.m.body_pos[self.gripper] += beside
         # the model's limits, in LeRobot's degrees
         self.lo, self.hi = np.degrees(self.m.jnt_range[[self.m.joint(j).id for j in ARM]].T) - self.offsets
         mujoco.mj_kinematics(self.m, self.d)
@@ -51,7 +57,7 @@ class Kinematics:
             print(f"No {path}: using zero offsets, so positions may be off by a centimetre or two. Run calibrate.py.")
             return cls()
         cal = json.loads(path.read_text())
-        return cls([cal["offsets_deg"][j] for j in ARM], cal["table_z_mm"])
+        return cls([cal["offsets_deg"][j] for j in ARM], cal["table_z_mm"], cal.get("wrist_axis_mm", (0, 0)))
 
     def fk(self, q):
         """Tip position (mm, work frame) and the unit vector it points along, for LeRobot joint angles q (deg)."""
