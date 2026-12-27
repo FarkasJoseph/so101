@@ -32,7 +32,8 @@ class Touch(nn.Module):
         """scale: [mean or spread, the numbers of lessons.feel()]."""
         super().__init__()
         net = resnet18(weights="DEFAULT" if pretrained else None, norm_layer=FrozenBatchNorm2d)
-        self.eyes = nn.Sequential(net.conv1, net.bn1, net.relu, net.maxpool, net.layer1, net.layer2, net.layer3)
+        self.edges = nn.Sequential(net.conv1, net.bn1, net.relu, net.maxpool, net.layer1).requires_grad_(False)  # these are fine as they are, and it learns half as fast again without them
+        self.eyes = nn.Sequential(net.layer2, net.layer3)
         self.spot, self.where = nn.Linear(256, WIDE), nn.Parameter(torch.randn(1, SEES * 12 * 20, WIDE) * .02)
         self.feel = nn.Sequential(nn.Linear(len(scale[0]), WIDE), nn.GELU(), nn.Linear(WIDE, 2 * WIDE))
         self.think, self.thought = layers(nn.TransformerEncoderLayer, 2), nn.LayerNorm(WIDE)
@@ -43,7 +44,9 @@ class Touch(nn.Module):
 
     def forward(self, pictures, numbers):
         """pictures: [n, cameras, 3, high, wide], from 0 to 1. Returns [n, CHUNK, 6], in UNITS."""
-        x = self.eyes(((pictures.flatten(0, 1) - self.photos[0]) / self.photos[1]).contiguous(memory_format=torch.channels_last))
+        with torch.no_grad():
+            x = self.edges(((pictures.flatten(0, 1) - self.photos[0]) / self.photos[1]).contiguous(memory_format=torch.channels_last))
+        x = self.eyes(x)
         x = self.spot(x.flatten(2).transpose(1, 2)).reshape(len(pictures), -1, WIDE) + self.where
         felt = self.feel((numbers - self.scale[0]) / self.scale[1]).unflatten(1, (2, WIDE))
         x = torch.cat([felt, x], 1)
@@ -99,7 +102,7 @@ class Lessons:
 def another_light(x):
     """Pictures as if the light, the camera's own colours and its sharpness were others, and with something in front of a part of them now and then."""
     n, on = x.shape[:2], x.device
-    some = lambda *size: torch.rand(*size, device=on)
+    some = lambda *size: torch.rand(*size, device=on, dtype=x.dtype)
     x = x * (.7 + .6 * some(*n, 1, 1, 1)) * (.88 + .24 * some(*n, 3, 1, 1)) + .16 * (some(*n, 3, 1, 1) - .5)
     middle = x.mean((-1, -2), keepdim=True)
     x = middle + (x - middle) * (.7 + .6 * some(*n, 1, 1, 1))
@@ -108,7 +111,7 @@ def another_light(x):
     x = x.clamp(1e-3, 1) ** (.7 + .7 * some(*n, 1, 1, 1))
     soft = torch.nn.functional.avg_pool2d(x.flatten(0, 1), 3, 1, 1).view_as(x)
     x = torch.lerp(x, soft, 1.6 * some(*n, 1, 1, 1) - .4)  # below 0 it is sharper
-    x = x + torch.randn_like(x) * .04 * some(*n, 1, 1, 1)
+    x = x + (torch.rand_like(x) - .5) * .12 * some(*n, 1, 1, 1)
     high, wide = x.shape[-2:]
     rows, columns = torch.arange(high, device=on).view(1, 1, -1, 1), torch.arange(wide, device=on).view(1, 1, 1, -1)
     y0, x0, h, w = some(*n, 1, 1) * high, some(*n, 1, 1) * wide, some(*n, 1, 1) * 40, some(*n, 1, 1) * 60
@@ -136,7 +139,7 @@ def main():
     net = Touch(scale, not saved).cuda().to(memory_format=torch.channels_last)
     if saved:
         net.load_state_dict(saved["net"])
-    groups = [dict(params=[p for q, p in net.named_parameters() if q.startswith("eyes") == eyes], lr=args.rate * (.3 if eyes else 1)) for eyes in (True, False)]
+    groups = [dict(params=[p for q, p in net.named_parameters() if q.startswith("eyes") == eyes and p.requires_grad], lr=args.rate * (.3 if eyes else 1)) for eyes in (True, False)]
     opt = torch.optim.AdamW(groups, weight_decay=1e-2, fused=True)
     first, units, pool = [g["lr"] for g in groups], UNITS.cuda(), ThreadPoolExecutor(5)
     print(f"{lessons.size} lessons, {sum(p.numel() for p in net.parameters()) / 1e6:.0f} million numbers to learn", flush=True)
@@ -155,7 +158,7 @@ def main():
         parts = [f.result() for f in ready.pop(0)]
         ready.append(draw())
         x, numbers, todo = [torch.from_numpy(np.concatenate(p)).pin_memory().cuda(non_blocking=True) for p in zip(*parts)]
-        x = another_light(x.flip(-1).permute(0, 1, 4, 2, 3) / 255)
+        x = another_light(x.flip(-1).permute(0, 1, 4, 2, 3).half() / 255)
         numbers = numbers + torch.randn_like(numbers) * scale[1].cuda() * .02
         with torch.autocast("cuda", torch.bfloat16):
             said = net(x, numbers)
@@ -170,7 +173,7 @@ def main():
             each = (torch.stack(losses[-200:]).mean(0) * units).tolist()
             print(f"{time.strftime('%H:%M:%S')} step {step}, {torch.cuda.max_memory_reserved() / 1e9:.1f} GB, off by {torch.stack(losses[-200:]).mean():.4f}: " + " ".join(f"{e:.2f}" for e in each)
                   + f" (mm, mm, mm, deg, deg, mm), {(time.time() - t0) / step * 1000:.0f} ms a step, {lessons.size} lessons, {args.minutes * (1 - share):.0f} minutes to go", flush=True)
-        if step % 1000 == 0:
+        if step % 500 == 0:
             lessons.fresh()
             keep(net, out, args)
     keep(net, out, args)

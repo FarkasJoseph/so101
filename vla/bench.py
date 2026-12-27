@@ -87,14 +87,41 @@ def wood(rng, n=768):
 
 def room(rng, n=256):
     """What may be behind the desk: blobs, bars and squares in any colour."""
-    im = np.full((n, n, 3), rng.integers(0, 255, 3), np.uint8)
+    im = np.full((n, n, 3), rng.integers(0, 255, 3) * (1 if rng.random() < .6 else .15), np.uint8)
     if rng.random() < .4:
         for k in range(0, n, step := int(rng.integers(8, 40))):  # a checked blanket
             im[k:k + step // 3], im[:, k:k + step // 3] = rng.integers(0, 255, 3), rng.integers(0, 255, 3)
     for _ in range(rng.integers(4, 25)):
         (x, y), (w, h), c = rng.integers(0, n, 2), rng.integers(5, n // 2, 2), rng.integers(0, 255, 3).tolist()
         cv2.rectangle(im, (int(x), int(y)), (int(x + w), int(y + h)), c, -1) if rng.random() < .6 else cv2.circle(im, (int(x), int(y)), int(w // 2), c, -1)
-    return cv2.GaussianBlur(im, (0, 0), rng.uniform(.5, 3))
+    return np.uint8(cv2.GaussianBlur(im, (0, 0), rng.uniform(.5, 3)) * (1 if rng.random() < .6 else rng.uniform(.05, .4)))
+
+
+def pitch(kin, q):
+    """How far below level the hand points, by what the arm believes: over 90 it points back at its base."""
+    return float(np.sum(q[1:4]) + kin.offsets[1:4].sum())
+
+
+def solve(kin, tip, bend, roll, q):
+    """The joint angles that put the tip there with that pitch and roll, starting from q which is near that: kin.ik(), but ten times as quick. The pitch only as far as the wrist
+    can bend."""
+    q, jac = np.r_[q[:4], roll], np.zeros((3, kin.m.nv))
+    for _ in range(12):
+        off, left = np.asarray(tip) - kin.fk(q)[0], bend - pitch(kin, q)
+        if np.abs(off).max() < .02 and abs(left) < .01:
+            break
+        mujoco.mj_comPos(kin.m, kin.d)
+        mujoco.mj_jac(kin.m, kin.d, jac, None, kin.d.xpos[kin.gripper] + kin.d.xmat[kin.gripper].reshape(3, 3) @ TIP, kin.gripper)
+        J = jac[:, kin.dof[:4]] * 1000 * np.pi / 180  # mm for each deg
+        step = np.linalg.lstsq(np.c_[J[:, 0], J[:, 1] - J[:, 3], J[:, 2] - J[:, 3]], off - left * J[:, 3], rcond=1e-3)[0]
+        wrist = left - step[1] - step[2]
+        if not kin.lo[3] <= q[3] + wrist <= kin.hi[3]:
+            wrist = np.clip(q[3] + wrist, kin.lo[3], kin.hi[3]) - q[3]
+            step = np.linalg.lstsq(J[:, :3], off - wrist * J[:, 3], rcond=1e-3)[0]
+            if np.abs(step).max() < .005 and abs(wrist) < .005:
+                break
+        q[:4] += [*np.clip(step, -15, 15), wrist]
+    return q
 
 
 class Bench(table.Table):
@@ -114,7 +141,7 @@ class Bench(table.Table):
         self.places = {n: m.jnt_qposadr[m.body_jntadr[b]] for n, b in self.at.items()}
         geoms = lambda what: [g for g in range(m.ngeom) if what(m.geom(g).name, m.body(m.geom_bodyid[g]).name)]
         self.fingers, self.blocks = geoms(lambda g, b: g.startswith("finger")), geoms(lambda g, b: b in self.at)
-        self.clutter, self.slides = geoms(lambda g, b: g.startswith("clutter")), [m.joint(f"gives{k}").id for k in range(3)]
+        self.clutter, self.row, self.slides = geoms(lambda g, b: g.startswith("clutter")), geoms(lambda g, b: g.startswith("row")), [m.joint(f"gives{k}").id for k in range(3)]
         self.first = {k: getattr(m, k).copy() for k in ("body_mass", "body_inertia", "geom_rgba", "mat_rgba", "cam_pos", "cam_quat", "qpos_spring")}
         self.led = np.radians(np.r_[self._deg() + self.true, 20])
         self.hands = Hands(self, self.kin, self.clock)  # for the arm's own maths, and for the moves written by hand
@@ -171,17 +198,19 @@ class Bench(table.Table):
                     n, (a, b) = rng.integers(0, 7), (size[0] * .13, size[1] * .25)
                     for i, j in {0: [], 1: [(0, 0)], 2: [(-1, -1), (1, 1)], 3: [(-1, -1), (0, 0), (1, 1)], 4: [(-1, -1), (1, 1), (-1, 1), (1, -1)], 5: [(-1, -1), (1, 1), (-1, 1), (1, -1), (0, 0)],
                                  6: [(-1, -1), (1, 1), (-1, 1), (1, -1), (0, -1), (0, 1)]}[int(n)]:
-                        dot(side * size[0] / 4 + i * a, j * b, .0022, c)
+                        dot(side * size[0] / 4 + i * a, j * b, .0026, c)
         # what is only there to be seen: the desk's top, the room behind it, and whatever stands around
         w = spec.worldbody
         spec.geom("desk").rgba = [0, 0, 0, 0]
         spec.material("wood").texrepeat, spec.material("wood").texuniform = [rng.uniform(1.5, 4)] * 2, True
-        ends = rng.uniform((-.3, -.55, .5, .4), (-.08, -.25, 1.1, .9))  # m from its base: behind it, right, ahead, left
+        ends = rng.uniform((-.3, -.55, .4, .4), (-.08, -.25, .9, .9))  # m from its base: behind it, right, ahead, left
         w.add_geom(name="top", type=box, material="wood", pos=o + [(ends[0] + ends[2]) / 2, (ends[1] + ends[3]) / 2, -.0151], size=[(ends[2] - ends[0]) / 2, (ends[3] - ends[1]) / 2, .015], **seen)
         for name, pos, turn in (("room", [-.75, 0, 0], [0, np.pi / 2, 0]), ("wall", [0, -.8, 0], [-np.pi / 2, 0, 0]), ("wall", [1.3, 0, 0], [0, -np.pi / 2, 0])):
             w.add_geom(type=mujoco.mjtGeom.mjGEOM_PLANE, material=name, pos=o + pos, euler=turn, size=[2, 2, .1], **seen)
         for k in range(5):
             w.add_geom(name=f"clutter{k}", type=box if k % 2 else mujoco.mjtGeom.mjGEOM_CYLINDER, size=rng.uniform(.008, .05, 3), pos=[0, 0, -1], **seen)
+        for k in range(3):  # more of the row that the other one stands in
+            w.add_geom(name=f"row{k}", type=mujoco.mjtGeom.mjGEOM_MESH, meshname="block", pos=[0, 0, -1], **seen)
         w.add_camera(name="side", pos=o + np.array(SIDE[:3]) / 1000, quat=table.facing(*self.axes(SIDE[3:6])))
         sits = table.calibrated()
         self.lens = sits[1][6:8] if sits else (np.log(table.HEIGHT / 2 / np.tan(np.radians(65 / 2))), 0)
@@ -314,7 +343,7 @@ class Bench(table.Table):
         # how far off the arm is from where it believes it is: joint offsets that amount to that here
         wrong = np.r_[rng.normal(0, e[0]), rng.normal(0, e[1]), rng.uniform(*e[2]), rng.normal(0, e[3]), rng.normal(0, e[4])] * (.4 if calm else 1)
         wrong[2] = high if high is not None else 0 if calm else wrong[2]
-        self.true = kin.offsets + self.solve(kin.fk(q)[0] + wrong[:3], self.pitch(q) + wrong[3], q[4] + wrong[4], q) - q
+        self.true = kin.offsets + solve(kin, kin.fk(q)[0] + wrong[:3], pitch(kin, q) + wrong[3], q[4] + wrong[4], q) - q
         self.d.qpos[self.j] = np.radians(np.r_[q + self.true, np.degrees((opening - 14.5) / 73)])
         d.qpos[self.slides_at] = m.qpos_spring[self.slides_at]
         self.told = np.r_[q + kin.gravity(q) / self.spring, opening]
@@ -328,7 +357,7 @@ class Bench(table.Table):
             other = at + rng.uniform(75, 140) * np.array([np.cos(a), np.sin(a)])
             self.put("other", [*other, H / 2 + .1], flat(rng.uniform(0, 180)))
         else:
-            tip, R, pitch, _ = self.tool()
+            tip, R, *_ = self.tool()
             up, out = R[:, 1], -R[:, 2]  # as the level hand holds it: its long side up, and its broad side to the arm
             B = np.c_[up, np.cross(-out, up), -out] if rng.random() < .5 else np.c_[-up, np.cross(-out, -up), -out]
             stands = Rotation.from_rotvec(np.radians(lean[0]) * R[:, 0]) * Rotation.from_rotvec(np.radians(lean[1]) * out)  # upright, but for what it leans
@@ -340,8 +369,15 @@ class Bench(table.Table):
             self.put("block", grip - (hold - L / 2) * down, quat)
             foot, beside = (grip - (hold - L / 2) * down)[:2], np.array([np.cos(np.radians(side)), np.sin(np.radians(side))])
             if rng.random() < .4:
-                self.put("other", [*(foot + rng.uniform(17, 24) * beside + rng.normal(0, 2) * np.array([-beside[1], beside[0]])), L / 2 + .1],
-                         (Rotation.from_euler("z", side + rng.normal(0, 4), degrees=True) * Rotation.from_euler("y", -90, degrees=True)).as_quat(scalar_first=True))
+                far = 0
+                for k in range(rng.integers(1, 5)):
+                    far += rng.uniform(17, 24)
+                    where = [*(foot + far * beside + rng.normal(0, 2) * np.array([-beside[1], beside[0]])), L / 2 + .1]
+                    turned = (Rotation.from_euler("z", side + rng.normal(0, 4), degrees=True) * Rotation.from_euler("y", -90, degrees=True)).as_quat(scalar_first=True)
+                    if not k:
+                        self.put("other", where, turned)
+                    else:
+                        m.geom_pos[self.row[k - 1]], m.geom_quat[self.row[k - 1]] = (where + kin.origin) / 1000, turned
             else:
                 a = np.radians(side + rng.uniform(-100, 100))  # not under the hand
                 self.put("other", [*(foot + rng.uniform(80, 150) * np.array([np.cos(a), np.sin(a)])), H / 2 + .1], flat(rng.uniform(0, 180)))
@@ -404,8 +440,9 @@ class Bench(table.Table):
                 m.mat_rgba[i, :3] = rng.uniform(.03, .15) if name.startswith("sts") else cream
         m.mat_rgba[m.material("moving_jaw_so101_v1_material").id, :3] = np.clip(cream * rng.uniform(.95, 1.15, 3), 0, 1)
         white = np.clip(np.array([.93, .92, .87]) * rng.uniform(.88, 1.06, 3), 0, 1) if self.white else rng.uniform((.6, .1, .15), (1, .6, .7)) if rng.random() < .7 else rng.uniform(0, 1, 3)
-        for name in self.at:
-            m.geom_rgba[m.geom(f"{name}_seen").id, :3] = white
+        for g in [*(m.geom(f"{name}_seen").id for name in self.at), *self.row]:
+            m.geom_rgba[g, :3] = white
+        m.geom_pos[self.row, 2] = -1
         for name in ("tape", "tape2"):
             m.geom_rgba[m.geom(name).id, :3] = np.array([.24, .15, .13]) * rng.uniform(.5, 1.6) if rng.random() < .85 else cream
         lamp, fill = m.light("lamp").id, m.light("fill").id
@@ -423,34 +460,6 @@ class Bench(table.Table):
             m.cam_pos[i] = first["cam_pos"][i] + off / 1000
             m.cam_quat[i] = (Rotation.from_quat(first["cam_quat"][i], scalar_first=True) * Rotation.from_rotvec(np.radians(turn))).as_quat(scalar_first=True)
             m.cam_sensorsize[i] = 2 * SIZE[0], 2 * SIZE[1]
-
-    # --- the arm's maths, ten times as quick as kin.ik() for a place that is near ---
-
-    def pitch(self, q):
-        """How far below level it points, by what it believes: over 90 it points back at its base."""
-        return float(np.sum(q[1:4]) + self.kin.offsets[1:4].sum())
-
-    def solve(self, tip, pitch, roll, q):
-        """The joint angles that put the tip there, by what the arm believes, starting from q which is near that. The pitch only as far as the wrist can bend."""
-        kin, q, jac = self.kin, np.r_[q[:4], roll], np.zeros((3, self.kin.m.nv))
-        for _ in range(12):
-            off = np.asarray(tip) - kin.fk(q)[0]
-            bend = pitch - self.pitch(q)
-            if np.abs(off).max() < .02 and abs(bend) < .01:
-                break
-            mujoco.mj_comPos(kin.m, kin.d)
-            point = kin.d.xpos[kin.gripper] + kin.d.xmat[kin.gripper].reshape(3, 3) @ TIP
-            mujoco.mj_jac(kin.m, kin.d, jac, None, point, kin.gripper)
-            J = jac[:, kin.dof[:4]] * 1000 * np.pi / 180  # mm for each deg
-            step = np.linalg.lstsq(np.c_[J[:, 0], J[:, 1] - J[:, 3], J[:, 2] - J[:, 3]], off - bend * J[:, 3], rcond=1e-3)[0]
-            wrist = bend - step[1] - step[2]
-            if not kin.lo[3] <= q[3] + wrist <= kin.hi[3]:
-                wrist = np.clip(q[3] + wrist, kin.lo[3], kin.hi[3]) - q[3]
-                step = np.linalg.lstsq(J[:, :3], off - wrist * J[:, 3], rcond=1e-3)[0]
-                if np.abs(step).max() < .005 and abs(wrist) < .005:
-                    break
-            q[:4] += [*np.clip(step, -15, 15), wrist]
-        return q
 
     # --- what the policy gets to see ---
 
@@ -484,6 +493,12 @@ class Bench(table.Table):
         clear = np.linalg.norm(self.tip() - at) > 45 and not self.touching()
         still = abs(self.lies("other")[1][2] @ self.others) > .98
         return bool(abs(B[2, 0]) > .995 and abs(at[2] - self.size[0] / 2) < 2 and clear and still)
+
+
+def cut(im, x, y, step):
+    """SIZE pixels of a real camera's picture from (x, y) on, one for each `step` of its own, and black past its edge."""
+    soft = cv2.GaussianBlur(im, (0, 0), step / 3.2)
+    return cv2.warpAffine(soft, np.float32([[step, 0, x + (step - 1) / 2], [0, step, y + (step - 1) / 2]]), SIZE, flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderValue=(0, 0, 0))
 
 
 def window(tip):

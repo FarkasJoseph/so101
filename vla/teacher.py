@@ -11,7 +11,7 @@ import copy
 import mujoco
 import numpy as np
 
-from bench import FAR, OPEN, SHUT, SHUTS
+from bench import FAR, OPEN, SHUT, SHUTS, pitch, solve
 
 TICK, CHUNK = .04, 15  # s, and how many ticks ahead
 NEAR, ROOM = 5, 16  # mm between the block and the finger that stays as they come down, and how much wider than it the jaws are open
@@ -108,13 +108,13 @@ def stand(s):
     beside = (s.at - s.tip) @ s.u - W / 2 - OPEN  # mm between it and the finger that stays
     if s.jaw <= SHUTS and s.held:
         least = -max(0, s.tip[2] - s.low - s.heel - 3) / 1.8  # deg: the hand's heel is in the way if its fingers point up any further
-        pitch = np.clip(-s.lean, least - s.pitch, 30)
-        off = max(abs(pitch), abs(s.sideways))
+        bend = np.clip(-s.lean, least - s.pitch, 30)
+        off = max(abs(bend), abs(s.sideways))
         over = 4 if off > 3 and s.low > 3 else 0
         if s.low < .3 and off < 3 and s.push > .6 * PRESS:
             return np.r_[0, 0, 0, 0, 0, W + 2]
         down = np.clip(.3 * (over - s.low), -2.6 if s.low > 12 else -1.2, 1) if over or s.low > 3 else -.8 if s.low > .3 else -1.4 if s.push < .6 * PRESS else 0
-        return np.r_[0, max(-2, s.room - 8) if s.room < 7 else 0, down, np.clip(.3 * pitch, -1.8, 1.8), np.clip(.3 * s.sideways, -1.8, 1.8), SHUT]
+        return np.r_[0, max(-2, s.room - 8) if s.room < 7 else 0, down, np.clip(.3 * bend, -1.8, 1.8), np.clip(.3 * s.sideways, -1.8, 1.8), SHUT]
     if s.held:  # still touching it
         return np.r_[0, 0, 0, 0, 0, min(max(s.jaw, W) + 4, W + ROOM)]
     away = (s.at - s.tip) @ s.v  # mm that it is ahead of the fingertip
@@ -139,18 +139,10 @@ def chunk(scene):
     return out
 
 
-class Hand:
-    """Takes such rows to goals for the joints, from what they were told last."""
-
-    def __init__(self, b):
-        self.b = b
-
-    def go(self, row, told):
-        """row: how far from where `told` has the hand. Returns the joints' goals."""
-        b = self.b
-        tip, _ = b.kin.fk(told[:5])
-        x = b.kin.d.xmat[b.kin.gripper].reshape(3, 3)[:, 0]
-        u = np.r_[x[:2], 0] / np.hypot(*x[:2])
-        to = tip + row[0] * u + row[1] * np.array([-u[1], u[0], 0]) + [0, 0, row[2]]
-        q = b.solve(to, b.pitch(told) + row[3], told[4] + row[4], told[:5])
-        return np.r_[np.clip(q, b.kin.lo, b.kin.hi), row[5]]
+def goal(kin, row, told):
+    """The joints' next goals for such a row, that goes out from where `told` has the hand."""
+    tip = kin.fk(told[:5])[0].copy()
+    x = kin.d.xmat[kin.gripper].reshape(3, 3)[:2, 0]
+    u = x / np.hypot(*x)
+    q = solve(kin, tip + [row[0] * u[0] - row[1] * u[1], row[0] * u[1] + row[1] * u[0], row[2]], pitch(kin, told) + row[3], told[4] + row[4], told[:5])
+    return np.r_[np.clip(q, kin.lo, kin.hi), row[5]]

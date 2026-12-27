@@ -14,28 +14,28 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import psutil
 
 import bench
 import skills.gripper
 import teacher
-from bench import OPEN
+from bench import OPEN, pitch
 from hands import WIDEST, Bumped, Hands, Held
 from skills.gripper import Gripper
-from teacher import TICK, Hand, Scene
+from teacher import TICK, Scene, goal
 
 HERE = Path(__file__).parent
-EVERY, MOST = 3, dict(grip=95, stand=110)  # ticks from one picture to the next, and at most for a try
-AGAIN = 5  # ticks that a plan is good for: then the policy looks again
+EVERY, MOST = 3, dict(grip=95, stand=110)  # ticks from one lesson to the next, and at most for a try
+AGAIN = 5  # ticks that a plan is good for: then the policy looks again. When that drives there are only pictures for its plans: they take most of the time
 TRIES = 25  # at one desk, before the next one is built
-MISSED = -8  # mm: how far the last goals go back that the policy is told about
 
 
 def feel(kin, now, told, before, skill, along, about):
     """What the policy knows besides the pictures: where the joints are, how far they are behind what they were told and how that has just changed, the hand's height and
     reach, which skill it is, how far beyond a block's middle to take it (mm), and about how big the block is."""
     tip, _ = kin.fk(now[:5])
-    roll, pitch = np.radians(now[4]), np.sum(now[1:4]) + kin.offsets[1:4].sum()
-    return np.r_[now, told - now, told - before, tip[2], np.hypot(*tip[:2]), pitch, np.sin(roll), np.cos(roll), skill == "stand", along, about].astype(np.float32)
+    roll = np.radians(now[4])
+    return np.r_[now, told - now, told - before, tip[2], np.hypot(*tip[:2]), pitch(kin, now), np.sin(roll), np.cos(roll), skill == "stand", along, about].astype(np.float32)
 
 
 def pending(b, past, late):
@@ -44,7 +44,7 @@ def pending(b, past, late):
     was = kin.fk(old[:5])[0].copy()
     far, x = kin.fk(now[:5])[0] - was, kin.d.xmat[kin.gripper].reshape(3, 3)[:, 0]
     u = x[:2] / np.hypot(*x[:2])
-    return np.r_[far[:2] @ u, far[1] * u[0] - far[0] * u[1], far[2], b.pitch(now) - b.pitch(old), now[4] - old[4]]
+    return np.r_[far[:2] @ u, far[1] * u[0] - far[0] * u[1], far[2], pitch(kin, now) - pitch(kin, old), now[4] - old[4]]
 
 
 class Teach:
@@ -66,35 +66,50 @@ class Teach:
         return teacher.chunk(scene)
 
 
-def attempt(b, rng, drive, shows=None, bumps=0., film=None, looks=True):
+def attempt(b, rng, drive, shows=None, bumps=0., film=None, every=EVERY):
     """One try from where bench.begin() has set it up. drive(tick, scene, pictures, numbers): rows as teacher.chunk() has them. shows: a list that gets what is to be learnt from
-    this: (pictures, numbers, what the teacher would do). bumps: how often in a tick something pushes the hand off its way. Returns whether it went well, and how long it took (s)."""
-    hand, late, lag = Hand(b), int(rng.integers(1, 4)), max(1, round(b.late / TICK))
+    this: (pictures, numbers, what the teacher would do). bumps: how often in a tick something pushes the hand off its way. every: ticks from one picture to the next, 0 for none.
+    Returns whether it went well."""
+    late, lag = int(rng.integers(1, 4)), max(1, round(b.late / TICK))
     past, seen, plan, k, home = [b.told.copy()] * 12, [], None, 0, 0
     jolt = np.zeros(6), 0
     for t in range(MOST[b.skill]):
-        if looks and (t % EVERY == 0 or plan is None):
+        if every and ((t + late) % every == 0 or plan is None):
             seen.append((t + late if t else 0, b.look()))  # the cameras are that much behind
             if film is not None:
-                film.append(np.hstack(seen[-1][1]))
+                film.append((t * TICK, np.hstack(seen[-1][1])))
         fresh = [im for due, im in seen if due <= t]
         numbers = feel(b.kin, b.joints() + rng.normal(0, .05, 6), past[-1], past[-4], b.skill, b.along, b.about)
         if shows is not None and any(due == t for due, _ in seen):
             shows.append((fresh[-1], numbers, teacher.chunk(Scene(b, pending(b, past, lag)))))
         if plan is None or k == AGAIN:
             plan, k, base = drive(t, Scene(b, pending(b, past, lag)), fresh[-1] if fresh else None, numbers), 0, b.told.copy()
-        goal = hand.go(plan[k], base)
+        to = goal(b.kin, plan[k], base)
         if rng.random() < bumps:
             jolt = rng.normal(0, 1, 6) * [3, 3, 2, 1.5, 2, 0], rng.integers(1, 4)
         if jolt[1]:
-            goal = hand.go(jolt[0] * (1, 1, 1, 1, 1, 0) + [0, 0, 0, 0, 0, goal[5]], goal)
-            base, jolt = hand.go(np.r_[jolt[0][:5], base[5]], base), (jolt[0], jolt[1] - 1)
-        b.tell(goal)
+            to, base = goal(b.kin, np.r_[jolt[0][:5], to[5]], to), goal(b.kin, np.r_[jolt[0][:5], base[5]], base)
+            jolt = jolt[0], jolt[1] - 1
+        b.tell(to)
         past, seen, k = [*past[1:], b.told.copy()], seen[-3:], k + 1
         home = home + 1 if over(b, numbers) else 0
         if home > 5:
             break
-    return b.well(), t * TICK
+    ok = b.well()
+    if film is not None:
+        film.append((t * TICK + .5, np.hstack(b.look())))
+    return ok
+
+
+def sheet(film, says):
+    """Twelve moments of a try, three in a row, each as the policy saw it: from the wrist and from the side."""
+    cells = []
+    for i in np.linspace(0, len(film) - 1, 12).round().astype(int):
+        im = film[i][1].copy()
+        for color, thick in (((0, 0, 0), 3), ((0, 235, 255), 1)):
+            cv2.putText(im, f"{film[i][0]:.1f} s" + says * (i == len(film) - 1), (6, 18), 0, .5, color, thick, cv2.LINE_AA)
+        cells.append(cv2.copyMakeBorder(im, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=(255, 255, 255)))
+    return np.vstack([np.hstack(cells[k:k + 3]) for k in range(0, 12, 3)])
 
 
 def over(b, numbers):
@@ -164,10 +179,12 @@ def exam(args):
     if args.policy:
         import touch
         policy = touch.Driver(args.policy, args.threads)
+    had = {(r["who"], r["skill"], r["case"], r["desk"], r["n"]) for r in noted(out)}  # it goes on from there after a stop
     with open(out / f"exam_{args.part}.jsonl", "a", buffering=1) as notes:
         for desk in range(args.part, 10 ** 6, args.parts):
             if desk * 10 >= args.tries:
                 break
+            wait(args.spare)
             b = bench.Bench(np.random.default_rng([99, desk]))
             for skill in args.skills.split(","):
                 for name, case in CASES.items():
@@ -175,6 +192,8 @@ def exam(args):
                         continue
                     for n in range(10):
                         for who in args.who.split(","):
+                            if (who, skill, name, desk, n) in had:
+                                continue
                             rng, tries = np.random.default_rng([77, desk, n, *map(ord, skill + name)]), 0
                             while not b.begin(skill, rng, along=0, calm=True, **case):
                                 tries += 1
@@ -189,7 +208,11 @@ def exam(args):
                                     why = f"{type(e).__name__}: {e}"[:90]
                                 ok = b.well(still=True)
                             else:
-                                ok, _ = attempt(b, rng, policy if who == "policy" else Teach(b), looks=who == "policy")
+                                film = [] if who == "policy" else None
+                                ok = attempt(b, rng, policy if who == "policy" else Teach(b), every=AGAIN if who == "policy" else 0, film=film)
+                                kind = f"{skill}_{name.replace(' ', '_')}_{'went_well' if ok else 'failed'}"
+                                if film and len([*out.glob(f"{kind}_*.jpg")]) < args.films:
+                                    cv2.imwrite(str(out / f"{kind}_{desk}_{n}.jpg"), sheet(film, ", it " + "went well" * ok + "failed" * (not ok)))
                             at, B = b.lies()
                             aside = abs((b.tip() - at) @ B[:, 0]) if skill == "grip" else 0  # how far from its middle it holds it
                             notes.write(json.dumps(dict(who=who, skill=skill, case=name, desk=desk, n=n, ok=bool(ok), s=round(b.t - began, 1), aside=round(float(aside), 1), why=why)) + "\n")
@@ -197,9 +220,19 @@ def exam(args):
     tally(out)
 
 
+def wait(spare):
+    """Until so many GB of memory are free: something else may need them more."""
+    while psutil.virtual_memory().available < spare * 2 ** 30:
+        time.sleep(10)
+
+
+def noted(out):
+    return [json.loads(line) for f in sorted(out.glob("exam_*.jsonl")) for line in f.read_text().splitlines()]
+
+
 def tally(out):
     """How often each of them did it, in each case."""
-    rows = [json.loads(line) for f in sorted(out.glob("exam_*.jsonl")) for line in f.read_text().splitlines()]
+    rows = noted(out)
     for skill, case in sorted({(r["skill"], r["case"]) for r in rows}):
         for who in ("policy", "hand", "teacher"):
             some = [r for r in rows if (r["skill"], r["case"], r["who"]) == (skill, case, who)]
@@ -221,20 +254,17 @@ def make(args):
         part = f"{args.part}_{len([*out.glob(f'{args.part}_*.npz')]):04d}"
         rng, jpegs, rows, rolls, tries, at = np.random.default_rng([args.seed, args.part, len([*out.glob(f'{args.part}_*.npz')])]), [], [], [], [], 0
         for _ in range(2):
+            wait(args.spare)
             b = bench.Bench(rng)
             for _ in range(TRIES):
                 skill = "grip" if rng.random() < args.grips else "stand"
                 if not b.begin(skill, rng):
                     continue
-                shows = []
-                if policy and rng.random() < .8:
-                    b.about = b.about  # what it is told is the same all the way
-                    hands_over = rng.integers(20, 200)  # and then the teacher shows it out of there
-                    guide = Teach(b)
-                    drive = lambda *a: policy(*a) if a[0] < hands_over else guide(*a)
-                else:
-                    drive = Teach(b, rng)
-                ok, _ = attempt(b, rng, drive, shows, bumps=.03 if rng.random() < .5 else 0)
+                shows, drive, every = [], Teach(b, rng), EVERY
+                if policy and rng.random() < .85:
+                    until, guide, every = rng.integers(20, 200), Teach(b), AGAIN  # then the teacher shows the way out of there
+                    drive = lambda *a: (policy if a[0] < until else guide)(*a)
+                ok = attempt(b, rng, drive, shows, bumps=.03 if rng.random() < .5 else 0, every=every)
                 done[skill][0] += ok
                 done[skill][1] += 1
                 for ims, numbers, todo in shows:
@@ -262,12 +292,14 @@ def main():
     ap.add_argument("--part", type=int, default=0)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--grips", type=float, default=.4, help="how many of the tries are grips")
-    ap.add_argument("--gb", type=float, default=3)
-    ap.add_argument("--threads", type=int, default=2)
+    ap.add_argument("--gb", type=float, default=3, help="stop once the recordings take so much of the disk")
+    ap.add_argument("--spare", type=float, default=5, help="GB of memory that have to stay free")
+    ap.add_argument("--threads", type=int, default=0, help="have the policy think on so many of the processor's, not on the graphics card")
     ap.add_argument("--parts", type=int, default=1)
     ap.add_argument("--tries", type=int, default=100, help="for each skill and case")
     ap.add_argument("--skills", default="grip,stand")
     ap.add_argument("--who", default="policy,hand")
+    ap.add_argument("--films", type=int, default=2, help="sheets to keep of each kind")
     args = ap.parse_args()
     {"make": make, "exam": exam, "tally": lambda args: tally(args.policy)}[args.what](args)
 
