@@ -109,7 +109,7 @@ def sheet(film, says):
     for i in np.linspace(0, len(film) - 1, 12).round().astype(int):
         im = film[i][1].copy()
         for color, thick in (((0, 0, 0), 3), ((0, 235, 255), 1)):
-            cv2.putText(im, f"{film[i][0]:.1f} s" + says * (i == len(film) - 1), (6, 18), 0, .5, color, thick, cv2.LINE_AA)
+            cv2.putText(im, f"{film[i][0]:.1f} s" + says * int(i == len(film) - 1), (6, 18), 0, .5, color, thick, cv2.LINE_AA)
         cells.append(cv2.copyMakeBorder(im, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=(255, 255, 255)))
     return np.vstack([np.hstack(cells[k:k + 3]) for k in range(0, 12, 3)])
 

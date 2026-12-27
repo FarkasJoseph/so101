@@ -22,20 +22,22 @@ from hands import Hands  # noqa: E402
 from kinematics import TIP  # noqa: E402
 from sim_arm import STEP, SimBus  # noqa: E402
 
-# How things touch and how the arm gives way. The fingertips, the hand that gives, the squeeze and the round edges are as measured on the branch sim-fidelity-from-real-runs:
-# what is found out there belongs in here, and then the policy has to learn again
+# How things touch and how the arm gives way: around what was measured on the real arm for the branch sim-fidelity-from-real-runs. When that finds out more it belongs in here, and
+# then the policy has to learn again
 TOUCH = dict(
     desk=(.15, .6),  # friction of a block on the desk
-    fingers=(.25, .8),  # and in the fingertips. On the real arm a domino squirts out of them if they close 4 mm too high
+    taped=(.6, 1.6),  # and at the fingertip that stays still, which has a rubbery coat
+    smooth=(.25, .6),  # and at the one that moves
     turns=(.0005, .0015),  # m: how much a fingertip keeps a block from turning in it, for each N
     dense=(.9, 1.5),  # g/cm3
-    gives=(.3, .8),  # N/mm: how stiff the hand is that hangs on the wrist. The joints don't see that
-    squeeze=(.25, .45),  # N.m for each deg that the jaws' motor is behind its goal
-    most=(1.2, 2.3),  # N.m that it gives at most
+    gives=(.22, .42),  # N.m for each deg that the arm's plastic gives way behind each motor, where its encoder doesn't see it. Pressed on the desk the hand is 1 cm from where its joints say
+    spring=(.37, .5),  # N.m for each deg that a motor is behind its goal
+    sticks=(.12, .28),  # N.m that the gears take
+    loaded=(.1, .3),  # and more for each N.m that goes through them
+    spins=(.008, .016),  # N.m that turning takes, for each deg/s
+    squeeze=(.3, .45),  # N.m for each deg that the jaws' motor is behind
+    most=(1.5, 2.4),  # N.m that it gives at most
     bends=(1, 3.5),  # mm that the fingers give for each of these N.m. The jaws' motor doesn't see that: it reads what it holds as that much narrower
-    spring=(.4, .6),  # N.m/deg of the other servos
-    sticks=(.1, .22),  # N.m that their gears take while they move. Three times that when they stand still
-    lag=(.03, .06),  # s
     play=(0, .4))  # deg between the gears' teeth, each way
 ROUND = 1.5  # mm: how round a block's edges are. It is three boxes, each of them full size along one side only
 SMALLER = ROUND * (1 - np.eye(3))
@@ -127,7 +129,7 @@ def solve(kin, tip, bend, roll, q):
 
 class Bench(table.Table):
     """The arm, a block and another one, for a few tries: begin() draws the next one."""
-    bends = play = 0
+    bends = play = loaded = 0
 
     def __init__(self, rng):
         self.rng, kind = rng, rng.random()
@@ -142,8 +144,9 @@ class Bench(table.Table):
         self.places = {n: m.jnt_qposadr[m.body_jntadr[b]] for n, b in self.at.items()}
         geoms = lambda what: [g for g in range(m.ngeom) if what(m.geom(g).name, m.body(m.geom_bodyid[g]).name)]
         self.fingers, self.blocks = geoms(lambda g, b: g.startswith("finger")), geoms(lambda g, b: b in self.at)
-        self.clutter, self.row, self.slides = geoms(lambda g, b: g.startswith("clutter")), geoms(lambda g, b: g.startswith("row")), [m.joint(f"gives{k}").id for k in range(3)]
-        self.first = {k: getattr(m, k).copy() for k in ("body_mass", "body_inertia", "geom_rgba", "mat_rgba", "cam_pos", "cam_quat", "qpos_spring")}
+        self.clutter, self.row, self.weak = geoms(lambda g, b: g.startswith("clutter")), geoms(lambda g, b: g.startswith("row")), [m.joint(f"{j} gives").id for j in ARM]
+        self.first = {k: getattr(m, k).copy() for k in ("body_mass", "body_inertia", "geom_rgba", "mat_rgba", "cam_pos", "cam_quat")}
+        self.soft, self.bent = m.jnt_qposadr[self.weak], m.jnt_dofadr[self.weak]
         self.led = np.radians(np.r_[self._deg() + self.true, 20])
         self.hands = Hands(self, self.kin, self.clock)  # for the arm's own maths, and for the moves written by hand
         self.hands.kin.lo[4], self.hands.kin.hi[4], self.hands.kin.hi[0] = -135, 50, 65
@@ -175,8 +178,8 @@ class Bench(table.Table):
             spec.body(body).add_geom(name=f"finger_{body}", type=ball, pos=pos, size=size, group=3, condim=4, solref=[.004, 1], mass=0)
         hand, self.heel = spec.body("gripper"), rng.uniform(*HEEL)
         hand.add_geom(name="heel", type=box, pos=[.005, TIP[1] - self.heel / 1000 + .004, -.018], size=[.018, .004, .016], group=3, condim=3, friction=[.3, .005, .0001], mass=0)
-        for k, axis in enumerate(np.eye(3)):
-            hand.add_joint(name=f"gives{k}", type=mujoco.mjtJoint.mjJNT_SLIDE, axis=axis, stiffness=400, damping=7)
+        for joint in [spec.joint(name) for name in ARM]:
+            joint.parent.add_joint(name=f"{joint.name} gives", type=mujoco.mjtJoint.mjJNT_HINGE, axis=joint.axis, pos=joint.pos, stiffness=17, damping=.15, frictionloss=0, armature=.001)
         hand.add_geom(name="tape", type=ball, pos=[-.0155, -.001, -.090], size=[.0058, .0085, .0165], euler=[0, -.12, 0], rgba=[.24, .15, .13, 1], mass=0, **seen)
         hand.add_geom(name="tape2", type=ball, pos=[-.0195, -.001, -.079], size=[.0085, .0095, .014], euler=[0, -.2, 0], rgba=[.24, .15, .13, 1], mass=0, **seen)
         for name, pos, size in (("mount", [0, .035, -.004], [.013, .022, .003]), ("plate", [0, .062, .006], [.016, .003, .018])):
@@ -241,7 +244,7 @@ class Bench(table.Table):
             goal = np.array([self._model(j, self.goal[j]) for j in MOTORS])
             self.led = np.clip(self.led, goal - self.play, goal + self.play)  # the gears' teeth
             d.ctrl[:] = self.led
-            m.dof_frictionloss[self.v[:5]] = self.friction * (1 + 2 * np.exp(-np.abs(np.degrees(d.qvel[self.v[:5]])) / 2))
+            m.dof_frictionloss[self.v[:5]] = self.friction + self.loaded * np.abs(d.actuator_force[:5])
             mujoco.mj_step(m, d, steps)
             self.owed, self.t = self.owed - steps * STEP, self.t + steps * STEP
         self.seen = np.degrees(self.d.qpos[self.j])
@@ -343,9 +346,15 @@ class Bench(table.Table):
         # how far off the arm is from where it believes it is: joint offsets that amount to that here
         wrong = np.r_[rng.normal(0, e[0]), rng.normal(0, e[1]), rng.uniform(*e[2]), rng.normal(0, e[3]), rng.normal(0, e[4])] * (.4 if calm else 1)
         wrong[2] = high if high is not None else 0 if calm else wrong[2]
-        self.true = kin.offsets + solve(kin, kin.fk(q)[0] + wrong[:3], pitch(kin, q) + wrong[3], q[4] + wrong[4], q) - q
-        self.d.qpos[self.j] = np.radians(np.r_[q + self.true, np.degrees((opening - 14.5) / 73)])
-        d.qpos[self.slides_at] = m.qpos_spring[self.slides_at]
+        should, really = (kin.fk(q)[0] + wrong[:3], pitch(kin, q) + wrong[3], q[4] + wrong[4]), q.copy()
+        for _ in range(4):  # it sags under its own weight, and its joints don't see that either. The real arm is calibrated for it
+            self.true = kin.offsets + really - q
+            d.qpos[self.j] = np.radians(np.r_[q + self.true, np.degrees((opening - 14.5) / 73)])
+            mujoco.mj_forward(m, d)
+            d.qpos[self.soft] = -d.qfrc_bias[self.bent] / m.jnt_stiffness[self.weak]
+            mujoco.mj_forward(m, d)
+            tip, _, bend, _ = self.tool()
+            really = solve(kin, kin.fk(really)[0] + should[0] - tip, pitch(kin, really) + should[1] - bend, should[2], really)
         self.told = np.r_[q + kin.gravity(q) / self.spring, opening]
         self.led = np.radians(np.r_[self.told[:5] + self.true, np.degrees((opening - 14.5) / 73)])
         self.around(*hand, rng)
@@ -415,17 +424,16 @@ class Bench(table.Table):
             getattr(m, name)[:] = self.first[name]
             getattr(m, name)[[*self.at.values()]] *= dense
         m.geom_friction[self.blocks, 0] = m.geom_friction[m.geom("desk").id, 0] = self.draw("desk", rng)
-        m.geom_friction[self.fingers] = [self.draw("fingers", rng), self.draw("turns", rng), .0001]
+        for g in self.fingers:
+            m.geom_friction[g] = [self.draw("taped" if m.geom_bodyid[g] == self.jaws else "smooth", rng), self.draw("turns", rng), .0001]
         self.spring = self.draw("spring", rng) * np.ones(5)
         self.friction, self.play = self.draw("sticks", rng) * rng.uniform(.7, 1.3, 5), np.radians(np.r_[self.draw("play", rng) * rng.uniform(.5, 1, 5), 0])
-        self.bends, late, jaws = self.draw("bends", rng), self.draw("lag", rng), self.draw("squeeze", rng)
+        self.loaded, self.bends, jaws, spins = [self.draw(k, rng) for k in ("loaded", "bends", "squeeze", "spins")]
         gain = k * np.r_[self.spring, 1 / (1 / jaws + self.bends / k * 73)]  # the motor's spring and the fingers' own
-        m.actuator_gainprm[:, 0], m.actuator_biasprm[:, 1], m.actuator_biasprm[:, 2] = gain, -gain, -late * gain
+        m.actuator_gainprm[:, 0], m.actuator_biasprm[:, 1], m.actuator_biasprm[:, 2] = gain, -gain, [0] * 5 + [-.04 * gain[5]]
         m.actuator_forcerange[5] = np.array([-1, 1]) * self.draw("most", rng)
-        self.late = late + .02
-        gives = self.draw("gives", rng) * 1000
-        self.slides_at = m.jnt_qposadr[self.slides]
-        m.jnt_stiffness[self.slides], m.dof_damping[m.jnt_dofadr[self.slides]] = gives, 7 * np.sqrt(gives / 400)
+        m.dof_damping[self.v[:5]], self.late = spins * k, spins / self.spring[0] + .02
+        m.jnt_stiffness[self.weak] = self.draw("gives", rng) * rng.uniform(.8, 1.2, 5) * k
         self.on = dict.fromkeys(MOTORS, True)
         mujoco.mj_setConst(m, self.d)
 

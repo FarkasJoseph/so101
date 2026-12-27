@@ -15,8 +15,8 @@ from bench import FAR, OPEN, SHUT, SHUTS, pitch, solve
 
 TICK, CHUNK = .04, 15  # s, and how many ticks ahead
 NEAR, WIDER, ROOM = 5, 13, 16  # mm between the block and the finger that stays as they come down, how much wider than it the jaws are open for that, and to let go of it
-PRESS, HARD = 1.6, 3  # N that a block stands on the desk with when it is let go of. And that the fingertips press with as they close: the squeeze pushes them up
-SOFT = .25  # N for each mm that the goal is too low: about how the arm gives
+PRESS, HARD = .5, 1.2  # N that a block stands on the desk with when it is let go of. And that the fingertips press with as they close: the squeeze pushes them up
+SOFT = .07  # N for each mm that the goal is too low: about how the arm gives
 UP = 45  # mm: how high it lifts what it has taken
 
 
