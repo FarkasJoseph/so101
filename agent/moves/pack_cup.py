@@ -1,4 +1,4 @@
-def pack_cup(*names, cup="clear plastic cup", at=None, high=72):
+def pack_cup(*names, cup="clear plastic cup", at=None, high=77):
     "Puts everything of these names that lies on the desk into an open cup, in that order, so the last one ends up on top. In a heap it takes what lies on top first, looks at that place again after each, and holds soft ones gently. at: the middle of the cup, mm, if it is known."
     c = np.array(at if at is not None else cup_at(cup, high), float)
     apart = lambda o, p: np.hypot(o["x"] - p["x"], o["y"] - p["y"])

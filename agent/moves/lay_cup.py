@@ -1,4 +1,4 @@
-def lay_cup(deg, r=285, high=72, wide=90):
+def lay_cup(deg, r=285, high=77, wide=91):
     "Lays the cup it holds by the far rim on its side on the desk, at deg to the arm's left, its opening toward the base."
     reach(*pol(240, deg, 125), roll=0)
     reach(*pol(280, deg, 125), roll=0)

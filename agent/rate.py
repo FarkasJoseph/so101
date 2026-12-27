@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 
 DESK = "clear plastic cup,domino:5,eraser"
-SIZES = {"clear plastic cup": (90, 90, 72), "domino": (50, 25, 8), "eraser": (61, 20, 14)}
+SIZES = {"clear plastic cup": (91, 91, 77), "domino": (50, 25, 8), "eraser": (61, 20, 14)}
 GOALS = {  # what a skill is there for: a name that its call begins with, in words, and by the record T of what happened from a to b (s)
     "pour": ("the cup stands and nothing is left in it", lambda T, a, b: T.upright(b) and not T.inside(b)),
     "topple_row.*knock": ("all stood at once, and none stands now", lambda T, a, b: T.most(a, b)[0] >= T.dominoes and not T.stand(b)),

@@ -1,4 +1,4 @@
-def into_cup(x, y, cup, along=0, name='domino', high=72, via=(), thing=None):
+def into_cup(x, y, cup, along=0, name='domino', high=77, via=(), thing=None):
     "Takes the flat thing of that name near (x, y) mm across its narrow way, along mm from its middle toward the arm's right, and lets it go in the mouth of an open cup whose middle is at cup=(x, y) mm."
     t=thing or look_closer(name,x,y)
     if np.hypot(t['x']-x,t['y']-y)>25: raise RuntimeError("no %s lies near x %.0f y %.0f" % (name,x,y))

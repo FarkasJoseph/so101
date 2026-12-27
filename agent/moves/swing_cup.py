@@ -1,4 +1,4 @@
-def swing_cup(to=-14, cup="clear plastic cup", high=72, wide=90):
+def swing_cup(to=-14, cup="clear plastic cup", high=77, wide=91):
     "Pulls an open cup that stands more than 30 deg to the arm's right, where the hand can't get over its middle, round to `to` deg to the arm's left (-14: on its right), by the left side of its rim, so that drop_in() gets at it."
     c = np.array(cup_at(cup, high))
     deg = np.degrees(np.arctan2(c[1], c[0]))

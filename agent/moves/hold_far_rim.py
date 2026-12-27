@@ -1,4 +1,4 @@
-def hold_far_rim(rim, wide=90, high=72):
+def hold_far_rim(rim, wide=91, high=77):
     "Takes an open cup by the far side of its rim, one finger inside. rim: the middle of its rim, mm. Returns its grip: (mm from the base, height)."
     r = np.hypot(*rim) + wide/2 - 4; a = min(np.degrees(np.arctan2(rim[1], rim[0])), 58)
     jaws(28)

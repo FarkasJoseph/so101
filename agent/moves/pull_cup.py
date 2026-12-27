@@ -1,4 +1,4 @@
-def pull_cup(x, y, to, high=72, wide=90):
+def pull_cup(x, y, to, high=77, wide=91):
     "Pulls an open cup that stands at (x, y) mm nearer, to `to` mm from the base, by the near side of its rim."
     a, r = np.arctan2(y, x), np.hypot(x, y)
     at = lambda r, z: (r*np.cos(a), r*np.sin(a), z)

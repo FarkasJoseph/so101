@@ -1,4 +1,4 @@
-def slide_cup(c, path, high=72, wide=90):
+def slide_cup(c, path, high=77, wide=91):
     "Slides an open cup whose middle is at c mm over the desk along path, a list of (x, y) mm for its middle, held by the left side of its rim, one finger inside."
     c=np.array(c,float); deg=np.degrees(np.arctan2(c[1],c[0])); n=np.radians(deg+101)
     o=(wide/2-3)*np.array([np.cos(n),np.sin(n)]); p=c+o

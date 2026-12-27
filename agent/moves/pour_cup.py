@@ -1,4 +1,4 @@
-def pour_cup(cup="clear plastic cup", wide=90, high=72, deg=None, at=None, held=False):
+def pour_cup(cup="clear plastic cup", wide=91, high=77, deg=None, at=None, held=False):
     "Pours out what is in the nearest open cup, onto the desk at deg to the arm's left, by itself onto a bare place, and stands the empty cup up on the arm's right, with bare desk all round it, where nothing knocks against it. Holds it by the far side of its rim, tips it toward the base and shakes it."
     if not held:
         at = cup_at(cup, high) if at is None else np.array(at, float)

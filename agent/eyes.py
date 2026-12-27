@@ -85,7 +85,8 @@ def shift(before, now):
 
 def ring(im, eye, near, rim, foot, high, reach=60):
     """Where an open cup stands that one can look through, by the faint lines of its rim and its foot: (how sure, (x, y) mm), the best within `reach` mm of `near`.
-    rim, foot: how wide they are (mm). high: how high the rim is. Over .84 it is that, unless the arm is in front of it."""
+    rim, foot: how wide they are (mm). high: how high the rim is. Over .8 it is that, if it has that size:
+    on a night's pictures a cup said to be 5 mm lower than it was came out up to 10 cm off."""
     grey = cv2.GaussianBlur(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY), (0, 0), 1.2).astype(np.float32)
     slopes = np.stack([cv2.Sobel(grey, cv2.CV_32F, 1, 0), cv2.Sobel(grey, cv2.CV_32F, 0, 1)], -1)
     steep = np.linalg.norm(slopes, axis=2)

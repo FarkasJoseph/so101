@@ -168,7 +168,7 @@ reach(x, y, z, tilt=0, roll=-90)  Go there, with what it holds. tilt: 0 points t
                          z 110 at 12 cm from its base, 160 at 20 and 130 at 30. roll: the wrist, -135 to
                          40. At -90 the jaws close level with the desk, whatever the tilt. Pointing down, they close along roll + atan2(y, x).
                          Returns the tilt that the hand really has there: from 27 cm out on it can't point straight down, and leans
-ring(x, y, wide=90, foot=52, high=72)  Where a clear cup of that size stands by now, by the lines of its rim and its foot: (x, y), or None if it isn't sure. (x, y): where it stood,
+ring(x, y, wide=91, high=77)  Where a clear cup of that size stands by now, by the lines of its rim and its foot: (x, y), or None if it isn't sure. (x, y): where it stood,
                          up to 6 cm from there
 stow()                   Folds the arm up, low over its base, until the next order. Last in a program
 sink(z)                  Straight down to z, or as low as it can, or until something stops it. Returns how high it is then. With jaws(0): how high a flat thing is, to 2 mm. 0 for what is thinner than 1 cm: from 1 mm on, a coin slips out under a finger
@@ -1290,10 +1290,12 @@ class Robot:
             eye, found, bare = self.eye, names.all_round(self.last, self.eye), lambda places: [bool(names.bare[cell(*p)]) for p in places]
             for f in filter(self.opens, found):  # its rim seems to be further away than its foot, so that says best where it is
                 high, wide, long = sorted(names.size(f["name"]) or (f["high"], f["wide"], f["wide"]))
-                x, y = self.ring(f["x"], f["y"], wide, .58 * wide, high) or (f["x"], f["y"])
-                f |= dict(x=x, y=y, long=long, wide=wide, high=high, open=True)
+                at = self.ring(f["x"], f["y"], wide, high)
+                f |= dict(x=at[0] if at else f["x"], y=at[1] if at else f["y"], long=long, wide=wide, high=high, open=True, rim=bool(at))
+            rims, known = {f["name"] for f in found if f.get("rim")}, {t["name"] for t in self.desk.things.values() if t.get("open")}
+            found = [f for f in found if not f.get("open") or f["rim"] or f["name"] not in rims and (f["whole"] or f["name"] not in known)]  # with the arm in front of the cup, the arm's own foot was taken for one
             for n, t in [*self.desk.things.items()]:  # clear plastic is overlooked now and then, so it is only gone if its rim isn't there either
-                if t.get("open") and t["name"] not in {f["name"] for f in found} and names.bare[cell(t["x"], t["y"])] and not self.ring(t["x"], t["y"], t["wide"], .58 * t["wide"], t["high"]):
+                if t.get("open") and t["name"] not in {f["name"] for f in found} and names.bare[cell(t["x"], t["y"])] and not self.ring(t["x"], t["y"], t["wide"], t["high"]):
                     del self.desk.things[n]
         if self.hands.holding():  # what it holds is in the picture, too, and doesn't lie there
             x, y = eye.place(eye.pixel(self.hands.grasp(arm.read_arm(self.bus))[0]))
@@ -1391,15 +1393,14 @@ class Robot:
         """The newest picture of each camera: above the desk, on the wrist, and at the side."""
         return [w and w.im for w in (*self.webcams, self.side)]
 
-    def ring(self, x, y, wide=90, foot=52, high=72):
+    def ring(self, x, y, wide=91, high=77):
         kin, at = self.hands.kin, self.hands.at()
         tip = kin.fk(at)[0].copy()
         arm = np.array([*(kin.d.xpos[[kin.m.body(b).id for b in CHAIN[1:]]] * 1000 - kin.origin), tip])
         arm = self.eye.pixel(np.concatenate([a + np.linspace(0, 1, 9)[:, None] * (b - a) for a, b in zip(arm, arm[1:])]))
-        if np.linalg.norm(arm - self.eye.pixel([x, y, high / 2]), axis=1).min() < 150:
-            return None  # the arm is in front of it
-        (sure, at), (again, there) = [eyes.ring(self.camera(), self.eye, (x, y), wide, foot, high) for _ in range(2)]
-        return tuple(((at + there) / 2).round(1).tolist()) if min(sure, again) > .84 and np.hypot(*(at - there)) < 6 else None
+        enough = .85 if np.linalg.norm(arm - self.eye.pixel([x, y, high / 2]), axis=1).min() < 150 else .8  # the arm may be in front of it
+        (sure, at), (again, there) = [eyes.ring(self.camera(), self.eye, (x, y), wide, .62 * wide, high) for _ in range(2)]
+        return tuple(((at + there) / 2).round(1).tolist()) if min(sure, again) > enough and np.hypot(*(at - there)) < 6 else None
 
     def reach(self, x, y, z, tilt=0, roll=-90):
         self.aim(f"go to {z / 10:.0f} cm over the desk" + ", with the gripper level" * (tilt > 60), self.pixel(x, y, z))

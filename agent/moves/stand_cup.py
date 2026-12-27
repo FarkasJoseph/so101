@@ -1,4 +1,4 @@
-def stand_cup(g, away, wide=90, high=72):
+def stand_cup(g, away, wide=91, high=77):
     "Stands the cup it holds by the far rim on the desk, on the arm's right, as near as fits to the places `away`, in mm."
     fits = []
     for deg in range(-26, 1, 2):
