@@ -1,5 +1,5 @@
-def stand_up(name, thing=None, to=None, swing=None, gap=0):
-    "Stands a long thing that lies on the desk, like a glue stick or a domino, up on its end: at a bare place that it looks for, or at to=(x, y) mm, 28 to 39 cm from the base: look_around() says where there is room. thing: how the one that is meant lies, by outlines() or look_closer(). swing: 1 or -1 to come in from the arm's left or right, away from what stands there. gap: only for topple_row(), how far to go on if one stands there already. Returns whether it stands."
+def stand_up(name, thing=None, to=None, swing=None, gap=0, lean=0):
+    "Stands a long thing that lies on the desk, like a glue stick or a domino, up on its end: at a bare place that it looks for, or at to=(x, y) mm, 28 to 39 cm from the base: look_around() says where there is room. thing: how the one that is meant lies, by outlines() or look_closer(). swing: 1 or -1 to come in from the arm's left or right, away from what stands there. lean: deg that it holds it further back towards the arm than upright as it lets go. gap: only for topple_row(), how far to go on if one stands there already. Returns whether it stands."
     import numpy as np
     o = thing or outline(name)
     if o["high"] > o["long"]:
@@ -16,9 +16,15 @@ def stand_up(name, thing=None, to=None, swing=None, gap=0):
         roll = min((o["turn"] + 90 - way + 130) % 180 - 130, 44)  # so that the jaws close across it. What points along way + roll + 90 then will point up
         shut, ahead = [np.array([np.cos(a), np.sin(a)]) for a in np.radians([way + roll, way + roll + 90])]
         off = max(0, 41.5 - o["long"] / 2)  # beyond its middle: the level hand comes down on the desk itself when it holds something lower than that
-        middle, half = np.array([o["x"], o["y"]]) + off * ahead, o["wide"] / 2 * shut
+        middle = np.array([o["x"], o["y"]]) + off * ahead
         try:
-            wide = pick(pixel(*(middle - half), o["high"] / 2), pixel(*(middle + half), o["high"] / 2), o["high"])
+            jaws(o["wide"] + 17)
+            reach(*(middle + 3.5 * shut), 60, 0, roll)  # the finger that stays still comes down 5 mm beside it, the other one 12: pushed any further by its end, it would turn
+            low = sink(0)  # until it feels the desk: closed a few mm higher, the jaws squeeze a flat thing out from between them
+            wide = jaws(0) if low < o["high"] else 0
+            reach(*middle, 90, 0, roll)
+            if not wide:
+                raise RuntimeError(f"the jaws missed the {name}" if low < o["high"] else "a finger came down on something beside it")
             break
         except Exception as no:
             if again == 2:
@@ -46,31 +52,31 @@ def stand_up(name, thing=None, to=None, swing=None, gap=0):
         try:
             if swing:
                 reach(200 * np.cos(side), 200 * np.sin(side), 130)
-            reach(far * np.cos(side), far * np.sin(side), 110, 90)  # level: what pointed ahead points up now. The hand swings out for that, so not over what stands there
+            reach(far * np.cos(side), far * np.sin(side), 110, 90 + lean)  # level: what pointed ahead points up now. The hand swings out for that, so not over what stands there
             break
         except Exception:
             if other:
                 raise
             side = 2 * way - side
-    reach(x, y, 110, 90)
+    reach(x, y, 110, 90 + lean)
     want, place = o["long"] / 2 + off - 4, 1
     while (low := sink(want)) > want + 25:  # it came down on something. Held askew the fingers are up to 15 mm higher
-        reach(x, y, 110, 90)
+        reach(x, y, 110, 90 + lean)
         far, place = far - gap, place + 1
         if not gap or far < 274:
             x, y = max(far, 280) * np.cos(side), max(far, 280) * np.sin(side)
-            reach(x, y, 110, 90)
+            reach(x, y, 110, 90 + lean)
             sink(want)
             jaws(wide + 20)
-            reach(x, y, 110, 90)
+            reach(x, y, 110, 90 + lean)
             raise RuntimeError(f"there is no room to stand the {name} up: something is there already")
         x, y = far * np.cos(way), far * np.sin(way)
-        reach(x, y, 110, 90)
+        reach(x, y, 110, 90 + lean)
     jaws(wide + 15)  # not more, for its neighbours in a row
-    reach(x, y, low + 1, 90)
+    reach(x, y, low + 1, 90 + lean)
     back = max(np.hypot(x, y) - 14, 275) / np.hypot(x, y)
-    if back < 1: reach(x * back, y * back, low + 1, 90)  # straight back first, or the fingertips brush what stands behind it
-    reach(x * back, y * back, 110, 90)
+    if back < 1: reach(x * back, y * back, low + 1, 90 + lean)  # straight back first, or the fingertips brush what stands behind it
+    reach(x * back, y * back, 110, 90 + lean)
 
     for r in (min(230, far - 75), min(far - 40, 290)):  # from right above, it wouldn't hide any of the desk
         reach(r * np.cos(way), r * np.sin(way), 130)

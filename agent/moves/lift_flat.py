@@ -9,6 +9,8 @@ def lift_flat(thing, others=(), across_long=(False, True)):
         for wide_way in across_long:  # across its long side only if its neighbours leave nothing else
             size, other, turn = (thing["long"], thing["wide"], thing["turn"] + 90) if wide_way else (thing["wide"], thing["long"], thing["turn"])
             for along in (0, 8, -8) if wide_way else (0, 8, -8, 16, -16):
+                if along and other / 2 - abs(along) < 14:
+                    continue  # pushed so near its end it turns as the jaws close, and slips out
                 m = np.array([thing["x"], thing["y"]]) + along * dirs(turn)
                 way, far = np.degrees(np.arctan2(m[1], m[0])), np.hypot(*m)
                 if not (115 < far < 424 and -62 < way < 100):

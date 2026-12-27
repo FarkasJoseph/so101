@@ -140,6 +140,7 @@ class Hands:
         self.home = PARK  # where park() goes
         self.low = -np.inf  # mm: how far down the tip has been since the last clear look at the desk
         self.runs = 0  # how many moves it has made, of the jaws too
+        self.moments = []  # when the jaws began to close on something, or to let go of it, for whoever wants to see how that went: (time.monotonic(), what)
         self.pace = 1.  # 2: everything in half the time
         self.up = []  # the way up from what it has just taken or let go of, while it is still down there: the next move begins with that
         self.clear = lambda x, y, z: True  # may the tip be there, z over the desk? names.py knows what is tall
@@ -461,6 +462,8 @@ class Hands:
     def jaw(self, mm):
         """The jaws to mm apart, without a squeeze. Returns once they are nearly there, or after a moment if something holds them back a little."""
         cal, now = self.grip.cal, self.grip.read("Present_Position")
+        if self.held:
+            self.moments.append((time.monotonic(), "let go"))
         self.grip.closed, self.grip.squeezed, self.opening, self.thin = False, None, True, False
         for goal in np.linspace(now, steps(mm, cal), max(2, round(abs(mm - gap(now, cal)))))[1:]:  # a mm a tick at any pace: the motor isn't faster
             self.grip.goal(round(goal))
@@ -481,6 +484,8 @@ class Hands:
 
     def clamp(self, gently=False, thin=False):
         """squeeze(), until they stop. gently: shuts them slowly until something holds them back a little, and squeezes no more than that."""
+        if not self.grip.closed:
+            self.moments.append((time.monotonic(), "closed"))
         if gently and not self.grip.closed:
             self.taken = read_arm(self.bus)
             goal, late = gap(self.grip.read("Present_Position"), self.grip.cal), 0
@@ -524,7 +529,7 @@ class Hands:
         if not self.grip.closed or wide < LEAST and not self.thin:
             self.held = None
         elif not self.held:
-            self.held, self.wide = Held(wide, self.jaws(read_arm(self.bus)), True), wide
+            self.held, self.wide = Held(wide, self.jaws(read_arm(self.bus)), True, 0, max(0, 90 - self.kin.pitch(self.taken))), wide
         return self.held
 
     # --- the skills ---
