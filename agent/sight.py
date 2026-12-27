@@ -516,8 +516,9 @@ class Sight:
 
     def thing(self, mask, sides):
         """What has that outline. sides: its three, if they are known."""
-        ways = [Thing(mask, side, self.eye.at, True) for side in sides or ()]  # it may lie, or stand on one end
-        return min(ways, key=lambda t: t.misfit(sides)) if sides else Thing(mask, LOW * np.percentile(self.high[mask], 80), self.eye.at)
+        high = np.percentile(self.high[mask], 80)
+        ways = [Thing(mask, side, self.eye.at, True) for side in sides or ()]  # it may lie, or stand on one end. What points away from the camera looks the same either way, but for its height
+        return min(ways, key=lambda t: t.misfit(sides) + abs(t.high - high) / 2) if sides else Thing(mask, LOW * high, self.eye.at)
 
     def things(self, name):
         """All things of that name in reach."""
