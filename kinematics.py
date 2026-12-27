@@ -44,14 +44,12 @@ class Kinematics:
         mm (0 for an arm standing on the table). axis: the line that the wrist really turns about: how far it runs beside
         the model's (mm, x and y in the gripper's frame) and is tilted against it (deg). At -90 deg, where this arm was
         measured, that changes nothing."""
-        self.m = mujoco.MjModel.from_xml_path(str(MODEL))
+        self.offsets, self.axis = np.asarray(offsets, float), axis
+        self.m = self.drawing().compile()
         self.d = mujoco.MjData(self.m)
         self.qadr = [self.m.joint(j).qposadr[0] for j in ARM]
         self.gripper = self.m.body("gripper").id
         self.dof = [self.m.joint(j).dofadr[0] for j in ARM]
-        self.offsets = np.asarray(offsets, float)
-        hand, roll = self.m.body("gripper"), self.m.joint("wrist_roll")
-        hand.pos, hand.quat, roll.pos, roll.axis = turned_about(hand.pos, hand.quat, axis, self.offsets[4] - 90)
         # the model's limits, in LeRobot's degrees
         self.lo, self.hi = np.degrees(self.m.jnt_range[[self.m.joint(j).id for j in ARM]].T) - self.offsets
         mujoco.mj_kinematics(self.m, self.d)
@@ -67,6 +65,13 @@ class Kinematics:
             return cls()
         cal = json.loads(path.read_text())
         return cls([cal["offsets_deg"][j] for j in ARM], cal["table_z_mm"], cal.get("wrist_axis", (0, 0, 0, 0)))
+
+    def drawing(self):
+        """The model with this arm's own wrist, for whoever wants to add something to it."""
+        spec = mujoco.MjSpec.from_file(str(MODEL))
+        hand, roll = spec.body("gripper"), spec.joint("wrist_roll")
+        hand.pos, hand.quat, roll.pos, roll.axis = turned_about(hand.pos, hand.quat, self.axis, self.offsets[4] - 90)
+        return spec
 
     def fk(self, q):
         """Tip position (mm, work frame) and the unit vector it points along, for LeRobot joint angles q (deg)."""

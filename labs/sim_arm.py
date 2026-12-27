@@ -15,7 +15,7 @@ from lerobot.motors import MotorCalibration
 from scipy.optimize import least_squares
 
 from arm import ARM, MOTORS, calibration_file
-from kinematics import MODEL, TIP, Kinematics
+from kinematics import TIP, Kinematics
 
 STEP = 0.002  # s of physics at a time
 NM_PER_DEG = 0.5  # the servos' spring at P 160, measured on the real arm (skills/compliant.py)
@@ -95,7 +95,7 @@ class SimBus:
         self.rest = self._deg()  # where a person holds the joints that are limp
 
     def _build(self, boxes):
-        spec = mujoco.MjSpec.from_file(str(MODEL))
+        spec = self.kin.drawing()
         spec.option.timestep, spec.option.integrator = STEP, mujoco.mjtIntegrator.mjINT_IMPLICITFAST
         o = self.kin.origin / 1000
         spec.worldbody.add_geom(name="desk", type=mujoco.mjtGeom.mjGEOM_PLANE, size=[1, 1, .1], pos=[0, 0, o[2]])

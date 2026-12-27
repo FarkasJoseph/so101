@@ -1,5 +1,28 @@
 # Which mind for this arm
 
+## What runs since 27 December
+
+One Opus has the whole job, from the first word to the last (`brain.py`). It replaces the hand-over from Haiku to Opus for long jobs. For short orders the three layers
+below still answer faster.
+
+| Part | What runs there | How often |
+|---|---|---|
+| The body, code | motion at 100 steps a second, stops, a path that keeps clear of what stands, grips that look once more from right above | all the time |
+| The list, code and SAM 3 | what lies on the desk, numbered, with place, size and turn. What the hand holds isn't on it | after each move |
+| The moves, code that Opus wrote | some twenty of them, like `hold(3)`, `lay(200, 40, 90)`, `stand(2, 330, 0)`. Opus can read each, mend it, or write a new one | when called |
+| The mind, one Opus | looks at the pictures of the move that has just ended while the arm is at the next one, plans up to four ahead, and says what to do if the present one fails | about every 5 s |
+| The notebook | what it has found out about this arm, read when it wakes up | tidied after each job |
+
+What we tried on the way, and why it went:
+
+- **Long programs with fixed steps** failed as a whole when one step did, and nobody looked in between. That was the evening of 26 December.
+- **Four Opus taking turns** each got the newest pictures and a written list of what had been tried, but none had seen the earlier pictures. One mind that stays has seen them all.
+- **Hints for one task**, like how far a domino may lean, went into the body as something it measures, not into the prompt.
+
+It waits about 75 s in a job of 230 s of moving. The rest of its thinking happens while the arm moves.
+
+## The verdict of 25 December
+
 You asked for a fight until one architecture wins. On the night to 25 December 2026 four advocates each made the best case for one, attacked the
 others, and a judge who belonged to no side decided. They read papers, code and posts up to that week, and measured on this arm's own films, logs and
 simulation. I checked the numbers that the verdict rests on: the web pages say what was claimed, and the local ones came out the same when I ran them again. In my own five tries, a thing shoved in the last 4 cm was missed

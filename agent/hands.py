@@ -28,7 +28,7 @@ from scipy.spatial.transform import Rotation
 from arm import ARM, MARGIN_DEG, half_range, read_arm, torque_on
 from eyes import level
 from glide import glide
-from kinematics import MODEL, TIP
+from kinematics import TIP
 from skills import HZ, Refused
 from skills.compliant import SERVO_NM, compliant
 from skills.gripper import Gripper, setup
@@ -123,7 +123,7 @@ class Around:
     """How near the hand, and what it holds, comes to what stands on the desk. By the convex hulls of its parts."""
 
     def __init__(self, kin):
-        spec, box, tube = mujoco.MjSpec.from_file(str(MODEL)), mujoco.mjtGeom.mjGEOM_BOX, mujoco.mjtGeom.mjGEOM_CYLINDER
+        spec, box, tube = kin.drawing(), mujoco.mjtGeom.mjGEOM_BOX, mujoco.mjtGeom.mjGEOM_CYLINDER
         for name, kind in (("box", box), ("tube", tube), ("held", box)):
             spec.worldbody.add_geom(name=name, type=kind, size=[.01, .01, .01], contype=0, conaffinity=0)
         self.kin, self.m = kin, spec.compile()

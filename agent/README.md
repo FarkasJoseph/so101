@@ -66,6 +66,10 @@ and nothing would tell you.
    places, touching the desk in ten of them, and Opus says where it sees it. That takes two minutes.
 4. Put something on the desk and ask for it.
 
+No printed arm is quite like its drawing. Mine turns its wrist about a line that is tilted by 3.7 degrees, so with the wrist turned by 90
+degrees the hand was up to 17 mm from where the arm thought. `wrist_axis` in the arm's calibration says how the line really runs. The server compares what
+both cameras see of the desk's grain as it works, and prints it when a turned hand is off.
+
 Before every move the page shows what the arm is going for, and waits for you to press the green button. Folding itself away, and opening or
 shutting its jaws, it does without asking. Once you trust it, start it with `--no-ask`.
 
@@ -94,6 +98,24 @@ thing or its goal while the arm was on its way. It undid 11 of 12 orders, with a
 On my real desk 81% of its grips held on the night to 25 December, before most of this was built. That night it learnt to handle a glue
 stick, a compass and the case of my earbuds, which it had never seen. [TASKS.md](TASKS.md) says what else it might do, and how likely
 that is, and [MORE.md](MORE.md#what-the-real-arm-taught-me) what the real arm taught me.
+
+## One mind for a whole job
+
+For long jobs start `brain.py` beside the server. One Opus then stays on the job from the first word to the last, and remembers all of it:
+
+```
+uv run --project vla agent/brain.py --stay
+```
+
+- **It thinks while the arm moves.** With each move that ends it gets the pictures and what the arm felt. By then the arm is at the next move, so
+  nobody waits for a thought that comes in time. It plans up to four moves ahead, says what to do if the present one fails, and can break that off.
+- **It isn't bound to ready moves.** It has some twenty of them ([acts.py](acts.py)), and when none will do it writes its own, or reads
+  one that keeps failing and mends it.
+- **It keeps a notebook**, `notebook.txt`: what it has found out about this arm, with how often that was seen. It reads that when it wakes up, and
+  tidies it after each job. With `--stay` it is awake before you say anything, and starts on an order in about 3 s.
+- **Fragile things get a closer look.** A camera at the side (`--side` on the server) tells how far a standing domino leans before the jaws open. If
+  that is too much, the arm straightens it, or keeps hold of it and asks the brain.
+- **The hand keeps clear of what stands.** Each path is checked against the list of things on the desk first.
 
 ## The arm's page
 
@@ -156,6 +178,7 @@ an email on your keyboard. A small model under it that has learnt from the arm's
 ## What's in here
 
 - `server.py` is what you start. It has all that a program can call.
+- `brain.py` is the one mind for a whole job, `acts.py` its ready moves, and `record.py` the numbered list of what lies on the desk.
 - `quick.py` is Haiku and Opus, and who gets asked when.
 - `sight.py` finds things by words, on a map of the desk, and `names.py` plans on that map: how to take a thing, and where there is room for it.
 - `watch.py` watches the desk while the arm moves, and `memory.py` keeps the diary.
