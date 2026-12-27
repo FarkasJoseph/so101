@@ -49,6 +49,8 @@ def slim(m):
         return dict(talk=[{k: e.get(k) for k in ("id", "kind", "at", "text", "answer", "by", "began", "ended")}
                           | dict(parts=[{k: p[k] for k in ("layer", "text", "thinks", "code", "says", "began", "ended", "over")}
                                         | dict(came=p["came"] and dict(text=p["came"][1][-900:], wrong=p["came"][3])) for p in e["parts"]]) for e in m["talk"]])
+    if b := m.get("brain"):
+        return dict(brain={k: b[k] for k in ("works", "done", "over", "sees")} | dict(next=[does for does, _ in b["next"][:1]], moves=b["moves"][-20:]))
     if "status" in m:
         s = m["state"] or {}
         return dict(status=m["status"], now=round(m["now"]), busy=m["busy"], awake=m["awake"], asks=m["asks"], names=s.get("names"), real=s.get("real"), button=s.get("button"),
@@ -74,7 +76,7 @@ async def relay(phone, url):
             try:
                 async with connect(url.replace("http", "ws") + "/feed", origin=url, max_size=None, open_timeout=3, close_timeout=1) as arm:
                     await phone.send_json(dict(arm=True))
-                    told, state, at = {}, None, 0
+                    told, state, at, thought = {}, None, 0, None
                     async for data in arm:
                         if isinstance(data, bytes):
                             i = data[0]  # 0, 1: the webcams, high and low. 2, 3: the robot's own, from the desk and its wrist, and these go first
@@ -92,6 +94,10 @@ async def relay(phone, url):
                             told |= {e["id"]: e for e in new}
                             if new:
                                 await phone.send_json(dict(talk=new))
+                        elif "brain" in m:
+                            if (now := slim(m) or m) != thought:  # not each thought, only what is new to read
+                                thought = now
+                                await phone.send_json(now)
                         elif (now := slim(m)) != state or time.monotonic() - at > 1:  # once a second even if it is the same: the phone goes by that
                             state, at = now, time.monotonic()
                             await phone.send_json(now)

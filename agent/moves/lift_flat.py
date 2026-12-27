@@ -35,6 +35,10 @@ def lift_flat(thing, others=(), across_long=(False, True)):
             continue
         jaws(wide)  # before it goes there: the place is that of the middle between the fingers
         try:
+            reach(*m, 90, tilt, roll)  # it has to get up there again with it
+            reach(*m, 60, tilt, roll)
+            near = closer(thing)
+            m = m + (near["x"] - thing["x"], near["y"] - thing["y"])
             reach(*m, 60, tilt, roll)
             break
         except Exception:  # out of reach like that
@@ -45,7 +49,7 @@ def lift_flat(thing, others=(), across_long=(False, True)):
     near = [o for o in others if np.hypot(o["x"] - thing["x"], o["y"] - thing["y"]) < 45]
     on_another = not thing.get("alone", True) and any(o.get("whole", True) and o["long"] * o["wide"] < .8 * thing["long"] * thing["wide"] for o in near)  # what lies under it shows less
     for z in (low + thing["high"] + 1, low) if on_another else (low,):  # or it would take both at once
-        sink(z)
+        sink(z, tilt)
         held = jaws(0, gently=thing.get("soft", False))
         if held or z == low:
             break

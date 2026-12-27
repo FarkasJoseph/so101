@@ -119,6 +119,39 @@ def thin(rows, close=(3, 3, 3, .1, .1, .1)):
         keep = sorted([*keep, off.argmax()])
 
 
+class Around:
+    """How near the hand, and what it holds, comes to what stands on the desk. By the convex hulls of its parts."""
+
+    def __init__(self, kin):
+        spec, box, tube = kin.drawing(), mujoco.mjtGeom.mjGEOM_BOX, mujoco.mjtGeom.mjGEOM_CYLINDER
+        for name, kind in (("box", box), ("tube", tube), ("held", box)):
+            spec.worldbody.add_geom(name=name, type=kind, size=[.01, .01, .01], contype=0, conaffinity=0)
+        self.kin, self.m = kin, spec.compile()
+        self.d = mujoco.MjData(self.m)
+        self.box, self.tube, self.held = [self.m.geom(name).id for name in ("box", "tube", "held")]
+        self.parts = [g for g in range(self.m.ngeom) if self.m.geom_contype[g] and self.m.body(self.m.geom_bodyid[g]).name in ("wrist", "gripper", "moving_jaw_so101_v1")]
+
+    def near(self, q, wide, things, load):
+        """mm from the hand at q, its jaws `wide` mm apart, to each of these things: (x, y, z of its foot, turn, long, wide, high, is it round). Below 0 if it is in it.
+        load: how large that is what it holds: across the jaws, to the camera's side, and along the fingers, and how far its middle is to the camera's side."""
+        m, d = self.m, self.d
+        d.qpos[self.kin.qadr], d.qpos[m.joint("gripper").qposadr[0]] = np.radians(np.asarray(q, float)[:5] + self.kin.offsets), (wide - 14.5) / 73
+        mujoco.mj_kinematics(m, d)
+        parts, R = self.parts, d.xmat[self.kin.gripper].reshape(3, 3)
+        if load:
+            m.geom_size[self.held], d.geom_xmat[self.held] = np.array(load[:3]) / 2000, R.ravel()
+            d.geom_xpos[self.held] = d.xpos[self.kin.gripper] + R @ (TIP + np.array([load[0] / 2 + FINGER, load[3], 0]) / 1000)
+            parts = [*parts, self.held]
+        out = []
+        for x, y, z, turn, long, broad, high, is_round in things:
+            g, a = self.tube if is_round else self.box, np.radians(turn)
+            m.geom_size[g] = np.array([long / 2, high / 2, 0] if is_round else [long / 2, broad / 2, high / 2]) / 1000
+            d.geom_xpos[g] = (np.array([x, y, z + high / 2]) + self.kin.origin) / 1000
+            d.geom_xmat[g] = [np.cos(a), -np.sin(a), 0, np.sin(a), np.cos(a), 0, 0, 0, 1]
+            out.append(min(mujoco.mj_geomDistance(m, d, p, g, .05, None) for p in parts) * 1000)
+        return out
+
+
 class Hands:
     def __init__(self, bus, kin, clock=time, watch=None):
         """Turns torque on, holding where the arm is. watch(q) is called with its readings ten times a second as it moves."""
@@ -144,6 +177,7 @@ class Hands:
         self.pace = 1.  # 2: everything in half the time
         self.up = []  # the way up from what it has just taken or let go of, while it is still down there: the next move begins with that
         self.clear = lambda x, y, z: True  # may the tip be there, z over the desk? names.py knows what is tall
+        self.around, self.standing = Around(kin), lambda: ({}, None)  # what stands on the desk, by its number, and how large that is what it holds: see Around.near()
 
     def run(self, skill):
         """Runs a skill to its end and returns what it returns. Once `stopped` is set nothing moves, until it is cleared. Refused as soon as it has lost what it
@@ -382,18 +416,34 @@ class Hands:
 
     def way(self, was, q, must=False):
         """From one place over the desk to another: straight there, or else up, round and down again, or straight up from between things that stand close and straight
-        down again. The first of them on which it wouldn't run into itself or the desk. Refused if something tall is in all of these ways, unless it must."""
-        over, clear = [np.r_[was[0], UP, was[4]], np.r_[q[0], UP, q[4]], q], []
+        down again. The first of them on which it wouldn't run into itself or the desk, and wouldn't knock anything over. Refused if something is in all of these ways,
+        unless it must."""
+        over, clear, knocks = [np.r_[was[0], UP, was[4]], np.r_[q[0], UP, q[4]], q], [], None
         for way in ([q], over, [*self.column(was), *self.column(q)[::-1], q]):
             tips = [self.kin.fk(p)[0].copy() for a, b in zip([was, *way], way) for p in np.linspace(a, b, 15)]
             ends = np.array([tips[0], tips[-1]])[:, :2]  # they are fine, and so is straight up from there: it is there, and it was or can be there
             if all(self.clear(x, y, z - self.high(x, y)) or np.linalg.norm(ends - (x, y), axis=1).min() < 10 for x, y, z in tips[3:-3]):
-                if not self.in_the_way([was, *way]):
+                if self.in_the_way([was, *way]):
+                    clear.append(way)
+                elif not (n := self.knocks([was, *way])):
                     return way
-                clear.append(way)
-        if clear or must:
+                else:
+                    knocks = n
+        if must or clear and not knocks:
             return [*clear, over][0]
-        raise Refused("something tall is in the way")
+        raise Refused(f"on the way there the hand would knock against number {knocks}" if knocks else "something tall is in the way")
+
+    def knocks(self, rows):
+        """The number of what the hand would knock against from one of these poses to the next, if anything. It may come as near to that as it is at the first and the last."""
+        things, load = self.standing()
+        if not things:
+            return None
+        poses = [rows[0], *[p for a, b in zip(rows, rows[1:]) for p in np.linspace(a, b, int(np.abs(np.subtract(b, a)).max() / 3) + 2)[1:]]]
+        near, wide = [], max(0, self.width())
+        for q in poses:
+            near.append(self.around.near(q, wide, things.values(), load))
+        near = np.array(near)
+        return next((n for n, bad in zip(things, (near < np.minimum(np.minimum(near[0], near[-1]), 3) - 3).any(0)) if bad), None)
 
     def in_the_way(self, rows):
         """What the arm itself would run into from one of these poses to the next, if anything. Where it is already, it may leave."""
@@ -667,12 +717,13 @@ class Hands:
         yield from self.go(rows)
         yield from self.settle(rows[-1])
 
-    def sink(self, high):
-        """Straight down with the gripper as it is, to `high` mm over the desk, or as low as it can, or until something stops it. Returns how high the fingertip is then."""
+    def sink(self, high, tilt=None):
+        """Straight down to `high` mm over the desk, or as low as it can, or until something stops it. With the gripper tilted as it is, or `tilt` deg at the end, or as near
+        to that as it gets: high up and far out it can't point straight down, but at the desk it can. Returns how high the fingertip is then."""
         q, (x, y, z) = self.at(), self.kin.fk(self.at())[0]
-        end, rows = high + self.high(x, y), []
-        for down in np.linspace(z, end, max(2, round(abs(z - end) / 10) + 1))[1:]:
-            q, off = self.kin.ik((x, y, down), self.kin.pitch(q), q)
+        end, rows, pitch = high + self.high(x, y), [], self.kin.pitch(q)
+        for s in np.linspace(0, 1, max(2, round(abs(z - high - self.high(x, y)) / 10) + 1))[1:]:
+            q, off = self.kin.ik((x, y, z + s * (end - z)), pitch if tilt is None else pitch + s * (90 - tilt - pitch), q)
             if off > 2 or self.hits(q):
                 break
             rows.append(q)

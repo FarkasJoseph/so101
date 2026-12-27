@@ -1,5 +1,5 @@
-def stand_up(name, thing=None, to=None, swing=None, gap=0, lean=0):
-    "Stands a long thing that lies on the desk, like a glue stick or a domino, up on its end: at a bare place that it looks for, or at to=(x, y) mm, 28 to 39 cm from the base: look_around() says where there is room. thing: how the one that is meant lies, by outlines() or look_closer(). swing: 1 or -1 to come in from the arm's left or right, away from what stands there. lean: deg that it holds it further back towards the arm than upright as it lets go. gap: only for topple_row(), how far to go on if one stands there already. Returns whether it stands."
+def stand_up(name, thing=None, to=None, swing=None, gap=0, lean=0, stay=False):
+    "Stands a long thing that lies on the desk, like a glue stick or a domino, up on its end: at a bare place that it looks for, or at to=(x, y) mm, 28 to 39 cm from the base: look_around() says where there is room. thing: how the one that is meant lies, by outlines() or look_closer(). swing: 1 or -1 to come in from the arm's left or right, away from what stands there. lean: deg that it holds it further back towards the arm than upright as it lets go. gap: only for topple_row(), how far to go on if one stands there already. stay: ends once it stands there but is still held, and returns what leave_standing() has to know. Returns whether it stands."
     import numpy as np
     o = thing or outline(name)
     if o["high"] > o["long"]:
@@ -11,23 +11,36 @@ def stand_up(name, thing=None, to=None, swing=None, gap=0, lean=0):
             raise RuntimeError(f"there is no bare place for the {name}, 28 to 36 cm out")
         w = np.radians(max(good, key=lambda w: abs(w - np.degrees(np.arctan2(o["y"], o["x"]))) - abs(w) / 2))
         to = 330 * np.cos(w), 330 * np.sin(w)
-    for again in (0, 1, 2):
+    off = max(0, 41.5 - o["long"] / 2)  # beyond its middle: the level hand comes down on the desk itself when it holds something lower than that
+
+    def grip(o):
         way = np.degrees(np.arctan2(o["y"], o["x"]))
         roll = min((o["turn"] + 90 - way + 130) % 180 - 130, 44)  # so that the jaws close across it. What points along way + roll + 90 then will point up
         shut, ahead = [np.array([np.cos(a), np.sin(a)]) for a in np.radians([way + roll, way + roll + 90])]
-        off = max(0, 41.5 - o["long"] / 2)  # beyond its middle: the level hand comes down on the desk itself when it holds something lower than that
         middle = np.array([o["x"], o["y"]]) + off * ahead
+        return middle, shut, roll
+    for again in (0, 1, 2):
+        wide = 0
         try:
             jaws(o["wide"] + 17)
-            reach(*(middle + 3.5 * shut), 60, 0, roll)  # the finger that stays still comes down 5 mm beside it, the other one 12: pushed any further by its end, it would turn
-            low = sink(0)  # until it feels the desk: closed a few mm higher, the jaws squeeze a flat thing out from between them
+            for closer_by in (False, True):  # that near its end it slips out of the jaws if they are 5 mm off
+                middle, shut, roll = grip(closer(o) if closer_by else o)
+                reach(*(middle + 3.5 * shut), 60, 0, roll)  # the finger that stays still comes down 5 mm beside it, the other one 12: pushed any further by its end, it would turn
+            low = sink(0, 0)  # until it feels the desk: closed a few mm higher, the jaws squeeze a flat thing out from between them
             wide = jaws(0) if low < o["high"] else 0
-            reach(*middle, 90, 0, roll)
+            for up in (middle, middle - 5 * shut, .92 * middle):  # what stands beside it may only leave the way straight up, or back
+                try:
+                    reach(*up, 90, 0, roll)
+                    break
+                except Exception as no:
+                    blocked = no
+            else:
+                raise blocked
             if not wide:
                 raise RuntimeError(f"the jaws missed the {name}" if low < o["high"] else "a finger came down on something beside it")
             break
         except Exception as no:
-            if again == 2:
+            if again == 2 or wide:
                 raise
             print(f"{no}. Looks at it from nearer")
             o = look_closer(name, o["x"], o["y"])
@@ -72,16 +85,5 @@ def stand_up(name, thing=None, to=None, swing=None, gap=0, lean=0):
             raise RuntimeError(f"there is no room to stand the {name} up: something is there already")
         x, y = far * np.cos(way), far * np.sin(way)
         reach(x, y, 110, 90 + lean)
-    jaws(wide + 15)  # not more, for its neighbours in a row
-    reach(x, y, low + 1, 90 + lean)
-    back = max(np.hypot(x, y) - 14, 275) / np.hypot(x, y)
-    if back < 1: reach(x * back, y * back, low + 1, 90 + lean)  # straight back first, or the fingertips brush what stands behind it
-    reach(x * back, y * back, 110, 90 + lean)
-
-    for r in (min(230, far - 75), min(far - 40, 290)):  # from right above, it wouldn't hide any of the desk
-        reach(r * np.cos(way), r * np.sin(way), 130)
-        stands, = stands_at([(x, y)], name, o)
-        if stands:
-            break
-    print(f"the {name} " + ("stands" if stands else "has fallen over, or can't be seen to stand"))
-    return place * stands
+    held = dict(name=name, o=o, x=x, y=y, low=low, wide=wide, lean=lean)
+    return held if stay else place * leave_standing(**held)

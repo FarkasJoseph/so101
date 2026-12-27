@@ -38,7 +38,7 @@
   #now time { margin-left: auto; font-size: 15px; font-weight: 400; color: var(--mid); white-space: nowrap; }
   #why { margin-top: 4px; font-size: 17px; max-height: 24dvh; overflow: auto; white-space: pre-line; }
 
-  #act { margin-top: 5px; font-size: 15px; color: var(--mid); }
+  #act { margin-top: 5px; font-size: 15px; color: var(--mid); white-space: pre-line; }
   #act:empty { display: none; }
 
   #talk { flex: 1 1 0; min-height: 0; overflow: hidden auto; padding: 4px 14px 14px; overflow-wrap: anywhere; }
@@ -49,6 +49,7 @@
   summary::before { content: "•"; color: var(--dim); font-weight: 700; }
   .runs > summary::before { content: "●"; color: var(--now); }
   .failed > summary::before { content: "✕"; color: var(--no); }
+  .worked > summary::before { content: "✓"; color: var(--go); }
   .past > summary::before { content: "›"; color: var(--dim); }
   .waits > summary::before { content: "…"; color: var(--now); }
   summary b { font-weight: 400; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
@@ -94,7 +95,7 @@
 const $ = what => document.querySelector(what);
 const make = (tag, props = {}, ...inside) => { const el = Object.assign(document.createElement(tag), props); el.append(...inside); return el; };
 const box = $("input"), talk = $("#talk"), views = [...document.querySelectorAll("#eyes img")];  // from the desk, the wrist and the side
-let line, seen = 0, heard = 0, heardState = 0, state = null, up = false, pressed = 0, offered = "";
+let line, seen = 0, heard = 0, heardState = 0, state = null, up = false, pressed = 0, offered = "", brain = null;  // brain: what brain.py is at, if that has the arm
 const entries = new Map();  // id → what was said of that order last
 const tell = what => line?.readyState === 1 && (line.send(JSON.stringify(what)), true);
 
@@ -151,7 +152,8 @@ function draw() {
   const all = [...entries.values()], turn = all.findLast(e => e.kind === "order" && e.began), open = new Set([...talk.querySelectorAll("details[open]")].map(d => d.id));
   const each = e => steps(e).map((s, i) => fold(`${e.id}.${i}`, s.runs ? "runs" : s.failed ? "failed" : "", s.title, s.to ? secs(s.to - s.from) : "", s.why, s.more, open.has(`${e.id}.${i}`))).reverse();
   const next = all.filter(e => e.kind === "order" && !e.began).map(e => fold(`w${e.id}`, "waits", plain(e.text), "", "Waits until this is done", [make("button", { className: "drop", textContent: "Never mind", onclick: () => tell({ drop: e.id }) })], open.has(`w${e.id}`)));
-  const now = turn ? each(turn).filter(el => el.querySelector("b").textContent !== $("#why").textContent) : [], past = all.filter(e => e !== turn && e.ended && e.kind === "order").reverse()
+  const moves = brain?.moves.filter(m => m.ended && (m.note || !m.program.startsWith("see("))).map(m => fold(`m${m.began}`, m.note ? "failed" : "worked", m.does, secs(m.ended - m.began), m.note, [["Why", m.why], ["What the arm reported", m.came], ["Program", m.program, true]].filter(([, text]) => text), open.has(`m${m.began}`))).reverse();
+  const now = moves ?? (turn ? each(turn).filter(el => el.querySelector("b").textContent !== $("#why").textContent) : []), past = all.filter(e => e !== turn && e.ended && e.kind === "order").reverse()
     .map(e => fold(`o${e.id}`, "past", plain(e.text) === plain(turn?.text ?? "") ? "The same order, before that" : plain(e.text), e.at, short(e.answer), [make("p", { textContent: e.answer }), ...each(e)], open.has(`o${e.id}`)));
   const list = (title, what) => what.length ? [make("h2", { textContent: title }), ...what] : [];
   talk.replaceChildren(...list("Next", next), ...list("Steps, newest first", now), ...list("Earlier orders", past));
@@ -168,22 +170,24 @@ function show() {
   const [which, word, todo, order] = off ? ["off", silent ? "No link to the computer" : "The arm is switched off", "", ""] : state.status;
   const turn = [...entries.values()].findLast(e => e.kind === "order" && e.began), works = turn && !turn.ended, p = turn?.parts.at(-1);
   const last = works && turn.parts.findLast(p => p.text && !p.thinks && !p.code && !/hands it over/.test(p.text))?.text, offer = which === "you" && state.button;
-  const thinks = works && p && !p.ended && state?.doing == null;
+  const move = brain?.moves.at(-1), runs = move && !move.ended && (!brain.over || state?.doing != null);
+  const thinks = brain ? brain.works && !runs : works && p && !p.ended && state?.doing == null;
   const [title, why] = off || ["late", "lost"].includes(which) ? [plain(word), todo]
     : offer ? ["Waiting for you", "Look at the arm. If nothing is in its way, press the green button. It moves at once."]
     : which === "you" ? ["It asks you something", todo]
     : which === "bumped" ? ["It ran into something", todo]
-    : which === "stopped" ? ["Stopped", works ? "Somebody pressed Stop. Nothing moves until you press Go on or write something." : todo]
+    : which === "stopped" ? ["Stopped", works || brain ? "Somebody pressed Stop. Nothing moves until you press Go on or write something." : todo]
+    : brain ? runs || brain.works && move?.note ? [`${move.note ? "✕ " : ""}${move.does}`, move.how === "broken" ? "The brain has broken that off." : move.note || move.why] : thinks ? ["Thinking", ""] : [brain.done ? "Done" : brain.over ? "Ended" : "Listening", brain.done ? "" : brain.over ? "The brain isn't running any more." : turn?.answer || "Tell it what to do."]
     : state.doing != null ? ["Moving", last && short(last) || plain(doing(state.doing || "start"))]
     : thinks ? ["Thinking", last ? "About the next step." : "About how to do that."]
     : works ? ["Working", last || ""] : [turn?.answer.match(/^(Done|Not done)\b/)?.[0] ?? "Ready", turn?.answer.replace(/^(Done|Not done)[:,.]? */, "").replace(/^./, c => c.toUpperCase()) || "Tell it what to do."];
   $("#card").className = `${title === "Not done" ? "stopped" : which} ${state?.doing != null ? "moves" : thinks ? "thinks" : ""}`;
   $("#asked").textContent = turn && !off ? `“${plain(turn.text)}”` : "";
   $("#now span").textContent = title;
-  $("#now time").textContent = !turn || off ? "" : works ? "for " + secs(state.now + (Date.now() - heardState) / 1000 - turn.began) : `took ${secs(turn.ended - turn.began)}`;
+  $("#now time").textContent = !turn || off ? "" : brain ? runs ? "for " + secs(state.now + (Date.now() - heardState) / 1000 - move.began) : "" : works ? "for " + secs(state.now + (Date.now() - heardState) / 1000 - turn.began) : `took ${secs(turn.ended - turn.began)}`;
   if ($("#why").textContent !== why) $("#why").textContent = why, draw();
   $("#asked").onclick = () => $("#asked").classList.toggle("all");
-  $("#act").textContent = title === "Moving" && last ? `Right now: ${doing(state.doing || "start")}` : "";
+  $("#act").textContent = brain ? [brain.sees && `Sees: ${brain.sees}`, runs && brain.next.length && `Next: ${brain.next[0]}`].filter(Boolean).join("\n") : title === "Moving" && last ? `Right now: ${doing(state.doing || "start")}` : "";
 
   if (which === "stopped") pressed = 0;
   const deaf = pressed && Date.now() - pressed > 1500 && Date.now() - pressed < 8000 && which !== "stopped";
@@ -191,7 +195,7 @@ function show() {
     : which === "late" || deaf ? "The arm hasn't answered. If it moves on, pull its 12 V plug." : "";
   $("#warn").hidden = !warn, $("#warn").textContent = warn;
   box.placeholder = off ? "No link to the arm" : !state.names ? "It can't take orders: start it with --names" : state.awake === false ? "It is waking up, you can write already"
-    : state.asks ? "Your answer" : works ? "Change or add something" : "Tell it what to do";
+    : state.asks ? "Your answer" : (brain ? brain.works : works) ? "Change or add something" : "Tell it what to do";
   if (which === "late") return;
   const held = which === "stopped" && works, label = offer ? offer[1] : held || /^go on: /.test(order) ? "Go on" : order.replace(/^./, c => c.toUpperCase()), go = $("#go");
   go.hidden = !offer && !order && !held, go.className = offer || held ? "moves" : "";
@@ -243,6 +247,7 @@ function connect() {
       if (up) entries.clear(), talk.replaceChildren();  // it all comes again
       else state = null, views.forEach(img => img.removeAttribute("src"));
     } else if (m.talk) conversation(m.talk);
+    else if ("brain" in m) brain = m.brain, draw();
     else state = m, heardState = heard;
     show();
   };
