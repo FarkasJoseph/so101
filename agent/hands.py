@@ -31,7 +31,7 @@ from glide import glide
 from kinematics import TIP
 from skills import HZ, Refused
 from skills.compliant import SERVO_NM, compliant
-from skills.gripper import Gripper, setup
+from skills.gripper import FULL_S, Gripper, setup
 
 SPEED = 40  # deg/s on average, for the joint that moves most
 PEAK = np.pi / 2  # times the average is how fast it goes in the middle of a move
@@ -40,7 +40,7 @@ LATE = .2  # s that a reading can be behind the goals: a servo lags a little, an
 LAG, GAIN = .08, 6  # s that the arm really is behind them, and how fast a stroke makes up for friction (1/s)
 DOWN = 60  # mm/s
 PARK = np.array([0, -75, 60, 60, 0.])  # folded back over its own base
-LIGHT = 1, 1.5  # s of full squeeze at each grip, at least and at most. With 5 s the servo was at its limit of 55 C after ten minutes, and only a lid needs that much
+LIGHT = 1, 1.5  # s of full squeeze at each grip, at least and at most. With 5 s the servo was at its limit of 55 C after ten minutes, and only a cup's rim or a lid needs that much
 BOARD = 0, 75, 55  # mm from the tip, along the gripper: the wrist camera's board, which the model of the arm hasn't got
 UP = -40, 0, 60  # deg: lift, elbow and wrist with the tip 29 cm over the desk, to swing round over tall things
 OVER, LOW = 80, 12  # mm over the desk: where the tip travels, and where it stops to correct itself before the last bit
@@ -166,7 +166,6 @@ class Hands:
         self.grip, self.stopped, self.enough = Gripper(bus), False, False  # enough: end the program as soon as the arm is up
         self.extra = np.zeros(5)  # deg added to every goal, from settle()
         self.desk, self.shut = np.zeros(3), 0.  # the desk's height, for level(), and what the jaws read shut on nothing (mm)
-        self.grip.full = LIGHT
         self.bend = 0.  # mm that the fingers give as they squeeze something. In simulation they don't
         self.held, self.wide = None, 0  # or a Held, and how wide the last thing was that it held (mm)
         self.opening = False  # the jaws may still have hold of something thin then, like the rim of a cup
@@ -532,6 +531,7 @@ class Hands:
         """Lets the jaws shut hard on what is between them. On nothing they only just press: shut too far, the finger has jammed in its socket. thin: there is
         something, but not much more than nothing."""
         self.thin, self.grip.least = thin, steps(self.shut - (4 if thin else 1), self.grip.cal)
+        self.grip.full = FULL_S if thin else LIGHT
         self.grip.toggle()
 
     def clamp(self, gently=False, thin=False):
