@@ -140,7 +140,7 @@ class ByHand:
         b.goal, hands.pace, hands.bend, hands.grip = was, 1.5, 4, Gripper(b)  # it goes on holding what it holds
         if b.skill == "stand":
             hands.held = Held(hands.width(), 0, True)
-        self.world = dict(np=np, reach=self.reach, sink=self.sink, jaws=self.jaws, hangs=hands.hangs)
+        self.world = dict(np=np, reach=self.reach, sink=self.sink, jaws=self.jaws, hangs=hands.hangs, closer=lambda thing: thing)
         self.off = off
 
     def reach(self, x, y, z, tilt=0, roll=-90):
@@ -148,8 +148,8 @@ class ByHand:
         wide = max(0, hands.width())
         hands.run(hands.reach(hands.path(hands.here(), hands.pose((x, y), z, hands.tilted((x, y), tilt, roll, wide), roll, wide))))
 
-    def sink(self, z=0):
-        return round(self.hands.run(self.hands.sink(z)))
+    def sink(self, z=0, tilt=None):
+        return round(self.hands.run(self.hands.sink(z, tilt)))
 
     def jaws(self, mm, gently=False, thin=False):
         hands = self.hands

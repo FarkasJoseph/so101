@@ -389,11 +389,15 @@ class Robot:
         self.views = []  # of the desk, by the wrist's camera, since straighten()
         if args.policy:
             if args.policy.is_dir():
-                if (args.policy / "small.pt").exists():  # vla/small.py's
+                now = self.now
+                if (args.policy / "touch.pt").exists():  # vla/touch.py's, which looks through the wrist's camera and the one at the side
+                    from touch import Policy
+                    now = lambda: (self.now()[1], self.side.now())
+                elif (args.policy / "small.pt").exists():  # vla/small.py's
                     from small import Policy
                 else:  # vla/train.py's
                     from drive import Policy
-                self.small = Policy(args.policy, self.hands, self.now)
+                self.small = Policy(args.policy, self.hands, now)
             else:
                 from policy import Policy
                 self.small = Policy(args.policy, self.hands, self.camera, self.wrist)
@@ -1779,7 +1783,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0, help="another number puts the things elsewhere")
     ap.add_argument("--view", choices=("stand", "laptop"), default="stand", help="where the simulated camera is")
     ap.add_argument("--fast", action="store_true", help="simulate as fast as it goes, without the page")
-    ap.add_argument("--policy", type=Path, help="a model for the agent to hand jobs to: a file that pi/train.py made, or a folder that vla/small.py or vla/train.py made. On the real arm it also needs --wrist")
+    ap.add_argument("--policy", type=Path, help="a model for the agent to hand jobs to: a file that pi/train.py made, or a folder that vla/small.py, vla/train.py or vla/touch.py made. On the real arm it also needs --wrist")
     ap.add_argument("--wrist", type=webcam, help="which webcam is on the real arm's wrist, for --policy and demo()")
     ap.add_argument("--side", type=webcam, help="a webcam that sees the desk from the side, for brain.py. The arm itself doesn't go by it")
     ap.add_argument("--pace", type=float, default=1, choices=(1, 1.5, 2), help="how fast the arm moves: 2 is twice as fast. Try 1.5 first. It types at 1 all the same")
