@@ -667,7 +667,7 @@ class Robot:
                 exec(compile(f.read_text("utf-8"), f.name, "exec"), world)
                 world[f.stem] = self.kept(world[f.stem])
             if stay:
-                world |= dict(desk=self.desk, survey=self.once_there(self.survey), named=self.once_there(self.named), carried=self.once_there(self.carried), hands=self.hands)
+                world |= dict(desk=self.desk, survey=self.once_there(self.survey), named=self.once_there(self.named), carried=self.once_there(self.carried), wake=self.names.wake, hands=self.hands)
                 exec(compile((HERE / "acts.py").read_text("utf-8"), "acts.py", "exec"), world)
         if self.typist:
             world["write"] = self.write

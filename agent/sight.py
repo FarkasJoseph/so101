@@ -7,6 +7,7 @@ https://huggingface.co/vil-uob/sam3-litetext-s0) and https://huggingface.co/dept
 """
 import copy
 import threading
+import time
 from contextlib import contextmanager
 from itertools import batched
 
@@ -200,6 +201,16 @@ class Sight:
         self.met = {}  # {name: dict(note, size: its three sides (mm), word: what the finder knows it by, grips)}, of the things it knows something about
         self.album = Looks()  # and what they look like
         self.lie = []  # what lies where, whatever it is, and all that has spoken for one name or another while it lay there: see named()
+
+    def wake(self):
+        """For the seconds before a look: after a second or two of rest the graphics card runs slower, and a look takes up to twice as long. So this keeps it busy until the look begins."""
+        def busy():
+            x, until = torch.rand(2048, 2048, device="cuda", dtype=torch.float16), time.monotonic() + 1.5
+            with torch.inference_mode():
+                while time.monotonic() < until and not self.looking.locked():
+                    (x @ x).sum().item()
+        if torch.cuda.is_available():
+            threading.Thread(target=busy, daemon=True).start()
 
     def look(self, im, eye):
         """Takes a new picture in, unless nothing has changed on the desk. Returns whether it did."""

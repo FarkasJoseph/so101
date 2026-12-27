@@ -32,6 +32,7 @@ def see(x=None, y=None):
     "Looks, and puts the numbered list right. see(): the arm folds out of the way for the camera above the desk, which sees to 27 cm out. see(x, y): the hand goes over that place for the wrist's camera, which sees some 12 cm around it."
     if hands.holding() and desk.held and desk.held[0].get("up"):
         raise RuntimeError("it still holds that upright on the desk, and would take it along: let_go(), tilt() or lay() first")
+    wake()
     if x is None:
         return survey(wrist=False)
     reach(*pol(np.clip(np.hypot(x, y) - 60, 150, 285), np.clip(bearing(x, y), -60, 90), 130))
