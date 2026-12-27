@@ -15,6 +15,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 sys.path[:0] = [str(Path(__file__).parents[1]), str(Path(__file__).parents[1] / "labs")]
+from arm import ARM, Steady  # noqa: E402
 from kinematics import TIP  # noqa: E402
 from sim_arm import SimBus  # noqa: E402
 from typist import KEYS, PLAIN, typed  # noqa: E402
@@ -22,11 +23,19 @@ from typist import KEYS, PLAIN, typed  # noqa: E402
 RGB = {"red": (.80, .09, .09), "green": (.08, .55, .14), "blue": (.08, .22, .85), "yellow": (.95, .78, .08), "purple": (.50, .13, .70),
        "orange": (.98, .42, .04), "white": (.93, .93, .93), "black": (.08, .08, .09), "pink": (.95, .55, .65), "grey": (.55, .56, .58)}
 WIDTH, HEIGHT = 1280, 720
+ROUND = 1.5  # mm: how round a thing's edges are
+STICKY, SMOOTH = 1.5, .4  # friction: of the finger that stays still, which has a rubbery coat, and of the one that moves
+GIVES = .3  # N.m for each deg that the arm's plastic gives way behind each motor, where its encoder doesn't see it. Pressed on the desk, the hand is 1 cm from where its joints say, and springs there as the jaws open
+BENDS, TACK = 33, .02  # N.m for each radian that the fixed finger bends: squeezing a domino the jaws read 5 mm less than it is wide. And the N that its coat sticks with: more, and dominoes would turn as it leaves them
+WRIST = (.6, -.4, 1.5, 1.2)  # the line that the real arm's wrist turns about, see kinematics.py, less the (-.3, 3.3, -.2, 2.4) that its giving way makes of it here
 KEY = 19  # mm from one key of the keyboard to the next
 CAMERAS = {  # where, what it looks at (mm), and its field of view from top to bottom (deg)
     "stand": ((460, 0, 480), (195, 0, 0), 38),  # a webcam on a stand, half a metre up
     "laptop": ((620, 60, 215), (120, 30, 33), 44),  # the one in a laptop's lid, tipped forward 20 degrees
-}  # and "real": both cameras where the real arm has them
+}  # and "real": both cameras where the real arm has them, and what stands around its desk:
+AROUND = {  # where its middle is, how it is turned, and its size (mm). A round one: how wide it is, how high, and what it stands on. Measured in the wrist camera's pictures of 26 December,
+    # less the 11 mm that the arm takes places out there to be further away than they are
+    "white box": ((402, -160), 19.5, (180, 200, 42)), "tray on it": ((379, -171), 0, (202, 48, 42)), "monitor's foot": ((589, -81), 0, (220, 220, 15)), "laptop": ((29, 600), 0, (240, 330, 20))}
 
 
 @dataclass
@@ -46,7 +55,7 @@ class Thing:
         if self.shape == "cup":
             return 8
         volume = np.prod(self.size) * (np.pi / 4 if self.shape in ("rod", "disc") else 1)
-        return min(40, volume / 1000 * .9)
+        return min(40, volume / 1000 * 1.4)
 
 
 def facing(back, up):
@@ -65,6 +74,12 @@ def calibrated():
     return (json.loads(desk.read_text())["camera"], json.loads(wrist.read_text())) if desk.exists() and wrist.exists() else None
 
 
+def side_camera():
+    """Where the real arm's third camera stands, that looks along the desk, as eyes.Eye takes it: its lens is as good as straight. None without one."""
+    file = Path(__file__).parents[1] / "calibration/side.json"
+    return json.loads(file.read_text())["camera"] if file.exists() else None
+
+
 def bent(focal, bend):
     """What a bent lens makes of a straight picture: that one's focal length (pixels) if it is to show all of it, and the row and column of each pixel in it."""
     x, y = np.meshgrid(*[(np.arange(n) - (n - 1) / 2) / focal for n in (WIDTH, HEIGHT)])
@@ -78,10 +93,12 @@ def letter(c):
     return cv2.putText(np.zeros((64, 64, 4), np.uint8), c, (14, 46), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (240, 240, 245, 255), 4, cv2.LINE_AA)
 
 
-class Table(SimBus):
+class Table(Steady, SimBus):
     def __init__(self, things, camera="stand", **sim):
         self.things, self.camera, self.drawn, self.letters, self.text, self.lens = things, camera, {}, {}, "", None
+        self.wrist = WRIST if camera == "real" else None
         super().__init__(**sim)
+        self.d.ctrl[self.m.actuator("tack").id] = 1
         self.eye, self.glass = mujoco.Renderer(self.m, HEIGHT, WIDTH), mujoco.MjvOption()
         self.glass.geomgroup[4] = 1  # what is clear is only drawn for people: depth and outlines go through it
         self.at, self.named = {t.name: self.m.body(t.name).id for t in things}, {t.name: t for t in things}
@@ -96,17 +113,27 @@ class Table(SimBus):
         for g in list(spec.geoms):  # MuJoCo fills the gap between the jaws, so boxes on them do the touching
             if g.classname.name == "collision" and g.parent.name in ("gripper", "moving_jaw_so101_v1"):
                 spec.delete(g)
-        grip = dict(type=box, group=3, friction=[1.5, .02, .001], condim=4, solref=[.004, 1], mass=0)
+        grip = dict(group=3, condim=4, solref=[.004, 1], mass=1e-4)
+        root = np.array([-.0129, 0, -.045])
+        finger = spec.body("gripper").add_body(name="finger", pos=root)
+        finger.add_joint(name="finger bends", type=mujoco.mjtJoint.mjJNT_HINGE, axis=[0, 1, 0], stiffness=BENDS, damping=.05, frictionloss=0, armature=2e-4)
         for body, name, pos, size, tilt in (
-                ("gripper", "fixed", [-.01125, 0, -.087], [.0015, .007, .017], [0, -.10, 0]),
+                ("gripper", "fixed", [-.0129, -.0037, -.096], [.004, .005, .008], [0, 0, 0]),
                 ("gripper", "fixed_back", [-.021, 0, -.068], [.007, .007, .025], [0, -.25, 0]),
-                ("moving_jaw_so101_v1", "moving", [-.0103, -.0665, .0188], [.0015, .0155, .007], [0, 0, -.08]),
+                ("moving_jaw_so101_v1", "moving", [-.0114, -.0745, .0225], [.004, .008, .005], [0, 0, 0]),
                 ("moving_jaw_so101_v1", "moving_back", [-.003, -.052, .0188], [.006, .022, .007], [0, 0, -.12])):
             if any(t.shape == "keyboard" for t in self.things) and "back" not in name:  # their ends are round, and on keys that matters
                 pos, size = ([-.0108, 0, -.0942], [.004, .0055, .010]) if name == "fixed" else ([-.0105, -.0727, .0188], [.004, .010, .0055])
-                grip = grip | dict(type=geom.mjGEOM_ELLIPSOID)
-            spec.body(body).add_geom(name=f"finger_{name}", pos=pos, size=size, euler=tilt, **grip)
+            on, pos = (finger, pos - root) if name == "fixed" else (spec.body(body), pos)
+            on.add_geom(name=f"finger_{name}", type=box if "back" in name else geom.mjGEOM_ELLIPSOID, pos=pos, size=size, euler=tilt, friction=[STICKY if name.startswith("fixed") else SMOOTH, .0007, .0001], **grip)
+        tack = spec.add_actuator(name="tack", trntype=mujoco.mjtTrn.mjTRN_BODY, target="finger")
+        tack.set_to_adhesion(gain=TACK)
+        tack.ctrllimited, tack.ctrlrange = True, [0, 1]
+        spec.geom("finger_fixed").margin = spec.geom("finger_fixed").gap = .0004
+        for joint in [spec.joint(name) for name in ARM]:
+            joint.parent.add_joint(name=f"{joint.name} gives", type=mujoco.mjtJoint.mjJNT_HINGE, axis=joint.axis, pos=joint.pos, stiffness=GIVES * 57.3, damping=.15, frictionloss=0, armature=.001)
         spec.option.cone, spec.option.impratio, spec.option.noslip_iterations = mujoco.mjtCone.mjCONE_ELLIPTIC, 10, 3
+        spec.option.enableflags |= int(mujoco.mjtEnableBit.mjENBL_SLEEP)  # what lies still costs nothing until something touches it
         w, o, rng = spec.worldbody, self.kin.origin / 1000, np.random.default_rng(7)
         for t in self.things:
             long, wide, high = np.array(t.size) / 2000
@@ -132,15 +159,21 @@ class Table(SimBus):
                 body.add_geom(type=geom.mjGEOM_CYLINDER, size=[high, long, 0], euler=[0, np.pi / 2, 0], **look)
             elif t.shape == "disc":
                 body.add_geom(type=geom.mjGEOM_CYLINDER, size=[long, high, 0], **look)
-            else:
-                body.add_geom(type=box, size=[long, wide, high], **look)
+            else:  # its edges are round, so what stands on its end stands on less than that
+                r = min(ROUND, min(t.size) / 5) / 1000
+                for name, less in ((t.name, [0, r, r]), ("", [r, 0, 0])):
+                    body.add_geom(type=box, size=np.array([long, wide, high]) - less, **look | dict(name=name, mass=look["mass"] / 2))
         spec.geom("desk").rgba = [.80, .78, .75, 1]
         w.add_light(pos=[.35, .35, 1.1], dir=[-.15, -.3, -1], diffuse=[.7] * 3, castshadow=True)
         spec.visual.global_.offwidth, spec.visual.global_.offheight = WIDTH, HEIGHT
         if self.camera == "real":
+            for name, ((x, y), turn, (long, wide, high)) in AROUND.items():
+                kind, half = (geom.mjGEOM_CYLINDER, [long / 2, wide / 2, 0]) if name.startswith("tray") else (box, [long / 2, wide / 2, high / 2])
+                w.add_geom(name=name, type=kind, size=np.array(half) / 1000, pos=o + np.array([x, y, high + wide / 2 if kind != box else high / 2]) / 1000, quat=[np.cos(np.radians(turn) / 2), 0, 0, np.sin(np.radians(turn) / 2)],
+                           rgba=[.9, .9, .9, 1] if name == "white box" else [.12, .12, .14, 1])
             desk, wrist = calibrated()
             straight, self.lens = bent(np.exp(wrist[6]), wrist[7])
-            for body, name, at, sits, focal in ((w, "eye", o, desk, np.exp(desk[6])), (spec.body("gripper"), "wrist", TIP, wrist, straight)):
+            for body, name, at, sits, focal in ((w, "eye", o, desk, np.exp(desk[6])), (spec.body("gripper"), "wrist", TIP, wrist, straight), *[(w, "side", o, side, np.exp(side[6])) for side in [side_camera()] if side]):
                 R = Rotation.from_rotvec(sits[:3]).as_matrix()  # right, down, ahead
                 body.add_camera(name=name, pos=at + np.array(sits[3:6]) / 1000, quat=facing(-R[:, 2], -R[:, 1]), fovy=2 * np.degrees(np.arctan(HEIGHT / 2 / focal)))
             return
@@ -226,7 +259,7 @@ class Table(SimBus):
         return im[self.lens] if self.lens and camera == "wrist" else im
 
     def picture(self, camera="eye"):
-        """What a camera sees, (720, 1280, 3), BGR: the one that looks at the desk, or the "wrist" one, for policy.py."""
+        """What a camera sees, (720, 1280, 3), BGR: the one that looks at the desk, the "wrist" one, or the one at the "side"."""
         return self.drawn_for(camera, self.glass)[..., ::-1]
 
     def near(self):
@@ -270,7 +303,7 @@ class Table(SimBus):
         def hand(t, q):
             off = (start * Rotation.from_quat(self.d.xquat[self.jaws], scalar_first=True).inv()).as_rotvec()
             mujoco.mj_jac(self.m, self.d, jp, jr, self.d.site("gripperframe").xpos, self.jaws)
-            return (jp.T @ most(1000 * (to() - self.gripper()), 25) + jr.T @ most(5.7 * off, 2))[:5]
+            return (jp.T @ most(1000 * (to() - self.gripper()), 25) + jr.T @ most(5.7 * off, 2))[self.j[:5]]
         self.hand = hand
 
     # --- the truth, for scoring only: nothing that drives the arm may look ---
