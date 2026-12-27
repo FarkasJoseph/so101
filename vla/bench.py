@@ -339,7 +339,8 @@ class Bench(table.Table):
             hand, turn, roll, opening = r * np.array([np.cos(np.radians(side)), np.sin(np.radians(side))]), side + 90, -90 + rng.normal(0, 2), W + 4
             lean = np.r_[rng.uniform(-12, 12) if askew is None else askew * rng.choice([-1, 1]) + rng.normal(0, 1), rng.normal(0, 1.5)]  # of what it holds, if the hand were level
             hold = max(HOLD, L / 2, self.heel + 6) + rng.uniform(-1, 3)  # over its lower end
-            z, tilt = hold + rng.uniform(20, 60), 90 + rng.uniform(-6, 2)
+            z = hold + (rng.uniform(20, 60) if calm or rng.random() < .6 else rng.uniform(0, 20))  # it may be down there already, and lean
+            tilt = 90 + rng.uniform(-6, 2)
         q = self.hands.posed(hand, z, tilt, roll, opening)
         if q is None or self.hands.hits(q) or skill == "grip" and abs(self.hands.hangs(at, 0, min((turn + 90 - side + 132) % 180 - 132, 46), W) + 5) > 3:  # one finger would be too high there
             return False
@@ -401,7 +402,7 @@ class Bench(table.Table):
         for _ in range(3):
             self.tell(self.told)
         self.others = self.lies("other")[1][2].copy()
-        return skill == "grip" or len(self.touching()) == 2 and self.lowest() > 5
+        return skill == "grip" or len(self.touching()) == 2 and self.lowest() > .2
 
     def around(self, x, y, rng):
         """What stands around there, but not where the hand works, nor in front of the camera at the side."""
