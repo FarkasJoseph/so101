@@ -108,6 +108,8 @@ For long jobs start `brain.py` beside the server. One Opus then stays on the job
 uv run --project vla agent/brain.py --stay
 ```
 
+The server needs `--camera`, `--wrist` and `--alone` for this. With `--alone`, what you say after a stop counts as Go on.
+
 - **It thinks while the arm moves.** With each move that ends it gets the pictures and what the arm felt. By then the arm is at the next move, so
   nobody waits for a thought that comes in time. It plans up to four moves ahead, says what to do if the present one fails, and can break that off.
 - **It isn't bound to ready moves.** It has some twenty of them ([acts.py](acts.py)), and when none will do it writes its own, or reads

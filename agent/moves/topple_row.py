@@ -136,6 +136,14 @@ def topple_row(name="domino", most=5, way=None, swing=-1, knock=False):
             if "on its edge" in str(no):  # it has tipped it over
                 falls, flat = falls + 1, []
                 continue
+            if wide := jaws(0):  # it still holds it, and mustn't let go of it in the row
+                x, y = mm(room(70, *pol(215, way - 30, 0)[:2]))
+                reach(x, y, 70)
+                feel(x, y, 5)
+                jaws(min(wide + 12, 66))
+                reach(x, y, 90)
+                falls, flat = falls + 1, []
+                continue
         if stands:
             k, stuck, seen = k + stands, [], [s for s in seen if s is not d]
             print(f"{k} stand")

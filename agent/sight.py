@@ -129,6 +129,7 @@ class Looks:
         for other, known in self.of.items():
             if not kin(name, other):
                 self.of[other] = known[(known @ look - NEW) / SPREAD < KNOWN]
+        self.of = {other: known for other, known in self.of.items() if len(known)}
         self.add(name, look)
 
     def add(self, name, look):
@@ -280,7 +281,7 @@ class Sight:
         something new. sure: how sure that is (0 to 1). whole: whether it is all in the picture. outline: its edge in there (pixels)."""
         with self.other(im, eye):
             every = [o for o in self.every() if np.hypot(*o["place"][0]) > 70 or o["sure"] > .9]  # nearer is the arm's own foot, and it is never that sure what that is
-        return sorted([lying(*o["place"], o["high"]) | dict(name=o["name"], size=self.size(o["name"]), sure=round(float(o["sure"]), 2), whole=o["whole"], outline=cv2.approxPolyDP(o["line"], 1.5, True)[:, 0].tolist())
+        return sorted([lying(*o["place"], o["high"]) | dict(name=o["name"], size=self.size(o["name"]), sure=round(float(o["sure"]), 2), whole=o["whole"], soft=bool(self.met.get(o["name"], {}).get("soft")), outline=cv2.approxPolyDP(o["line"], 1.5, True)[:, 0].tolist())
                        for o in every], key=lambda o: np.hypot(o["x"], o["y"]))
 
     def wider(self, im, eye, name):

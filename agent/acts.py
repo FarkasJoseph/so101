@@ -82,14 +82,19 @@ def hold(n, how="across"):
     except RuntimeError as no:
         raise RuntimeError(f"{no}" + f". So far out pull({n}) helps: it brings it nearer first" * bool(np.hypot(one["x"], one["y"]) > 305))
     want = one["long"] if how == "ends" else one["wide"]
-    things = things if read > want - 12 else things[:1]  # it has lost the others
+    if read <= want - 12 and len(things) > 1:  # it has lost the others
+        several, things, one, want, desk.near = several[:1], things[:1], things[0], things[0]["long" if how == "ends" else "wide"], None
+        print(f"only has one of them, and takes it for number {several[0]}. The others still lie on the desk")
     shut = np.radians(hands.held.turn)
-    slid = (hands.grasp(hands.at())[0][:2] - (one["x"], one["y"])) @ (-np.sin(shut), np.cos(shut))  # it may have hold of it beside its middle
+    askew = ((0 if how == "ends" else 90) - one["turn"] + hands.held.turn + 90) % 180 - 90
+    if abs(askew) < 12 or abs(read - want) > 5:
+        askew = 0  # else the jaws have turned it as they closed, until its sides lay flat against them
+    slid = (hands.grasp(hands.taken)[0][:2] - (one["x"], one["y"])) @ (-np.sin(shut), np.cos(shut))  # they may have hold of it beside its middle
     turned = lambda dx, dy: (dx * np.cos(shut) + dy * np.sin(shut), dy * np.cos(shut) - dx * np.sin(shut) - slid)
-    desk.held = [desk.things[k] | dict(rel=t["turn"] - hands.held.turn, off=turned(t["x"] - one["x"], t["y"] - one["y"])) for k, t in zip(several, things)]
+    desk.held = [desk.things[k] | dict(rel=t["turn"] - hands.held.turn + askew, off=turned(t["x"] - one["x"], t["y"] - one["y"])) for k, t in zip(several, things)]
     for k in several:
         del desk.things[k]
-    print(f"holds number {n}, {read} mm wide between the jaws" + f". It should be {want:.0f} there, so it may be something else, or only a part of it" * (abs(read - want) > 5))
+    print(f"holds number {' and '.join(map(str, several))}, {read} mm wide between the jaws" + f". It should be {want:.0f} there, so it may be something else, or only a part of it" * (abs(read - want) > 5))
 
 
 def lay(x, y, turn=0):
@@ -260,10 +265,11 @@ def leave(by_hand=False):  # lets go of what stands there. by_hand: whatever a s
     try:
         stands = leave_standing(**{k: v for k, v in up.items() if k != "n"}, by_hand=by_hand)
     finally:
-        if not hands.held:
+        if not hands.held:  # so it stands there, until something says otherwise: this may have been broken off
             desk.held = []
-    if stands:
-        desk.things[n] = {k: v for k, v in t.items() if k not in ("rel", "off", "up")} | dict(x=x, y=y, turn=bearing(x, y) + 90, stands=True, whole=True, beside=[])
+            desk.things[n] = {k: v for k, v in t.items() if k not in ("rel", "off", "up")} | dict(x=x, y=y, turn=bearing(x, y) + 90, stands=True, whole=True, beside=[])
+    if not stands:
+        del desk.things[n]
     survey()  # the hand is still over there
     if not stands:
         fell = [float(np.hypot(o["x"], o["y"]) - np.hypot(x, y)) for o in desk.things.values() if o["name"] == t["name"] and not o.get("stands") and np.hypot(o["x"] - x, o["y"] - y) < 60]

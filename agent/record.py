@@ -65,9 +65,15 @@ class Desk:
 
     def saw(self, found, bare, eye):
         """found: what a look shows, as names.all_round() says it. bare(places): whether the desk is bare there, None if that can't be seen. eye: what looked."""
-        for cup in [f for f in found if f.get("open")]:  # first, for what lies in it
-            was = [n for n, t in self.things.items() if t["name"] == cup["name"]]
-            n = min(was, key=lambda n: apart(self.things[n], cup), default=None) or self.add({})
+        cups, was = [f for f in found if f.get("open")], {}  # first, for what lies in them
+        for _, n, i in sorted((apart(t, cup), n, i) for n, t in self.things.items() for i, cup in enumerate(cups) if t["name"] == cup["name"]):
+            if n not in was.values() and i not in was:
+                was[i] = n
+        for n, t in [*self.things.items()]:
+            if t.get("open") and n not in was.values() and any(t["name"] == cup["name"] for cup in cups) and bare([(t["x"], t["y"])])[0]:
+                del self.things[n]
+        for i, cup in enumerate(cups):
+            n = was.get(i) or self.add({})
             self.things[n] = {**self.things[n], **cup, "holds": 0}
         inside = {}
         for f in found:

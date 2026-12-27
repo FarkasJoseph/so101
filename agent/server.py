@@ -627,7 +627,7 @@ class Robot:
             self.bumps = 0
             return done
         except Refused as e:
-            self.say(f"{e}.")
+            self.say(f"{e}. The program ended there.")
         except Bumped as e:
             self.stuck, self.bumps, self.out = self.stuck + 1, self.bumps + 1, None
             self.halted = self.halted or not self.sim and (not self.args.alone or self.bumps > 3)  # somebody may be reaching in
@@ -1014,6 +1014,7 @@ class Robot:
             (a, b, up, spot), thing = todo, self.names.took.thing
             after = then and f"{down(*then)}, and look whether that is right"
             self.aim(f"take the {name}", self.pixel(*a), self.pixel(*b), shapes=[(name, self.names.line(thing.seen))], then=after)
+            self.cool(grip=True)
             if self.args.ask and self.changed():  # while it waited for the button
                 self.fresh()
                 todo = self.plan(name, at, then, turn)
@@ -1289,7 +1290,9 @@ class Robot:
             names = self.fresh()
             eye, found, bare = self.eye, names.all_round(self.last, self.eye), lambda places: [bool(names.bare[cell(*p)]) for p in places]
             for f in filter(self.opens, found):  # its rim seems to be further away than its foot, so that says best where it is
-                high, wide, long = sorted(names.size(f["name"]) or (f["high"], f["wide"], f["wide"]))
+                high, wide, long = sorted(names.size(f["name"]) or ()) or (f["high"], f["wide"], f["wide"])
+                if long - wide > wide - high:  # its two sides that are alike are the short ones: a tall glass
+                    high, wide, long = long, high, wide
                 was = next((t for t in self.desk.things.values() if t.get("open") and t["name"] == f["name"] and np.hypot(t["x"] - f["x"], t["y"] - f["y"]) < 50), f)
                 at = self.ring(was["x"], was["y"], wide, high)
                 f |= dict(x=at[0] if at else f["x"], y=at[1] if at else f["y"], long=long, wide=wide, high=high, open=True, rim=bool(at))
@@ -1330,10 +1333,16 @@ class Robot:
         sight = np.subtract((x, y), self.side_eye.at[:2])
         if not there and abs(sight @ (x, y)) > .6 * np.hypot(*sight) * np.hypot(x, y):  # it looks at it half from the front there, and was up to 7 deg off. For whether it stands that's enough
             return None
+        u, v = self.side_eye.pixel((x, y, self.hands.high(x, y)))
+        if not (0 < u < WIDTH and 0 < v < HEIGHT):
+            return None
         pictures = []
         for _ in range(2):
             self.wait(.2)  # the first one has to be from now, not from when it still moved
-            pictures.append(self.side.now())
+            try:
+                pictures.append(self.side.now())
+            except OSError:  # it has stopped
+                return None
         deg, sure = eyes.lean(pictures, self.side_eye, (x, y), wide, high, z - 5 if there else z - self.hands.high(x, y) - 10)
         return deg if sure > (1.3 if there else 1.15) or there and abs(deg) > 8 else None  # on 59 films of dominoes in its jaws that said something about 53, and nine in
         # ten of those were within 3 deg. Of those it had let go it knew 33 of 35 that stood, and took none of 18 that fell for one: where nothing stands it finds edges far from upright
@@ -1392,7 +1401,7 @@ class Robot:
 
     def shots(self):
         """The newest picture of each camera: above the desk, on the wrist, and at the side."""
-        return [w and w.im for w in (*self.webcams, self.side)]
+        return [w.im if w else None for w in (*self.webcams, self.side)]
 
     def ring(self, x, y, wide=91, high=77):
         kin, at = self.hands.kin, self.hands.at()
@@ -1629,6 +1638,8 @@ class Robot:
 
     def learnt(self, skill, thing):
         """Whether there is a small model like vla/touch.py's that has learnt that with things of that size, and as far out as the hand is now."""
+        if getattr(self.side, "at", np.inf) < time.monotonic() - 2:  # it looks through that camera, which has stopped
+            return False
         sizes, out = getattr(self.small, "sizes", {}), getattr(self.small, "out", {}).get(skill.split()[0], (1, 0))
         return out[0] <= np.hypot(*self.hands.tip()[:2]) <= out[1] and all(a <= thing[side] <= b for side, (a, b) in sizes.items())
 
@@ -1637,6 +1648,8 @@ class Robot:
         then. None: nothing has moved, because it hasn't learnt that."""
         if not self.learnt(skill, thing):
             return None
+        if skill != "stand":
+            self.cool(grip=True)
         self.hands.run(alongside(self.small.do(skill, self.say, [thing[side] for side in self.small.sizes]), self.mind(None, None, -np.inf)))
         return round(self.hands.width()) if self.hands.holding() else 0
 
@@ -1817,6 +1830,8 @@ def main():
     args = ap.parse_args()
     if args.real and args.policy and None in (args.camera, args.wrist):
         ap.error("--policy looks through two cameras: say which with --camera and --wrist")
+    if args.real and args.policy and (args.policy / "touch.pt").exists() and args.side is None:
+        ap.error("that model looks through the camera at the side: say which with --side")
     if args.real and args.fast:
         ap.error("--fast is only for the simulated arm")
     args.ask = args.real if args.ask is None else args.ask

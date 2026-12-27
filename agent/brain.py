@@ -1,6 +1,6 @@
 """The arm's brain. It sees, it remembers, and it chooses every single move.
 
-    uv run --project vla agent/server.py --names     a simulated arm, or with --real and --camera yours
+    uv run --project vla agent/server.py --real --names --camera USB --wrist Innomaker --side LifeCam --alone     your arm: see README.md
     uv run agent/brain.py "stand the dominoes up in a row and knock them over"
     uv run agent/brain.py --stay                      goes on for good, and does what you say to agent/ears.py
 
@@ -94,6 +94,8 @@ class Mind:
             for line in self.p.stdout:
                 said = json.loads(line)
                 if said["type"] == "result":
+                    if said.get("is_error"):
+                        raise RuntimeError(said.get("result") or "Claude couldn't answer")
                     self.size = sum(said.get("usage", {}).get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
                     return said.get("result") or ""
             raise RuntimeError("Claude has ended")
@@ -154,21 +156,23 @@ class Brain:
 
     async def listen(self):
         """Has the person said something, or stopped the arm?"""
+        stopped = False
         while not self.over:
-            seen = json.loads((await self.arm.call_tool("glance", dict(pictures=False))).content[0].text)
+            was, seen = stopped, json.loads((await self.arm.call_tool("glance", dict(pictures=False))).content[0].text)
+            stopped = seen["stopped"]
             for when, words in seen["orders"]:
                 if when > max(self.began, self.heard):
                     self.next, self.instead = [], []
                     self.note("heard", words=words)
                     self.heard, self.valid, self.stopped, self.done = when, time.time(), False, False
                     self.tell(f"The person says: {words}")
-            if seen["stopped"] and not self.stopped:
+            if stopped and not was:  # what the person has said since counts more, though the arm itself still waits for its button then
                 self.stopped, self.next, self.instead, self.valid = True, [], [], time.time()
                 self.note("halt", why="somebody has stopped the arm. It waits for what they say")
                 self.tell("The person has pressed the stop key.")
                 if self.aloud:
                     self.aloud("Stopped. What now?")
-            elif self.stopped and not seen["stopped"]:
+            elif self.stopped and not stopped:
                 self.stopped = False
                 self.tell("The person has let the arm go on.")
             await asyncio.sleep(.3)
@@ -240,6 +244,7 @@ class Brain:
         except Exception as no:
             self.note("lost", why=repr(no)[:200])
             self.mind.end()
+            await asyncio.sleep(2)  # or, if that goes on, it would start one Claude after the other
             self.mind = self.wake()
             self.news.set()
             return
@@ -273,7 +278,7 @@ class Brain:
         text, *own = (await self.arm.call_tool("act", dict(program=move))).content[:-1]  # the last one is of the desk, and it gets a newer one
         said = text.text
         broke = "something else is wanted" in said or "Somebody stopped" in said
-        failed = "The program ended there" in said or "ran into something" in said
+        failed = any(words in said for words in ("The program ended there", "ran into something", "The next program first", "Lost the arm"))
         came, sheets = ("BROKEN OFF: " if broke else "FAILED: " if failed else "worked: ") + said[:6000], [*own]
         shown = f"\nThe {len(own)} pictures that it has taken come first." * bool(own)
         if not move.startswith(("see(", "name(")):
