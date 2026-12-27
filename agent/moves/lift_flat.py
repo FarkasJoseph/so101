@@ -35,6 +35,7 @@ def lift_flat(thing, others=(), across_long=(False, True)):
             continue
         jaws(wide)  # before it goes there: the place is that of the middle between the fingers
         try:
+            reach(*m, 90, tilt, roll)  # it has to get up there again with it
             reach(*m, 60, tilt, roll)
             break
         except Exception:  # out of reach like that

@@ -72,6 +72,8 @@ class Desk:
 
         def flat(t, f):
             """Is that outline as large as this thing is when it lies? What stands can also look as long as that, from the side."""
+            if np.allclose(t.get("told", 1e9), (f["x"], f["y"], f["long"]), atol=10):  # that one stands, as somebody has said
+                return False
             looks = t["high"] + t["long"] * apart(t, dict(x=eye.at[0], y=eye.at[1])) / max(eye.at[2] - t["long"], 1)
             return f["whole"] and .8 < f["long"] / t["long"] < 1.15 and .75 < f["wide"] / t["wide"] < 1.2 and abs(f["long"] - looks) > 8
         feet = sorted((apart(where := foot(f, t, eye.at), t), n, i, where) for n, t in up.items() for i, f in enumerate(found) if f["whole"] and not flat(t, f))
@@ -100,12 +102,22 @@ class Desk:
         for i, f in enumerate(found):
             if i not in same.values() and not any(apart(t, f) < 20 for t in self.things.values() if t.get("stands")):
                 size = sorted(f.get("size") or ())  # of such a thing, if that is known: seen whole and much shorter than it is long, it can only stand
-                self.add(f if not size or not f["whole"] or f["long"] > .8 * size[2] or f["wide"] > 1.3 * size[1] else
-                         (t := f | dict(long=size[2], wide=size[1], high=size[0])) | foot(f, t, eye.at) | dict(stands=True))
+                self.add(f if not size or not f["whole"] or f["long"] > .8 * size[2] or f["wide"] > 1.3 * size[1] else self.upright(f, eye))
         gone = [n for n in lay if n not in same]
         for n, is_bare in zip(gone, bare([(lay[n]["x"], lay[n]["y"]) for n in gone]) if gone else []):
             if is_bare:
                 del self.things[n]
+
+    def upright(self, f, eye):
+        """What stands there, by its outline f as if it were flat."""
+        high, wide, long = sorted(f.get("size") or (f["high"], f["wide"], f["long"]))
+        t = f | dict(long=long, wide=wide, high=high)
+        return t | foot(f, t, eye.at) | dict(stands=True)
+
+    def told(self, n, stands, eye):
+        """Somebody who sees it says whether number n stands."""
+        t = self.things[n]
+        self.things[n] = self.upright(t, eye) | dict(told=(t["x"], t["y"], t["long"])) if stands else {k: v for k, v in t.items() if k not in ("stands", "told")} | dict(whole=False)
 
     def text(self):
         """One line for each, for somebody who has to choose among them."""
@@ -115,7 +127,7 @@ class Desk:
                         and cv2.rotatedRectangleIntersection(box(t, 5), box(o, 5))[0]]
             how = f"open, {t['wide']:.0f} wide, {t['high']:.0f} high" + f", in it at least {t['holds']}" * bool(t.get("holds")) if t.get("open") else "stands on its end" if t.get("stands") else \
                 f"lies, {t['long']:.0f} x {t['wide']:.0f}, turn {t['turn']:.0f}" + ", touches " * bool(touching) + " and ".join(map(str, touching)) + ", only partly seen" * (not t["whole"])
-            lines.append(f"{n}: {t['name'] or 'something unknown'}{'?' * (t.get('sure', 1) < .8)} at ({t['x']:.0f}, {t['y']:.0f}), {how}")
+            lines.append(f"{n}: {t['name'] or 'something unknown'}{'?' * (t.get('sure', 1) < .8)} at ({t['x']:.0f}, {t['y']:.0f}), {np.hypot(t['x'], t['y']):.0f} out, {how}")
         return "\n".join(lines) or "nothing that it knows of"
 
     def draw(self, im, eye):

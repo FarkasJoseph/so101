@@ -398,6 +398,7 @@ class Robot:
                 self.small = Policy(args.policy, self.hands, self.camera, self.wrist)
         self.orders, self.stopped_at, self.glanced = [], 0, 0  # what somebody has said to it, and when. When they have stopped it last, and when brain.py has last looked
         self.desk, self.heard, self.seer = Desk(), overhear(bus), copy.copy(kin)  # for brain.py: what lies there, and the arm's angles and maths for another thread
+        self.hands.standing = self.standing
         self.seer.d, self.side = mujoco.MjData(kin.m), getattr(args, "side", None) is not None and Webcam(args.side)
         beside = self.file.with_name("side.json")  # where that camera stands, if somebody has worked it out
         self.side_eye = eyes.Eye(*json.loads(beside.read_text()).values()) if self.side and beside.exists() else None
@@ -655,7 +656,7 @@ class Robot:
                 exec(compile(f.read_text("utf-8"), f.name, "exec"), world)
                 world[f.stem] = self.kept(world[f.stem])
             if stay:
-                world |= dict(desk=self.desk, survey=self.once_there(self.survey), named=self.once_there(self.named), hands=self.hands)
+                world |= dict(desk=self.desk, survey=self.once_there(self.survey), named=self.once_there(self.named), carried=self.once_there(self.carried), leans=self.once_there(self.leans), hands=self.hands)
                 exec(compile((HERE / "acts.py").read_text("utf-8"), "acts.py", "exec"), world)
         if self.typist:
             world["write"] = self.write
@@ -1204,10 +1205,10 @@ class Robot:
 
     def code(self, skill):
         """The source of a function that a program has defined, or of a move that it knows."""
-        kept = self.moves / f"{skill.__name__}.py"
-        if skill.__name__ not in self.defined and not kept.exists():
+        kept, acts = self.moves / f"{skill.__name__}.py", definitions((HERE / "acts.py").read_text("utf-8"))
+        if skill.__name__ not in self.defined | acts and not kept.exists():
             raise Refused(f"there is no source of {skill.__name__}(): it is built in")
-        return self.defined.get(skill.__name__) or kept.read_text("utf-8")
+        return self.defined.get(skill.__name__) or acts.get(skill.__name__) or kept.read_text("utf-8")
 
     def change(self, skill, old, new):
         """The same with another piece in place of one. A move that it knows stays as it was in its file, until keep()."""
@@ -1279,6 +1280,15 @@ class Robot:
                     del self.desk.things[n]
         self.desk.saw([f for f in found if np.hypot(f["x"], f["y"]) < FAR], bare, eye)
 
+    def standing(self):
+        """What the hand could knock over, for Hands.knocks()."""
+        size = lambda t: (t["wide"], t["wide"], t["high"], True) if t.get("open") else (t["wide"], t["high"], t["long"], False)
+        things = {n: (t["x"], t["y"], self.hands.high(t["x"], t["y"]), t["turn"], *size(t)) for n, t in [*self.desk.things.items()] if t.get("open") or t.get("stands")}
+        if not self.desk.held or not self.hands.held:
+            return things, None
+        t = self.desk.held[0]
+        return things, ((t["wide"], t["long"]) if abs(t["rel"] % 180 - 90) < 45 else (t["long"], t["wide"])) + (t["high"], t["off"][1])
+
     def opens(self, f):
         return bool(f["name"]) and not OPEN.isdisjoint(f["name"].split())
 
@@ -1288,8 +1298,24 @@ class Robot:
         with self.names.other(im, eye):
             self.names.called(name, eye.pixel([x, y, self.hands.high(x, y) + 6]))
 
-    def glance(self):
+    def leans(self, wide, high):
+        """How far the top of what it holds upright leans towards the arm (deg), by the camera at the side. wide, high: how large that is across the jaws' way out and along it (mm).
+        None if there is no such camera, or it can't be told."""
+        if not self.side_eye:
+            return None
+        pictures = []
+        for _ in range(2):
+            self.wait(.2)  # the first one has to be from now, not from when it still moved
+            pictures.append(self.side.now())
+        x, y, z = self.hands.grasp(arm.read_arm(self.bus))[0]
+        deg, sure = eyes.lean(pictures, self.side_eye, (x, y), wide, high, z - self.hands.high(x, y) - 10)
+        return deg if sure > 1.15 else None  # on 59 films of dominoes in its jaws that said something about 4 in 5, and was never more than 5 deg off
+
+    def glance(self, pictures=True):
         """What it believes and does, and the newest pictures with that drawn on them. For another thread: it asks neither the servos nor the arm's own maths."""
+        said = dict(orders=self.orders, stopped=self.halted, desk=self.desk.text(), learnt=self.notebook(), holds=(" and ".join((t["name"] or "something") + ", upright on the desk" * bool(t.get("up")) for t in self.desk.held) or "something") * bool(self.hands.held), said=[*self.said])
+        if not pictures:
+            return [json.dumps(said)]
         when, self.glanced = self.taken(), time.time()
         q, self.seer.offsets = min([*self.past], key=lambda p: abs(p[0] - when))[1], self.hands.kin.offsets
         tip = self.seer.fk(q)[0].copy()
@@ -1297,7 +1323,6 @@ class Robot:
         shots = self.shots()
         views = [(im, eye) for im, eye in zip(shots, (self.eye, wrist, None)) if im is not None]
         near = [im for im in [self.side_eye and eyes.close_up(shots[2], self.side_eye, tip)] if im is not None]
-        said = dict(orders=self.orders, stopped=self.halted, desk=self.desk.text(), learnt=self.notebook(), holds=(" and ".join((t["name"] or "something") + ", upright on the desk" * bool(t.get("up")) for t in self.desk.held) or "something") * bool(self.hands.held), said=[*self.said])
         return [json.dumps(said), *[jpeg(cv2.resize(self.desk.draw(im, eye) if eye else im, (768, 432), interpolation=cv2.INTER_AREA), 80) for im, eye in views], *[jpeg(im, 85) for im in near]]
 
     def film(self):
@@ -1620,9 +1645,9 @@ def serve(robot, pool):
             return await on_arm(robot.act, program)
 
         @mcp.tool()
-        async def glance():
+        async def glance(pictures: bool = True):
             """For brain.py, at any time, also while a program runs: what the arm believes and does, and the newest pictures with that drawn on them."""
-            return robot.glance()
+            return robot.glance(pictures)
 
         @mcp.tool()
         async def replay():

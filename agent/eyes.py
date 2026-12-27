@@ -122,6 +122,37 @@ def close_up(im, eye, tip):
     return im
 
 
+def lean(pictures, eye, foot, wide, high, top):
+    """How far something upright leans: its top towards the arm (deg), and how sure that is (1: not at all). By the edges on its two sides, in pictures by the side camera that show
+    the same. foot: where the middle of its foot should be (x, y mm). wide, high: its size across the way out from the arm and along it. top: how high it can be seen (mm)."""
+    x, y = foot
+    out, tall = np.array([x, y, 0]) / np.hypot(x, y), np.linspace(4, top, 18)[:, None]
+    beside, base, degs = np.array([-out[1], out[0], 0]), np.array([x, y, level(eye.desk, x, y)]), np.arange(-26, 27)
+    sides = []
+    for a in np.radians(degs):
+        up, along = np.array([0, 0, np.cos(a)]) - np.sin(a) * out, np.array([0, 0, np.sin(a)]) + np.cos(a) * out
+        four = np.array([eye.pixel(base + i * high / 2 * along + j * wide / 2 * beside + tall * up) for i in (-1, 1) for j in (-1, 1)])
+        sides.append(four[np.argsort(four[:, :, 0].mean(1))[[-1, 0]]])  # what is furthest to the right and to the left of the box in that picture
+    sides = np.array(sides)
+    corner = np.maximum(np.floor(sides.min((0, 1, 2)) - 24), 0).astype(int)
+    end = np.ceil(sides.max((0, 1, 2)) + 24).astype(int)
+    off = np.stack(np.meshgrid(np.arange(-16, 17, 2), np.arange(-8, 9, 4), indexing="ij"), -1)  # pixels: it is never quite where it should be
+    at = np.float32(sides[:, :, None, None] + off[:, :, None] - corner)  # by lean, side, that, and height
+    fits = 0
+    for im in pictures:
+        lab = cv2.cvtColor(np.float32(cv2.GaussianBlur(im[corner[1]:end[1], corner[0]:end[0]], (0, 0), 1.2)) / 255, cv2.COLOR_BGR2LAB)
+        steps = np.clip(np.dstack([cv2.Sobel(lab[..., c], cv2.CV_32F, 1, 0, ksize=3) / 8 * k for c, k in enumerate((1, 1.2, 1.2))]), -6, 6)
+        seen = cv2.remap(steps, at.reshape(-1, len(tall), 2), None, cv2.INTER_LINEAR).reshape(*at.shape[:-2], 3, len(tall) // 3, 3).mean(-2)  # of each third of its height
+        def side(k, sign):  # there it gets darker, or brighter, all along the edge
+            one = np.maximum(sign * seen[:, k, ..., 0], 0) + np.linalg.norm(seen[:, k, ..., 1:], axis=-1) / 2
+            return .6 * one.min(-1) + .4 * one.mean(-1)
+        fits = fits + np.maximum(*[side(0, -s) + side(1, s) / 2 for s in (1, -1)])  # it is brighter than what is behind it, or darker
+    best = fits.max((1, 2))
+    k = int(best.argmax())
+    a, b, c = best[[max(k - 1, 0), k, min(k + 1, len(best) - 1)]]
+    return float(degs[k] + (.5 * (a - c) / (a - 2 * b + c) if a - 2 * b + c < 0 else 0)), float(b / max(best[abs(degs - degs[k]) > 5].max(), 1e-6))
+
+
 def sheet(pictures, times, near=False):
     """Six pictures by the same camera on one sheet, in time from left to right, three in a row, each with its time (s). near: only the part around what moves at first."""
     h, w = pictures[0].shape[:2]
