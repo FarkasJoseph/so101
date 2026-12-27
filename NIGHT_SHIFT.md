@@ -35,6 +35,12 @@ Until 03:00 on the real arm, after that in simulation only.
   pictures of flat ones it was wrong 16 times. Now it counts the measured height too, and gets all 69 right.
 - **The arm looks once more from right above before it grips,** goes round what stands on the desk, and measures with the camera at the side how far a domino leans before
   it lets go.
+- **The whole job works at three of three desks that fail like the real one.** Pour the cup out, stand five dominoes up, knock them over, put everything back with the eraser on top:
+  595, 497 and 376 s, with 6, 5 and 1 moves that failed on the way. The brain put each of them right by itself.
+- **The gripper stays cooler.** It squeezes hard for 1.5 s, where it was up to 5. In a row of stand-ups that would have peaked at 48 degrees and not at 55, and at 55 it has to pause.
+- **The list no longer learns "domino, stands on its end" as the name of a thing.** The brain had corrected the list with those words, and from then on some flat dominoes were
+  called that. On 23 real pictures of that night everything that is whole in the picture has its right name now, before that one domino each in 2 of them had a wrong one. What lies
+  closer than 7 cm to the arm's foot gets on the list too.
 
 **Not tried on the real arm yet:** all of this. The first thing there is a minute of looks and some twenty grips by themselves, to see whether the hand's tilt is right.
 
