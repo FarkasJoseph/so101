@@ -14,8 +14,10 @@ The first time it fetches the speech model, 660 MB. The sound stays on this PC, 
 import argparse
 import asyncio
 import ctypes
+import os
 import queue
 import re
+import signal
 import time
 import wave
 from collections import deque
@@ -132,23 +134,27 @@ async def main():
         said = pieces(blocks(args), speech)
         print("Hold F8 and say what the arm should do" + ', or say "Robot, ..."' * args.open, flush=True)
     named = 0  # when somebody has said "Robot", and nothing more yet
-    async with Client(f"http://127.0.0.1:{args.port}/mcp") as arm:
-        while piece := await asyncio.to_thread(next, said, None):
-            sound, key = piece
-            began = time.time() - len(sound) / 2 / RATE - (0 if key else .7)  # a stop that came after that counts more
-            words = HUM.sub("", write_down(ears, sound)).strip()
-            called = CALLED.match(words)
-            order, meant = called[1] if called else words, called or key or began - named < 5
-            print(f"{time.strftime('%H:%M:%S')}  {words}" + "  (not for the arm)" * (not meant), flush=True)
-            if STOP.fullmatch(words):
-                await arm.call_tool("stop", {})
-            elif order and meant:
-                await arm.call_tool("order", dict(words=order, at=began))
-            named = time.time() if called and not order else 0
+
+    async def tell(tool, **what):
+        try:
+            async with Client(f"http://127.0.0.1:{args.port}/mcp") as arm:  # each time anew: its server may have started again meanwhile
+                await arm.call_tool(tool, what)
+        except Exception as no:
+            print(f"The arm didn't hear that: {no!r}"[:200], flush=True)
+    while piece := await asyncio.to_thread(next, said, None):
+        sound, key = piece
+        began = time.time() - len(sound) / 2 / RATE - (0 if key else .7)  # a stop that came after that counts more
+        words = HUM.sub("", write_down(ears, sound)).strip()
+        called = CALLED.match(words)
+        order, meant = called[1] if called else words, called or key or began - named < 5
+        print(f"{time.strftime('%H:%M:%S')}  {words}" + "  (not for the arm)" * (not meant), flush=True)
+        if STOP.fullmatch(words):
+            await tell("stop")
+        elif order and meant:
+            await tell("order", words=order, at=began)
+        named = time.time() if called and not order else 0
 
 
 if __name__ == "__main__":
-    try:
-        asyncio.run(main())
-    except KeyboardInterrupt:
-        pass
+    signal.signal(signal.SIGINT, lambda *_: os._exit(0))  # or it would wait for the microphone's next piece first
+    asyncio.run(main())
