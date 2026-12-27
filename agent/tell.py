@@ -13,6 +13,7 @@ import time
 import cv2
 import numpy as np
 
+from record import edge
 from typist import KEYS, SHIFTED
 
 PAGE = int(os.environ.get("LIVE_PORT", 8020))
@@ -53,7 +54,9 @@ def layout(robot):
     """What hardly ever changes."""
     t, kin = robot.typist, robot.hands.kin
     return dict(real=not robot.sim, blind=robot.blind, names=bool(robot.names), camera=None if robot.sim else robot.args.camera, port=robot.args.port, url=robot.sim and robot.page.view.url,
-                program=robot.program[:20000], offsets=kin.offsets, origin=kin.origin, keys=KEYS, signs=SHIFTED, at=t and t.at)
+                program=robot.program[:20000], offsets=kin.offsets, origin=kin.origin, keys=KEYS, signs=SHIFTED, at=t and t.at,
+                desk=[[n, thing["name"], robot.eye.pixel(edge(thing))] for n, thing in [*robot.desk.things.items()]] if robot.eye else [],  # brain.py's list, and where that is in the picture
+                notes=robot.notebook().splitlines())
 
 
 def cut(line, most):
@@ -64,7 +67,7 @@ def cut(line, most):
 def state(robot, heard, thread):
     h, t, page = robot.hands, robot.typist, robot.page
     busy, line = at_line(thread)
-    s = dict(real=not robot.sim, brain=time.time() - robot.glanced < 30, up=robot.bus.is_connected, busy=busy, line=line, stopped=h.stopped, bumped=robot.stuck > 0 and robot.halted, alone=robot.args.alone,
+    s = dict(real=not robot.sim, brain=time.time() - robot.glanced < 5, up=robot.bus.is_connected, busy=busy, line=line, stopped=h.stopped, bumped=robot.stuck > 0 and robot.halted, alone=robot.args.alone,
              button=(page.offer or [None])[0], said=[cut(line, 500) for line in robot.said[-40:]], heard=heard,
              run=robot.steps[0][0], facts=robot.facts, then=robot.then, holds=bool(h.held),  # and the last steps: the page has the ones before that
              steps=[[since, what, [cut(line, 300) for line in said[-8:]]] for since, what, said in robot.steps[-12:]])

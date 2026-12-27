@@ -160,6 +160,84 @@ body { --is: var(--now); }
 .code q { quotes: none; color: #d9b98a; }
 .code i { font-style: normal; color: var(--dim); }
 
+/* while brain.py is at the arm: in large words what it sees, what the arm does and what comes next. Beside the pictures what came of each move so far */
+body:not(.brain) :is(#strip, #mind, #past), .brain :is(#layers, #how) { display: none; }
+.brain aside { grid-template-columns: min(66% - 16px, (100dvh - 480px) * 8 / 9 - 16px) 0 minmax(0, 1fr); }  /* the pictures leave 430 px for the words */
+#mind { grid-row: 4; align-self: stretch; padding: 4px; overflow: hidden auto; }
+#mind h2 { display: flex; gap: 14px; align-items: baseline; min-height: 26px; white-space: nowrap; font-size: 15px; font-weight: 400; color: var(--dim); }
+#mind p + h2 { margin-top: 2.4dvh; }
+#mind h2 time { margin-left: auto; font-size: 17px; }
+#mind p { overflow-wrap: anywhere; }
+#mind :is(p:empty, h2:has(+ :is(p, ol):empty)) { display: none; }
+#sees, #next { font-size: clamp(18px, 2.6dvh, 28px); line-height: 1.3; }
+#next li + li { font-size: .75em; color: var(--mid); }
+#mind #sees:not(:empty) { min-height: 2lh; }  /* or all below it would jump with every other look */
+#does { font-size: clamp(24px, 3.8dvh, 42px); line-height: 1.2; font-weight: 600; }
+#why, #else { font-size: clamp(15px, 1.95dvh, 21px); color: var(--mid); }
+#mind #else { display: block; min-height: 1lh; color: var(--dim); }  /* its place stays, so that nothing below it jumps */
+#last, #because { overflow: hidden; text-overflow: ellipsis; }
+#mind .now { color: var(--now); }
+#mind #thinks.now { color: var(--ink); }
+#takes { color: var(--now); }
+#mind .yes { color: var(--go); }
+:is(#mind .no, #last) { color: var(--no); }
+#next s { margin-left: 14px; color: var(--dim); animation: gone 5s forwards; }  /* it has changed its mind */
+@keyframes gone { 60% { opacity: 1; } to { opacity: 0; } }
+#past { grid-area: 1 / 3 / 3 / 4; align-self: stretch; contain: size; overflow: auto; mask: linear-gradient(#000 calc(100% - 40px), transparent); line-height: 1.35; color: var(--mid); }
+#past li { display: grid; grid-template-columns: 22px minmax(0, 1fr); padding: 4px 0; }
+#past small { grid-column: 2; font-size: 14px; color: var(--no); }
+#low[hidden] ~ #mind { grid-row: 1; }  /* a simulated arm has only the camera above the desk */
+#low[hidden] ~ #past { grid-area: 4 / 1 / 5 / 4; }
+:is(#past, #did) .worked::before { content: "✓"; color: var(--go); }
+:is(#past, #did) :is(.failed, .broken, .stopped)::before { content: "✕"; color: var(--no); }
+
+/* and under the desk who did what when, up to now, and what comes next: each thought, and each move of the arm. Below that the newest line of the notebook */
+#strip { display: grid; grid: 22px 20px 36px 22px / 76px minmax(0, 1fr); gap: 6px 0; align-items: center; padding-left: 4px; font-size: 15px; color: var(--dim); }
+#strip b { font-weight: 400; }
+#strip p { grid-column: 2; font-size: 17px; color: var(--mid); }  /* for whoever has never seen it, until somebody says something */
+#strip :is(b, p):nth-of-type(1) { grid-row: 1; }
+#strip :is(b, p):nth-of-type(2) { grid-row: 2; }
+#strip :is(b, p):nth-of-type(3) { grid-row: 3; }
+#strip :is(b, p):nth-of-type(4), #notes { grid-row: 4; }
+#strip.new { grid-template-rows: repeat(4, 25px); }
+#strip:not(.new) p, #strip.new :is(div:first-of-type, span), #strip:has(~ #need:not([hidden])) { display: none; }
+.brain #need { min-height: 118px; }  /* it stands in the strip's place, so that nothing jumps */
+#strip > div:first-of-type { grid-area: 1 / 2 / 4 / 3; align-self: stretch; position: relative; overflow: hidden; container-type: inline-size; }
+#strip > div:first-of-type::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, var(--back), transparent 30px calc(100% - 60px), var(--back)); pointer-events: none; }
+#strip :is(ol, li, i) { position: absolute; }
+#strip ol { left: 64%; will-change: transform; }  /* that is now. live.js moves the rows on */
+#strip > div > div { position: absolute; inset: 0 36% 0 0; overflow: hidden; }  /* what is still going on is cut off there */
+#strip > div > div ol { left: 100%; }
+#strip li { min-width: 4px; white-space: nowrap; }
+#strip :is(li, span) { overflow: hidden; text-overflow: ellipsis; }
+#strip i { left: 64%; top: 0; bottom: 0; border-left: 1px solid var(--dim); }
+#said { top: 0; }
+#strip #said li { max-width: 26ch; padding-left: 8px; line-height: 22px; color: var(--ink); background: var(--back); border-left: 1px solid var(--ink); }
+#thoughts { top: 28px; }
+#thoughts li { height: 20px; padding-left: 5px; border-radius: 6px; font-size: 14px; line-height: 20px; color: var(--ink); background: #5b564f; }
+#thoughts .now { background: var(--ink); }
+#thoughts .no { background: var(--no); }
+:is(#did, #then) { top: 54px; }
+:is(#did, #then) li { height: 36px; line-height: 34px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); color: var(--mid); }
+#did li { container-type: inline-size; display: flex; }
+#did li::before { margin-left: 8px; }
+#did span, #then li { padding: 0 8px; }
+@container (max-width: 80px) { #did span { display: none; } }  /* a short move has only its mark */
+#did .now { border-color: var(--now); background: #f0b04f1f; color: var(--ink); }
+#did :is(.failed, .broken, .stopped) { border-color: #ff827360; background: #ff82731f; }
+#strip #then { left: calc(64% + 8px); display: flex; gap: 6px; }
+#strip #then li { position: static; border-style: dashed; background: none; }
+#notes { grid-column: 2; display: flex; gap: 16px; align-items: baseline; white-space: nowrap; }
+#notes span { overflow: hidden; text-overflow: ellipsis; color: var(--mid); }
+#notes small { margin-left: auto; font-size: 14px; }
+#notes .new { animation: written 8s; }
+@keyframes written { 0%, 60% { color: var(--now); } }
+.brain #talk .state { display: none; }  /* the large words say that */
+.brain #talk .order > p { color: var(--mid); }
+.brain #talk .order > p:first-child::before { content: "“"; color: inherit; }
+.brain #talk .order > p:first-child::after { content: "”"; }
+.brain #talk li:nth-last-child(1 of .order) > p:first-child { font-size: 22px; line-height: 1.35; color: var(--ink); }
+
 /* the joints, and what is sent to the servos */
 #more { padding: 0 4px; color: var(--mid); font-size: 14px; }
 #joints { display: grid; grid-template-columns: repeat(6, 1fr); padding: 8px 0; }
@@ -193,7 +271,10 @@ body { --is: var(--now); }
   #low { position: absolute; top: 8px; right: 8px; width: 30vw; box-shadow: 0 0 0 2px var(--back); }
   #low:has(i:not(:empty)), #side { display: none; }
   #twin { position: absolute; }
-  #layers, #map, #how, #more { display: none; }
+  #layers, #map, #how, #more, #strip, #past, #mind :is(h2, #next, #else) { display: none; }
+  #mind { padding: 0 10px; }
+  #mind #sees { min-height: 0; }
+  main { order: 1; }  /* below what the brain is at */
   #talk { flex: 1 1 0px; }
   #talk, #box textarea { font-size: 17px; }
   #talk .waits > time:first-of-type { display: flex; justify-content: space-between; align-items: center; white-space: normal; }
@@ -211,6 +292,11 @@ body { --is: var(--now); }
   #go { flex: none; }
   #stop { min-width: 92px; }
   #stop kbd { display: none; }
+}
+@media (max-height: 800px) and (min-width: 901px) and (min-aspect-ratio: 1) {  /* a low window: the two small pictures beside each other */
+  .brain aside { grid-template-columns: calc(50% - 24px) 0 calc(50% - 8px); }
+  .brain #side { grid-area: 1 / 3 / 2 / 4; }
+  .brain #past { display: none; }
 }
 @media (max-height: 560px) and (max-aspect-ratio: 1) { #low, #twin { display: none; } }  /* its keyboard is open */
 @media (max-height: 300px) { #need { flex-direction: row; align-items: center; } }

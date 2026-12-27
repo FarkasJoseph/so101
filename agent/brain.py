@@ -15,9 +15,12 @@ It uses your Claude Code login.
 import argparse
 import ast
 import asyncio
+import contextlib
 import json
+import os
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
 import threading
@@ -29,6 +32,7 @@ from mcp.client import Client
 EVERY = 5  # s: while a move takes longer than that and nothing else happens, it has another look at it
 MOST = 500  # pictures that one conversation can hold. After that it starts a new one, with the story so far in words
 LOG = Path(__file__).parent / "logs" / "brain.jsonl"
+PAGE = "127.0.0.1", int(os.environ.get("LIVE_PORT", 8020)) + 1  # live.py
 BRAIN = """You are the brain of a robot arm at a desk, and the only one who decides. You remember this whole conversation: everything that the arm has done here, how that went and what you thought. As soon as something has happened you are told, mostly while the arm is already at its next move. So you think ahead, and it needn't wait for you.
 
 With each message you see what it is like now: from above the desk, with the arm's base at the top (its left is on the right of that picture); from the wrist, past the two fingers down at the desk; from the side; and, if the fingertips are in that one, a close-up of them between two thin plumb lines. On the first two is drawn what the arm BELIEVES: numbered outlines, yellow for what lies, green for what stands or is open, and white crosses with their place in mm. The arm goes only by that list. Where a thing has no number, or the list says something else than you see, the list is wrong: then have it look with see(x, y), or put that right with name(). An outline that is only off is no reason for that: hold and stand look from near by themselves before they take anything, and stand, topple and pour look again at the end. What the arm hides, you can't judge. Whether it holds something it feels itself, so there go by "In its jaws", unless you see them empty twice.
@@ -116,19 +120,26 @@ def moves_in(said):
 
 
 class Brain:
-    def __init__(self, arm, wake, stay=False, aloud=None):
+    def __init__(self, arm, wake, stay=False, aloud=None, port=8013):
         """wake(): a new Mind."""
         self.arm, self.wake, self.mind, self.stay, self.aloud, self.began = arm, wake, wake(), stay, aloud, time.time()
         self.story, self.told, self.sheets = [], 0, []  # all that has happened, in words, how much of that the mind has been told, and the pictures of what it hasn't
         self.now, self.since, self.next, self.instead = "", time.time(), [], []  # what the arm is at, since when, what comes then, and what if that fails: (move, why)
         self.heard, self.stopped, self.done, self.over = 0, False, False, False  # when the person has last said something, whether they have stopped the arm and said nothing since, whether all is done, and whether nothing comes after that
+        self.port, self.page = port, socket.socket(socket.AF_INET, socket.SOCK_DGRAM)  # of the arm's server, and the way to the arm's page
         self.news, self.valid, self.begun = asyncio.Event(), 0, []  # answers to what was asked before valid count no more. begun: all moves so far, and when they began
 
     def note(self, what, **more):
         line = dict(at=round(time.time(), 2), t=round(time.time() - self.began, 1), what=what, **more)
         with open(LOG, "a", encoding="utf-8") as f:
             f.write(json.dumps(line) + "\n")
+        self.show(**line)
         print(f"{line['t']:6.1f}  {what:5}  " + "  ".join(f"{v}" for v in more.values() if v != ""), flush=True)
+
+    def show(self, **line):
+        """On the arm's page, with the plan as it is now. That is one packet: it waits for nobody, and is lost if there is no page."""
+        with contextlib.suppress(OSError):
+            self.page.sendto(json.dumps(dict(note=line, next=self.next, instead=self.instead, port=self.port)).encode(), PAGE)
 
     def tell(self, words, sheets=()):
         """Something has happened: the mind will be told."""
@@ -142,8 +153,8 @@ class Brain:
             seen = json.loads((await self.arm.call_tool("glance", dict(pictures=False))).content[0].text)
             for when, words in seen["orders"]:
                 if when > max(self.began, self.heard):
-                    self.note("heard", words=words)
                     self.next, self.instead = [], []
+                    self.note("heard", words=words)
                     self.heard, self.valid, self.stopped, self.done = when, time.time(), False, False
                     self.tell(f"The person says: {words}")
             if seen["stopped"] and not self.stopped:
@@ -172,6 +183,7 @@ class Brain:
             if not self.heard or self.stopped or self.done:
                 continue
             asked, at = time.time(), self.now
+            self.show(what="asked", at=asked)
             if not (said := await self.ask()):
                 continue
             moves, instead = moves_in(said["next"])[:4], moves_in(said["else"])[:2]
@@ -190,6 +202,7 @@ class Brain:
                 if moves[:1] == [move]:
                     moves = moves[1:]
             self.next, self.instead, self.done = [(move, said["why"]) for move in moves], [(move, "") for move in instead], said["done"] and not self.now
+            self.show(what="plan", at=time.time(), done=self.done)
             if not said["ok"] and at and self.now == at:
                 self.note("stop", why=said["see"])
                 await self.arm.call_tool("enough", {})
@@ -256,9 +269,10 @@ class Brain:
         if not move.startswith(("see(", "name(")):
             text, *more = (await self.arm.call_tool("replay", {})).content
             shown, sheets = shown + "\nThe sheets of that: " * bool(more) + "; ".join(json.loads(text.text)), sheets + more
-        self.note("came", came=" / ".join(came.splitlines())[:400])
         if failed or broke:
             self.next, self.instead, self.valid = [] if broke else self.instead, [], time.time()  # the plan was for the case that it works
+        line = " / ".join(came.splitlines())
+        self.note("came", came=line[:200] + line[200:][-200:])  # its end says why
         self.now, took, self.since = "", time.time() - self.since, time.time()
         self.tell(f"{move} is over after {took:.0f} s. {came}{shown}", sheets)
 
@@ -267,6 +281,7 @@ class Brain:
         if self.aloud and self.stay:
             self.aloud("I'm listening.")
         self.next = [("see()", "a first look")]  # the mind needs a list to choose from
+        self.show(what="begin", at=self.began)
         others = [asyncio.create_task(self.think()), asyncio.create_task(self.listen())]
         try:
             while not any(o.done() for o in others) and (self.stay or not self.done and time.time() - self.began < most):
@@ -305,7 +320,7 @@ async def main():
         notes = (await arm.call_tool("learnt", dict(write=[], strike=[]))).content[0].text
         system = BRAIN.replace("MOVES", moves).replace("KNOWN", args.known).replace("NOTEBOOK", notes or "(still empty)")
         LOG.parent.mkdir(exist_ok=True)
-        brain = Brain(arm, lambda: Mind(system, args.model, args.effort), args.stay, voice() if args.aloud else None)
+        brain = Brain(arm, lambda: Mind(system, args.model, args.effort), args.stay, voice() if args.aloud else None, args.port)
         if args.order:
             await arm.call_tool("order", dict(words=args.order))  # that also ends an old stop
         await brain.go(args.most)

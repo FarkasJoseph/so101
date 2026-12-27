@@ -106,6 +106,12 @@ the arm in between and how long each took. A click on a line opens all of it: wh
 Opus thought, or the program. What went wrong is red. Click on an earlier order to see its steps again. The joints and what is sent to the
 servos are under **details**.
 
+While `brain.py` is at the arm the page shows that instead, in large words: what the brain sees, what the arm does and why, what it will do if
+that fails, and the next moves. Under the desk runs the last minute: what you said, each thought, and each move, so one sees that it thinks while
+the arm moves. Below that is the newest line of its notebook, and the thought that wrote it has a pencil. Beside the pictures is what came of each
+move so far. Red is what failed, or what the brain broke off. The outlines on the desk are the numbered list that it goes by: filled is what the
+arm is at, dashed what comes next. The mouse over a thought or a move shows the rest of it.
+
 When the page has no link to the server it takes Stop away and says so. Then use F1, or pull the arm's 12 V plug.
 
 Whoever has the page can move the arm, so it only answers this computer, at `localhost`. It has a layout for a phone too, but there you

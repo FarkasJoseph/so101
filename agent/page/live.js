@@ -27,7 +27,7 @@ async function picture(data) {
     const im = await createImageBitmap(new Blob([new Uint8Array(data, 1)], { type: "image/jpeg" })), g = $("canvas", places[place]).getContext("2d", { willReadFrequently: true });
     g.drawImage(im, 0, 0, 1280, 720);  // drawn by the CPU: 300 MB less than by the GPU
     im.close();
-    if (i === 2) aims(g);
+    if (i === 2) (brain ? marks : aims)(g);
   } catch { /* half a picture: the next one is on its way */ }
   busy[i] = false;
 }
@@ -50,6 +50,24 @@ function aims(g) {  // the points that the next move is about, and the thing tha
   for (const [x, y] of points) g.lineTo(x, y);
   for (const [x, y] of points) g.moveTo(x + 6 * k, y), g.arc(x, y, 6 * k, 0, 7);
   stroke(2);
+}
+
+function marks(g) {  // what brain.py's list has on the desk, by its numbers. What the move is about is filled, and what the next one is about dashed
+  const k = 1280 / (g.canvas.clientWidth || 1280), move = brain.moves.at(-1);
+  const about = program => program?.match(/^(?:hold|into|stand|nudge|pull|topple|pour|name|closely)\((\d+|\[[\d, ]+)/)?.[1].match(/\d+/g) ?? [];
+  const now = about(!move?.ended && move?.program), next = about(brain.next[0]?.[1]);
+  g.font = `600 ${14 * k}px "Segoe UI", system-ui, sans-serif`, g.lineJoin = "round";
+  for (const [n, , edge] of last?.state?.desk ?? []) {
+    const [is, comes] = [now, next].map(all => all.includes(`${n}`)), [color, wide] = is ? [NOW, 3] : comes ? [NOW, 2] : ["#f0ece5", 1.3];
+    g.beginPath();
+    for (const p of edge) g.lineTo(...p);
+    g.closePath();
+    if (is) g.fillStyle = `${NOW}40`, g.fill();
+    g.strokeStyle = "#0008", g.lineWidth = (wide + 2) * k, g.stroke();
+    g.setLineDash(comes && !is ? [7 * k, 5 * k] : []), g.strokeStyle = color, g.lineWidth = wide * k, g.stroke(), g.setLineDash([]);
+    const [x, y] = edge.reduce((a, b) => b[0] - b[1] > a[0] - a[1] ? b : a), text = [comes && !is ? `${n} next` : n, x + 6 * k, y + 4 * k];  // at its upper right
+    g.strokeStyle = "#000b", g.lineWidth = 4 * k, g.strokeText(...text), g.fillStyle = color, g.fillText(...text);
+  }
 }
 
 let drawn = "";
@@ -81,7 +99,7 @@ let pressed = 0, needed = "";
 function header({ status: [which, word, todo, order], state: s }) {
   if (which === "stopped") pressed = 0;
   const waited = performance.now() - pressed, deaf = pressed && waited > 1200 && waited < 8000;  // nobody has said that it stopped
-  document.body.className = which + (s && !s.real ? " sim" : "") + (deaf ? " deaf" : "");
+  document.body.className = which + (s && !s.real ? " sim" : "") + (deaf ? " deaf" : "") + (brain ? " brain" : "");
   document.title = `${word} · the arm, live`;
   put($("#state strong"), which !== "late" ? word : s?.real ? "no link: F1 stops it" : "no link just now");
   $("#state a").hidden = !s?.url;
@@ -107,7 +125,7 @@ $("#go").onclick = ({ target }) => {
 };
 document.onmousedown = e => { if (e.target.closest("button, summary")) e.preventDefault(); };
 
-// --- the box: an order for quick.py's three layers, or a text to type ---
+// --- the box: an order for brain.py or quick.py's three layers, or a text to type ---
 
 const box = $("#box textarea"), PLAINER = [[/[\u2018\u2019\u201a\u2032]/g, "'"], [/[\u201c\u201d\u201e\u2033]/g, '"'], [/[\u2010-\u2015\u2212]/g, "-"], [/\u2026/g, "..."], [/\u00a0/g, " "], [/\r\n?/g, "\n"]];
 const types = () => !!last?.state?.typing && (!last.state.names || $("#type").checked);
@@ -127,6 +145,7 @@ function boxed({ state: s, status: [which], busy, awake, asks }) {
   $("#keys").hidden = off || !s.typing || at_it;
   $("#type").parentNode.hidden = $("#layers").hidden = !off && !s.names, $("#moved").parentNode.hidden = !types();
   const say = off ? "the arm's server isn't running" : mute ? "start the server with --names to tell it here what to do" : types() ? "what the arm should type"
+    : brain && !brain.over ? brain.works ? "say what should be different, or what comes next" : "hold F8 and say what it should do, or write it here"
     : awake === false ? "it is waking up: some seconds. You can write already" : asks ? "your answer"
     : busy ? turn()?.parts.at(-1)?.layer === 1 ? "say what should be different, or what comes next" : "what next? That waits until this is done"
     : `tell it what to do${PHONE.matches ? "" : ", like: put the eraser on the note"}`;
@@ -293,6 +312,63 @@ function tick({ now, state: s, awake }) {  // the clocks, what waits, who is at 
   if (at.li) at.li.classList.add("at"), still(at.li.parentNode) && middle(at.li);
 }
 
+// --- while brain.py is at the arm: what it sees and has chosen, what the arm does, and who did what when ---
+
+let brain = null, zero = 0, chosen = {};  // what live.py made of its notes last, when the strip begins, and what stands under "next"
+const ROWS = document.querySelectorAll("#strip ol:not(#then)"), SECOND = 64 / 60, lines = (...all) => all.filter(Boolean).join("\n");
+const all = ({ program, why, note, came }) => lines(program, why, note, came.replaceAll(" / ", "\n"));  // for the mouse
+const small = words => words.replace(/^./, c => c.toLowerCase());
+function bar(from, to, props, ...inside) {  // on the strip, where the last minute has 64 % of the width. What isn't over yet goes on and on, and the now line cuts it off
+  const li = make("li", props, ...inside);
+  li.style.left = `${(from - zero) * SECOND}cqw`;
+  if (to !== undefined) li.style.width = `calc(${((to ?? from + 3600) - from) * SECOND}cqw - 2px)`;
+  return li;
+}
+function fill(ol, what, item) {  // only what is new or has changed: the mouse may be over the others
+  const sums = what.map(one => JSON.stringify(one));
+  for (const li of [...ol.children]) if (!sums.includes(li.sum)) li.remove();
+  what.forEach((one, i) => { if (ol.children[i]?.sum !== sums[i]) ol.insertBefore(Object.assign(item(one), { sum: sums[i] }), ol.children[i] ?? null); });
+  while (ol.children.length > what.length) ol.lastChild.remove();  // the same move can be in a plan twice
+}
+function thought(b) {
+  brain = b;
+  if (!b) return;
+  zero ||= b.latest;
+  $("#strip").className = b.works || b.heard.length ? "" : "new";
+  fill($("#said"), b.heard, ([at, words]) => bar(at, undefined, { textContent: `“${words}”` }));
+  fill($("#thoughts"), b.thoughts, ({ began, ended, sees, why, ok, wrote }) => bar(began, ended, { className: !ended ? "now" : ok ? "" : "no", textContent: wrote && "✎", title: lines(ended && `thought for ${secs(ended - began)}`, sees, why, wrote && `into the notebook: ${wrote}`) }));
+  fill($("#did"), b.moves, move => bar(move.began, move.ended, { className: move.how || "now", title: all(move) }, make("span", { textContent: move.does })));
+  fill($("#then"), b.next, ([textContent]) => make("li", { textContent }));
+  fill($("#past"), b.moves.filter(move => move.ended && (move.note || !move.program.startsWith("see("))).reverse(), move => make("li", { className: move.how, title: all(move) }, move.does, ...move.note ? [make("small", { textContent: move.note })] : []));
+}
+function mind({ now, status: [which, , todo], state }) {
+  if (!brain) return;
+  const { works, done, over, moves, thoughts, next, instead, latest, sees, ok, why, began, ended } = brain, move = moves.at(-1), before = moves.at(-2), runs = move && !move.ended && (!over || state?.busy);
+  const thought = thoughts.at(-1), thinks = thought && !thought.ended, t = which !== "off" && (runs || thinks) ? now : Math.min(now, latest + 5);  // the strip stands still while nobody does anything
+  for (const ol of ROWS) ol.style.transform = `translateX(${(zero - t) * SECOND}cqw)`;
+  const [does, because, kind] = /off|lost|bumped/.test(which) ? [which === "bumped" ? "Stopped" : "Offline", todo || "The arm's server isn't running", "no"]
+    : which === "stopped" ? ["Stopped", "Nothing moves until you say something", "no"]
+    : move?.how === "broken" && (runs || works) ? [`✕ ${move.does}`, "The brain has broken that off", "no"]
+    : runs ? [move.does, move.why, "now"]
+    : done ? ["Done", `${moves.filter(move => move.began >= began).length} moves in ${secs(ended - began)}`, "yes"]
+    : over ? ["Ended", "brain.py isn't running any more", ""]
+    : !works ? ["Waits for you", "Hold F8 and say what it should do, or write it below", ""]
+    : move?.how === "failed" ? [`✕ ${move.does}`, `That didn't work: ${move.note}`, "no"] : ["Waits", "The brain is choosing the next move", ""];
+  put($("#does"), does), $("#does").className = kind, put($("#why"), because);
+  put($("#else"), kind === "now" && instead.length ? `if that fails: ${small(instead.join(", then "))}` : "");
+  put($("#last"), kind === "now" && before?.note ? `another way, after ✕ ${small(before.does)}` : ""), put($("#takes"), kind === "now" ? secs(now - move.began) : "");
+  put($("#sees"), sees), $("#sees").className = ok ? "" : "no";
+  put($("#thinks"), thinks ? `thinking ${secs(now - thought.began)}` : thought && works ? `thought for ${secs(thought.ended - thought.began)}` : ""), $("#thinks").className = thinks ? "now" : "";
+  const plan = works ? next.map(([does]) => does) : [], [first] = plan, at = move?.began, other = first && chosen.first && chosen.first !== first && at === chosen.at;  // it has changed its mind
+  if (works && !first && kind) plan.push(kind === "no" ? "Another way" : thinks ? "It thinks about that" : "First see how this one ends");
+  if (chosen.plan !== `${plan}`) $("#next").replaceChildren(...plan.map((textContent, i) => make("li", { textContent }, ...other && !i ? [make("s", { textContent: chosen.first })] : [])));
+  chosen = { plan: `${plan}`, first, at };
+  put($("#because"), why !== because ? why : "");
+  const notes = state?.notes ?? [], newest = notes.at(-1)?.replace(/^\d+\. /, "") ?? "", was = $("#notes span");
+  if (was.textContent !== newest) was.replaceWith(make("span", { textContent: newest, title: notes.join("\n"), className: was.textContent && "new" }));
+  put($("#notes small"), notes.length ? `${notes.length} line${notes.length > 1 ? "s" : ""}` : "still empty");
+}
+
 const TINT = /("""[^]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(#.*)|\b\w+(?=\()/g;
 function code(text, bad) {  // bad: the line that it ended at
   const lines = [[]], parts = [];
@@ -407,8 +483,9 @@ function connect() {
     const m = JSON.parse(data);
     if (m.webcams) return webcams = m.webcams, missing();
     if (m.talk) return conversation(m.talk);
+    if ("brain" in m) return thought(m.brain);
     last = m, heard = performance.now();
-    header(m), boxed(m), tick(m), missing(), text(m), map(m), outlines(m);
+    header(m), boxed(m), tick(m), mind(m), missing(), text(m), map(m), outlines(m);
     if (!m.state) return;
     if ($("#more").open) details(m);
     const at = m.state.heard.Present_Position;
