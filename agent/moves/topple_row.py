@@ -17,7 +17,11 @@ def topple_row(name="domino", most=5, way=None, swing=-1, knock=False):
             here = [(w, r) for w in range(-24, 31, 3) for r in range(270, 411, 14) if abs(w - v) < 16]
             for p, ok in zip(here, bare([pol(r, w, 0)[:2] for w, r in here])):
                 strip[p] = strip.get(p) or ok
-        every += [dict(d, whole=True, fits=d["wide"] > 22, alone=True) for d in outlines(name) if np.hypot(d["x"], d["y"]) < 185]  # too near the base for that
+        close = [dict(d, whole=True, fits=d["wide"] > 22, alone=True) for d in outlines(name) if np.hypot(d["x"], d["y"]) < 185]  # too near the base for that
+        if hidden := [d for d in close if not d["fits"]]:  # by the arm itself, from the desk's camera
+            reach(*pol(160, np.degrees(np.arctan2(hidden[0]["y"], hidden[0]["x"])), 130))
+            every += [d for d in outlines(name, wrist=True) if np.hypot(d["x"], d["y"]) > 105]
+        every += close
         for d in sorted(every, key=lambda d: (not d["whole"], not d["fits"])):
             if not near(d, seen):
                 seen.append(d)
@@ -152,12 +156,12 @@ def topple_row(name="domino", most=5, way=None, swing=-1, knock=False):
         print(f"{up} may still stand")
     snap(wrist=True)
     print(f"{k - up} of {k} went over")
-    if not up:  # far out it takes things badly, so it draws the whole line nearer
-        jaws(0)
-        for tilt in (50, 60, 70):
-            try:
-                reach(*pol(first + 48, way, 70), tilt)
-                stroke([pol(r, way, z) for r, z in ((first + 48, 70), (first + 48, 4), (first - 42, 4), (first - 42, 70))], tilt=tilt, speed=70)
-                break
-            except Exception as no:
-                print(no)
+    # far out it takes things badly, so it draws the whole line nearer. That also fells one that may still stand
+    jaws(0)
+    for tilt in (50, 60, 70):
+        try:
+            reach(*pol(first + 48, way, 70), tilt)
+            stroke([pol(r, way, z) for r, z in ((first + 48, 70), (first + 48, 4), (first - 42, 4), (first - 42, 70))], tilt=tilt, speed=70)
+            break
+        except Exception as no:
+            print(no)

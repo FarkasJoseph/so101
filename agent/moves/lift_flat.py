@@ -37,7 +37,7 @@ def lift_flat(thing, others=()):
         raise RuntimeError(f"the jaws don't get around what lies at ({thing['x']:.0f}, {thing['y']:.0f})")
     low = 0 if thing["high"] < 12 else thing["high"] / 3
     near = [o for o in others if np.hypot(o["x"] - thing["x"], o["y"] - thing["y"]) < 45]
-    on_another = not thing.get("alone", True) and (not near or any(o["long"] * o["wide"] < .8 * thing["long"] * thing["wide"] for o in near))  # what lies under it shows less
+    on_another = not thing.get("alone", True) and any(o.get("whole", True) and o["long"] * o["wide"] < .8 * thing["long"] * thing["wide"] for o in near)  # what lies under it shows less
     for z in (low + thing["high"] + 1, low) if on_another else (low,):  # or it would take both at once
         sink(z)
         held = jaws(0, gently=thing.get("soft", False))
