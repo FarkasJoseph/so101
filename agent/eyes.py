@@ -83,6 +83,30 @@ def shift(before, now):
     return 2 * np.hypot(*cv2.phaseCorrelate(*small)[0])
 
 
+def ring(im, eye, near, rim, foot, high, reach=60):
+    """Where an open cup stands that one can look through, by the faint lines of its rim and its foot: (how sure, (x, y) mm), the best within `reach` mm of `near`.
+    rim, foot: how wide they are (mm). high: how high the rim is. Over .84 it is that, unless the arm is in front of it."""
+    grey = cv2.GaussianBlur(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY), (0, 0), 1.2).astype(np.float32)
+    slopes = np.stack([cv2.Sobel(grey, cv2.CV_32F, 1, 0), cv2.Sobel(grey, cv2.CV_32F, 0, 1)], -1)
+    steep = np.linalg.norm(slopes, axis=2)
+    usual = cv2.blur(steep, (31, 31)) + 4  # what lies in it has far stronger edges than the cup
+    slopes *= (np.minimum(1, 2.5 * usual / np.maximum(steep, .001)) / usual)[..., None]
+    w = np.linspace(0, 2 * np.pi, 60, endpoint=False)
+    round_, best = np.c_[np.cos(w), np.sin(w)], np.asarray(near, float)
+    for step, far in ((2, reach), (.7, 3)):
+        at = best + np.stack(np.meshgrid(*[np.arange(-far, far + .1, step)] * 2), -1).reshape(-1, 2)
+        sure = 0
+        for wide, z, counts in ((rim, high, .6), (foot, 1, .4)):
+            p = eye.pixel(np.dstack([at[:, None] + wide / 2 * round_, np.repeat(z + level(eye.desk, *at.T)[:, None], 60, 1)]))
+            on = np.roll(p, -1, 1) - np.roll(p, 1, 1)
+            on /= np.linalg.norm(on, axis=2, keepdims=True)
+            seen = ((p > 2) & (p < np.array(eye.size) - 3)).all(2)
+            i, j = np.int32(np.where(seen[..., None], p, 3).round()).transpose(2, 0, 1)
+            sure = sure + counts * np.minimum(np.abs(slopes[j, i, 1] * on[..., 0] - slopes[j, i, 0] * on[..., 1]) * seen, 2.2).mean(1)
+        best = at[sure.argmax()]
+    return float(sure.max()), best
+
+
 def show(hands, picture):
     """Takes the tip to each of SHOWN. Returns a picture from each, and the arm's idea of where its tip was."""
     hands.run(hands.park())

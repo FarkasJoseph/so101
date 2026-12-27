@@ -6,4 +6,5 @@ def cup_at(cup="clear plastic cup", high=72):
     if not seen: raise RuntimeError("I see no " + cup)
     s = seen[0]
     top, foot = np.array([s["top_x"], s["top_y"]], float), np.array([s["x"], s["y"]], float)
-    return top if np.hypot(*(top - foot)) < 50 else foot  # the top is sometimes seen far beside the cup
+    near = top if np.hypot(*(top - foot)) < 50 else foot  # the top is sometimes seen far beside the cup
+    return np.array(ring(*near, high=high) or near, float)

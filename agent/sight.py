@@ -369,15 +369,19 @@ class Sight:
         """Are those the colours of that thing, and not rather those of another one that it has met? sides: how long and wide it is, for then only another one of about that size counts."""
         now = self.looks(mask, im)
         mine = self.coloured(name, mask, im, now)
+        return mine > .6 or mine > .2 and all(self.coloured(other, mask, im, now) < mine + .2 for other, known in self.met.items() if known.get("looks") and other != name and self.as_large(other, sides))  # a white side in the shade is as grey as a compass
 
-        def could_be(known):
-            size = sorted(known.get("size") or [])
-            return known.get("looks") and (not sides or len(size) == 3 and abs(size[2] - max(sides)) < 12 and abs(size[1] - min(sides)) < 8)
-        return mine > .6 or mine > .2 and all(self.coloured(other, mask, im, now) < mine + .2 for other, known in self.met.items() if other != name and could_be(known))  # a white side in the shade is as grey as a compass
+    def as_large(self, other, sides):
+        """Could something with those sides (mm) be that thing, by its size? Always, as long as it doesn't know them. A thing that it has never measured is no rival then."""
+        size, sides = sorted(self.size(other) or []), sorted(sides or [])
+        return len(sides) < 2 or len(size) == 3 and abs(size[2] - sides[-1]) < 12 and abs(size[1] - sides[-2]) < 8
 
     def fits(self, name, mask):
         """Not if its colours are other ones: "eraser" fits many a small thing. Nor if it looks different and the finder knows only a word that stands in for the name."""
-        return self.coloured(name, mask) > .2 and (not self.met.get(name, {}).get("word") or self.like(name, mask) > .1)
+        mine = self.coloured(name, mask)
+        if mine < .5 and any(known.get("looks") and self.coloured(other, mask) > mine + .5 for other, known in self.met.items()):  # a white domino is .3 of an eraser, and all of a box
+            return False
+        return mine > .2 and (not self.met.get(name, {}).get("word") or self.like(name, mask) > .1)
 
     def recognised(self, name):
         """The outline of a thing that it has met, recognised by its looks alone: words don't always work. If called() has found one that does, that decides."""
@@ -430,7 +434,7 @@ class Sight:
         if was is not None and not any((m & was).any() for m in masks):  # it only looks different, in the arm's shadow or
             masks += [m for m in self.anything() if (m & was).sum() > .6 * (m | was).sum()][:1]  # on white paper: what still lies there is that one
         if len(masks) > 1 and self.met.get(name, {}).get("looks"):  # not what is more like another thing that it has met
-            others = [other for other in self.met if {*other.split()} & {*name.split()} not in ({*other.split()}, {*name.split()})]  # a "blue pen" is a pen too
+            others = [other for other in self.met if {*other.split()} & {*name.split()} not in ({*other.split()}, {*name.split()}) and self.as_large(other, sides)]  # a "blue pen" is a pen too
             masks = [m for m in masks if max([self.like(other, m) for other in others], default=0) < max(.3, self.like(name, m))]
         if len(masks) == 1 and best > .7 and self.coloured(name, masks[0]) > .6:  # or bit by bit it would take another thing for this one
             self.met.setdefault(name, dict(note="", size=None))["looks"] = self.looks(masks[0])

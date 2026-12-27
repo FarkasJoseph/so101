@@ -40,8 +40,8 @@ def topple_row(name="domino", most=5, way=None, swing=-1, knock=False):
     def standing():
         "How many stand in the row. Their tops are nearer to the camera, so they look broader across the row than one that lies"
         reach(*pol(292, way, 130))
-        across = [d["wide"] if abs((d["turn"] - way + 90) % 180 - 90) < 45 else d["long"] for d in outlines(name, wrist=True) if in_row(d, 25)]
-        return sum(1.18 * wide < a < 1.75 * wide for a in across)
+        across = [(d["wide"] if abs((d["turn"] - way + 90) % 180 - 90) < 45 else d["long"], d["wide"]) for d in outlines(name, wrist=True) if in_row(d, 25)]
+        return sum((1.05 if thin < 21 else 1.18) * wide < a < 1.75 * wide for a, thin in across)  # one that is as thin as its end surely stands
 
     def aside(d, seen):
         lay_aside(d, [o for o in seen if o is not d], *pol(215, way - 30, 0)[:2])

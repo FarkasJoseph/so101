@@ -44,7 +44,7 @@ import eyes  # noqa: E402
 import grain  # noqa: E402
 import skills.gripper  # noqa: E402
 from hands import OVER, PARK, SPEED, WIDEST, Bumped, Hands, Left, Refused, Stopped, alongside, turned  # noqa: E402
-from kinematics import Kinematics  # noqa: E402
+from kinematics import CHAIN, Kinematics  # noqa: E402
 from sim_arm import SimClock  # noqa: E402
 from table import HEIGHT, WIDTH, Table  # noqa: E402
 from tasks import TASKS, desk  # noqa: E402
@@ -159,6 +159,8 @@ reach(x, y, z, tilt=0, roll=-90)  Go there, with what it holds. tilt: 0 points t
                          pointed ahead on a thing it holds points up then. Level it gets 27 to 36 cm out, with z over 45. Pointing down it gets up to
                          z 110 at 12 cm from its base, 160 at 20 and 130 at 30. roll: the wrist, -135 to
                          40. At -90 the jaws close level with the desk, whatever the tilt. Pointing down, they close along roll + atan2(y, x)
+ring(x, y, wide=90, foot=52, high=72)  Where a clear cup of that size stands by now, by the lines of its rim and its foot: (x, y), or None if it isn't sure. (x, y): where it stood,
+                         up to 6 cm from there
 stow()                   Folds the arm up, low over its base, until the next order. Last in a program
 sink(z)                  Straight down to z, or as low as it can, or until something stops it. Returns how high it is then. With jaws(0): how high a flat thing is, to 2 mm. 0 for what is thinner than 1 cm: from 1 mm on, a coin slips out under a finger
 feel(x, y, z, tilt=0, roll=-90)  Slowly and straight there, until something stops it that doesn't give way. Returns how many mm were left then, or 0
@@ -597,7 +599,7 @@ class Robot:
         if self.names:
             world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, practice=self.practice, code=self.code, change=self.change, keep=self.keep, about=self.about, called=self.called, back=self.back, moved=self.moved,
                           changed=self.news, give=self.give, outline=self.outline, outlines=self.outlines, bare=self.bare, reach=self.reach, feel=self.feel, stroke=self.stroke, twist=self.twist, sink=self.sink,
-                          jaws=self.jaws, snap=self.snap, stow=self.stow, tall=self.tall)
+                          jaws=self.jaws, snap=self.snap, stow=self.stow, tall=self.tall, ring=self.ring)
             here = "reach", "print", "mm", "pixel", "tall", "code", "change", "keep", "about"  # these don't mind where the arm is
             world |= {name: self.once_there(f) for name, f in world.items() if inspect.ismethod(f) and name not in here}
             self.ahead = []
@@ -1194,6 +1196,16 @@ class Robot:
 
     def tall(self, x, y):
         return self.names.tall(x, y)
+
+    def ring(self, x, y, wide=90, foot=52, high=72):
+        kin, at = self.hands.kin, self.hands.at()
+        tip = kin.fk(at)[0].copy()
+        arm = np.array([*(kin.d.xpos[[kin.m.body(b).id for b in CHAIN[1:]]] * 1000 - kin.origin), tip])
+        arm = self.eye.pixel(np.concatenate([a + np.linspace(0, 1, 9)[:, None] * (b - a) for a, b in zip(arm, arm[1:])]))
+        if np.linalg.norm(arm - self.eye.pixel([x, y, high / 2]), axis=1).min() < 150:
+            return None  # the arm is in front of it
+        (sure, at), (again, there) = [eyes.ring(self.camera(), self.eye, (x, y), wide, foot, high) for _ in range(2)]
+        return tuple(((at + there) / 2).round(1).tolist()) if min(sure, again) > .84 and np.hypot(*(at - there)) < 6 else None
 
     def reach(self, x, y, z, tilt=0, roll=-90):
         self.aim(f"go to {z / 10:.0f} cm over the desk" + ", with the gripper level" * (tilt > 60), self.pixel(x, y, z))

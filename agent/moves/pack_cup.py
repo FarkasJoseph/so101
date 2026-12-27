@@ -16,11 +16,26 @@ def pack_cup(*names, cup="clear plastic cup", at=None, high=72):
         (ax, ay), (x, y) = ahead / np.linalg.norm(ahead), (o["x"], o["y"]) - c
         return -55 < x * ax + y * ay < 150 and abs(x * ay - y * ax) < 55
 
+    def follow():
+        "The cup slides when a finger or a domino knocks against it"
+        nonlocal c
+        now = ring(*c, high=high)
+        if now and np.hypot(*(c - now)) > 5:
+            print(f"the cup has moved by {np.hypot(*(c - now)):.0f} mm")
+            c = np.array(now)
+
+    def inside(o):
+        "Is that in the cup, for the desk's camera? What lies up to 5 cm over the desk seems to be further from it"
+        away = c - mm(pixel(*c), 50)
+        far, (x, y) = np.hypot(*away), (o["x"], o["y"]) - c
+        return -30 < (x * away[0] + y * away[1]) / far < far + 30 and abs(x * away[1] - y * away[0]) / far < 34
+
     def looks(names, *views):
         "All of these names outside the cup that the wrist's camera sees from there, each once. First the nearest that nothing hides, then of the others the one that shows most: it lies on top"
         every, out = {name: [] for name in names}, {}
         for r, w in views:
             reach(*pol(r, w, 130))
+            follow()
             for name in names:
                 every[name] += [o for o in outlines(name, wrist=True) if o["whole"] and not in_cup(o, r, w)]
         for name in names:
@@ -33,7 +48,7 @@ def pack_cup(*names, cup="clear plastic cup", at=None, high=72):
 
     def from_above(name):
         "Those that the desk's camera sees outside the cup. The arm needn't move for that"
-        return [o for o in outlines(name) if np.hypot(*(c - (o["x"], o["y"]))) > 90]
+        return [o for o in outlines(name) if not inside(o)]
 
     def everywhere(*names):
         out = looks(names, (225, 28), (225, -8), (225, -40), (285, 12))
@@ -59,6 +74,7 @@ def pack_cup(*names, cup="clear plastic cup", at=None, high=72):
             except Exception as no:
                 print(no)
         held = lift_flat(o, others)
+        follow()
         try:
             reach(*c, over, roll=0)
         except Exception:  # something stands on the straight way there: round it, nearer to the base
