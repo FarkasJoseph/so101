@@ -20,7 +20,7 @@ import bench
 import skills.gripper
 import teacher
 from bench import OPEN, pitch
-from hands import WIDEST, Bumped, Hands, Held
+from hands import WIDEST, Bumped, Hands, Held, Refused
 from skills.gripper import Gripper
 from teacher import TICK, Scene, goal
 
@@ -166,16 +166,31 @@ class ByHand:
         exec((HERE.parent / "agent" / "moves" / "lift_flat.py").read_text("utf-8"), self.world)
         self.world["lift_flat"](dict(x=x + self.off[0], y=y + self.off[1], turn=np.degrees(np.arctan2(B[1, 0], B[0, 0])) % 180 + rng.normal(0, 2), long=b.about[0], wide=b.about[1], high=b.about[2]))
 
-    def stand(self):
-        hands, (long, wide, _) = self.hands, self.b.about
+    def stand(self, looks=False):
+        """looks: as the brain does it since 27 December. Once the block is down it measures in the side camera's picture how far it leans, turns the hand by that and sets it down
+        again. By films of the real arm that is right to 2 deg in 4 of 5 cases, and here it is the truth with such an error."""
+        hands, (long, wide, _), rng = self.hands, self.b.about, self.b.dice
         x, y = (hands.tip() + (hands.width() / 2 + OPEN) * hands.turn()[:, 0])[:2]
-        low = self.sink(long / 2 + max(0, 41.5 - long / 2) - 4)
+        want, level = long / 2 + max(0, 41.5 - long / 2) - 4, 90
+        low = self.sink(want)
+        lean = Scene(self.b).lean + rng.normal(0, 1.5 if rng.random() < .8 else 5) if looks else 0
+        if abs(lean) > 2:
+            try:
+                self.reach(x, y, low + 8, 90 + lean)
+                level, low = 90 + lean, self.sink(want)
+            except Refused:
+                pass  # the wrist can't bend that far
         self.jaws(wide + 15)
-        self.reach(x, y, low + 1, 90)
-        back = max(np.hypot(x, y) - 14, 275) / np.hypot(x, y)
-        if back < 1:
-            self.reach(x * back, y * back, low + 1, 90)
-        self.reach(x * back, y * back, 110, 90)
+        self.reach(x, y, low + 1, level)
+        for back in (max(np.hypot(x, y) - 14, 275) / np.hypot(x, y), 1):  # if the hand can't get any nearer, straight up
+            try:
+                self.reach(x * back, y * back, low + 1, level)
+                return self.reach(x * back, y * back, 110, level)
+            except Refused:
+                pass
+
+    def look(self):
+        self.stand(looks=True)
 
 
 BY_HAND = HERE / "runs" / "sim_hand"
@@ -204,18 +219,18 @@ def exam(args):
                         continue
                     for n in range(10):
                         for who in args.who.split(","):
-                            if (who, skill, name, desk, n) in had:
+                            if (who, skill, name, desk, n) in had or who == "look" and skill == "grip":
                                 continue
                             rng, tries = np.random.default_rng([77, desk, n, *map(ord, skill + name)]), 0
                             while not b.begin(skill, rng, along=0, calm=True, **case):
                                 tries += 1
                             began, why = b.t, ""
-                            if who == "hand":
+                            if who in ("hand", "look"):
                                 off = rng.normal(0, 1.5, 2)
                                 if "cameras" in case:
                                     off += case["cameras"] * (v := rng.normal(size=2)) / np.hypot(*v)
                                 try:
-                                    getattr(ByHand(b, off), skill)()
+                                    getattr(ByHand(b, off), who if who == "look" else skill)()
                                 except (Exception, Bumped) as e:
                                     why = f"{type(e).__name__}: {e}"[:90]
                                 ok = b.well(still=True)
@@ -258,7 +273,7 @@ def tally(out):
     """How often each of them did it, in each case."""
     rows = noted(out) + (noted(BY_HAND) if out.resolve() != BY_HAND.resolve() else [])
     for skill, case in sorted({(r["skill"], r["case"]) for r in rows}):
-        for who in ("policy", "arm", "hand", "teacher"):
+        for who in ("policy", "arm", "hand", "look", "teacher"):
             some = [r for r in rows if (r["skill"], r["case"], r["who"]) == (skill, case, who)]
             if some:
                 kept = sum(r.get("kept", False) for r in some)

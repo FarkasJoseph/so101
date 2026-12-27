@@ -46,8 +46,8 @@ HEEL = 30, 36  # mm: how low the level hand gets, by its tip, before it rests on
 SHUT, SHUTS = -20, -10  # mm: what the jaws are told to squeeze, and any goal below the second one means that too
 OPEN = 1.5  # mm from the tip, the middle of the fixed finger's end, to the side that touches things
 
-# How far off the hand is from where it believes it is: mm across the jaws, along the block and up, deg of pitch and roll. And how far off the cameras are, mm and deg
-LOOKS = dict(hand=(3, 3, (-1, 5), 1.2, 1.5), wrist=(3, 1.2), side=(8, 1.5), late=(.04, .12))
+# How far off the hand is from where it believes it is: mm across the jaws, along the block and up, deg of pitch (the real one points 2.3 lower) and roll. And the cameras, mm and deg
+LOOKS = dict(hand=(3, 3, (-1, 5), 2.5, 1.5), wrist=(3, 1.2), side=(8, 1.5), late=(.04, .12))
 SIDE = [386.9, 390.7, 140.7, -.7537, -2.1157, 1.6499, 6.9478]  # the camera at the side: where (mm), its rotation vector (right, down, ahead) and the log of its focal length (pixels)
 SIZE = 320, 180  # of the policy's pictures
 CUT = 200, 160, 2.5  # the part of the wrist's picture that it gets: from where, and how many pixels make one
