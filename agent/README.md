@@ -174,6 +174,20 @@ worked, and Haiku and Opus are told that with the move.
 
 `--rounds` and `--desks` change the numbers. One desk more or less in 12 can be chance. The simulated things are plain boxes, rods and pads.
 
+## How good is a move?
+
+```
+uv run agent/rate.py 'stand_up("domino")' --things "domino,eraser,clear plastic cup"
+uv run agent/rate.py 'pour_cup()' 'topple_row(name="domino", knock=True)' 'pack_cup("domino", "eraser")' --desks 8
+```
+
+This runs it at random simulated desks, four at once, and says how often it came out right, how long the arm takes, and what went wrong most often, with
+a picture of each. It goes by where the simulator has everything and never by what the arm says. The desks are the same each time, so run it before and
+after a change. For a move that it has no goal for, `--right` takes one in Python, `--things` says what lies there, and `--help` has the rest.
+
+How far to trust it: `uv run agent/fidelity.py` has the simulated arm do again what the real one did on 26 December 2026, and prints both side by side.
+Run it after any change to `table.py`, `pretend.py` or `labs/sim_arm.py`.
+
 ## Other ways to use it
 
 [MORE.md](MORE.md) has them: Claude Code itself on the arm, going by what it sees in the pictures. Showing it a move by hand. Having it type
@@ -190,5 +204,6 @@ an email on your keyboard. A small model under it that has learnt from the arm's
 - `live.py` is the arm's page and `page/` what that is made of. `tell.py` goes between it and the server.
 - `phone.py` and `phone.html` are the page for a phone.
 - `table.py` is the simulated desk, and `tasks.py` what to ask for at it.
-- `practice.py` has moves practise in simulation, at the desks of `pretend.py`.
+- `practice.py` has moves practise in simulation, at the desks of `pretend.py`. `rate.py` counts how often one works there, by what `truth.py` has recorded, and
+  `fidelity.py` holds the simulator against the real arm's recordings in `real.json`.
 - `typist.py`, `overlay.py`, `policy.py`, `exam.py` and `programs/` belong to [the other ways](MORE.md).

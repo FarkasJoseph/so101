@@ -18,10 +18,14 @@ from arm import ARM, MOTORS, calibration_file
 from kinematics import TIP, Kinematics
 
 STEP = 0.002  # s of physics at a time
-NM_PER_DEG = 0.5  # the servos' spring at P 160, measured on the real arm (skills/compliant.py)
-FRICTION, STALL = 0.35, 2.9  # N.m: what the gearboxes take, give or take 40%, and the most a servo gives
-GRIP_STALL = 1.5
+NM_PER_DEG, STALL = 0.43, 3.35  # the servos' spring at P 160, and the most N.m one gives: 100 % load
+FRICTION, LOADED = 0.2, 0.2  # N.m: what the gearboxes take from a joint, give or take 40%, and more for each N.m that goes through them
+SPIN = 0.0115  # N.m that turning takes from a motor, for each deg/s
+GRIP_NM, GRIP_STALL = .39, 2.3  # the jaws' motor, by the load it reads: 79 % at first, and 1.2 % for each step that its goal is past where it is
+HEATS, COOLS, REST = .7, 500, 41  # deg C a second under full load, how many s it takes to cool, and where that ends
+DRAG = 8.4e-6  # deg for each (deg/s)^3: how far a servo falls behind a goal that moves, on top of what the above make of it
 BUS_S = 0.001  # what a read or a write takes
+JITTER, TORN = .02, .002  # deg that a reading wavers, and how often its high byte is from the moment before: 22.5 deg off if that was on the other side of a multiple of 256 steps
 # A real servo that has stood still for DOZE_S only looks where it is every BLIND_S. So its next move starts blind: it pushes on
 # until it sees that it has moved, and jumps up to 5 deg past its goal. Then it is awake
 DOZE_S, BLIND_S = 20, .1
@@ -32,7 +36,7 @@ class SimClock:
     """Stands in for the time module. fast=True: nobody waits for real."""
 
     def __init__(self, fast=False):
-        self.t, self.fast, self.began, self.run = 0.0, fast, time.perf_counter(), lambda dt: None
+        self.t, self.fast, self.began, self.run, self.still = 0.0, fast, time.perf_counter(), lambda dt: None, lambda: False
 
     def perf_counter(self):
         return self.t
@@ -47,6 +51,13 @@ class SimClock:
         self.t += max(0.0, dt)
         if not self.fast:
             time.sleep(max(0.0, self.began + self.t - time.perf_counter()))
+
+    def think(self, seconds):
+        """The program works something out for that long. Once nothing in the world moves any more there is nothing to simulate."""
+        end = self.t + seconds
+        while self.t < end - 1e-9 and not (self.fast and self.still()):
+            self.sleep(min(.05, end - self.t))
+        self.t = max(self.t, end)
 
 
 def leading(path, seconds, grip=1.0, wobble=0.0, seed=0):
@@ -66,12 +77,15 @@ def leading(path, seconds, grip=1.0, wobble=0.0, seed=0):
 
 class SimBus:
     is_connected = is_calibrated = True
+    wrist = None  # the line that its wrist turns about, as for Kinematics. None: the one in the calibration
 
     def __init__(self, arm_id="makecu", clock=None, start=(0, -75, 60, 60, 0), pen=None, boxes=(), seed=0):
         """pen: how far a pen in the gripper sticks out past the jaw, and how far its tip is off to two sides: (35, 4, -3)
         mm. boxes: things on the desk, (x, y, width, depth, height) in mm in the work frame."""
         self.clock, rng = clock or SimClock(fast=True), np.random.default_rng(seed)
-        self.clock.run = self._run
+        self.dice = np.random.default_rng([seed, 1])
+        self.heat = self.dice.uniform(30, 50)  # of the jaws' motor: the warmer, the less they squeeze
+        self.clock.run, self.clock.still = self._run, lambda: np.abs(self.d.qvel).max() < .003
         self.kin = Kinematics.load(arm_id)  # what the lab thinks. The arm itself is off by true:
         self.true = self.kin.offsets + rng.normal(0, 1, 5) * [1, 1, 1, 1, .3]
         self.friction = FRICTION * rng.uniform(.6, 1.4, 5)
@@ -88,14 +102,15 @@ class SimBus:
         self.other = {}  # registers nothing here depends on
         self.P, self.D = {m: 160 for m in MOTORS}, {m: 16 for m in MOTORS}
         self.on, self.goal = dict.fromkeys(MOTORS, False), {}
-        self.d.qpos[:6] = np.radians(np.r_[np.array(start, float) + self.true, 20])
+        self.d.qpos[self.j] = np.radians(np.r_[np.array(start, float) + self.true, 20])
         mujoco.mj_forward(self.m, self.d)
         self.goal = {m: self._raw(m) for m in MOTORS}
-        self.seen, self.looks, self.moved = np.degrees(self.d.qpos[:6]), rng.uniform(0, BLIND_S, 6), np.full(6, -DOZE_S)
+        self.seen, self.looks, self.moved = np.degrees(self.d.qpos[self.j]), rng.uniform(0, BLIND_S, 6), np.full(6, -DOZE_S)
+        self.before = self.seen.copy()  # what the servos saw the moment before
         self.rest = self._deg()  # where a person holds the joints that are limp
 
     def _build(self, boxes):
-        spec = self.kin.drawing()
+        spec = (Kinematics(self.kin.offsets, axis=self.wrist) if self.wrist else self.kin).drawing()
         spec.option.timestep, spec.option.integrator = STEP, mujoco.mjtIntegrator.mjINT_IMPLICITFAST
         o = self.kin.origin / 1000
         spec.worldbody.add_geom(name="desk", type=mujoco.mjtGeom.mjGEOM_PLANE, size=[1, 1, .1], pos=[0, 0, o[2]])
@@ -107,12 +122,12 @@ class SimBus:
                                           fromto=np.r_[TIP + [0, 0, .03], self.pen / 1000 + [0, 0, .001]])
         for m in MOTORS:
             spec.joint(m).frictionloss = self.friction[ARM.index(m)] if m != "gripper" else .1
-            spec.joint(m).damping = [.3, 0, 0]
+            spec.joint(m).damping = [SPIN * 57.3 if m != "gripper" else .3, 0, 0]
             spec.actuator(m).ctrllimited, spec.actuator(m).forcerange = False, np.array([-1, 1]) * (GRIP_STALL if m == "gripper" else STALL)
         self.furnish(spec)
         self.m = spec.compile()
         self.d = mujoco.MjData(self.m)
-        self.jaws = self.m.body("gripper").id
+        self.jaws, self.j = self.m.body("gripper").id, [self.m.joint(m).qposadr[0] for m in MOTORS]
 
     def furnish(self, spec):
         """For a world with more in it: agent/table.py adds things to pick up, and a camera."""
@@ -121,30 +136,30 @@ class SimBus:
 
     def _run(self, dt):
         """The next dt seconds."""
-        d, m = self.d, self.m
+        d, m, j, five, jaw = self.d, self.m, self.j, self.j[:5], self.j[5]
+        k = np.array([(GRIP_NM if i == "gripper" else NM_PER_DEG) * 57.3 * self.P[i] / 160 * self.on[i] for i in MOTORS])
+        want, limp = np.array([self._model(i, self.goal[i]) for i in MOTORS]), np.array([not self.on[i] for i in ARM])
+        m.actuator_gainprm[:6, 0], m.actuator_biasprm[:6, 1] = k, 0
         self.owed += dt
         while self.owed >= STEP / 2:
             self.owed, self.t = self.owed - STEP, self.t + STEP
-            for i, j in enumerate(MOTORS):
-                k = NM_PER_DEG * 57.3 * self.P[j] / 160 * self.on[j]
-                awake, now = self.t - self.moved[i] < DOZE_S, np.degrees(d.qpos[i])
-                if awake or self.t >= self.looks[i]:
-                    if abs(now - self.seen[i]) > (.02 if awake else .3):
-                        self.moved[i] = self.t
-                    self.seen[i], self.looks[i] = now, self.t + BLIND_S
-                m.actuator_gainprm[i, 0], m.actuator_biasprm[i, 1], m.actuator_biasprm[i, 2] = k, 0, -.03 * k * awake
-                d.ctrl[i] = self._model(j, self.goal[j]) - np.radians(self.seen[i])
-            q = self._deg()
-            limp = np.array([not self.on[j] for j in ARM])
-            hold = np.clip(1.0 * (self.rest - q), -3, 3) * limp  # someone holds a limp arm up
-            d.qfrc_applied[:5] = self.hand(self.t, q) if self.hand else hold
+            self.before[:] = self.seen
+            now, speed, awake = np.degrees(d.qpos[j]), np.degrees(d.qvel[j]), self.t - self.moved < DOZE_S
+            looks = awake | (self.t >= self.looks)
+            self.moved[looks & (np.abs(now - self.seen) > np.where(awake, .02, .3))] = self.t
+            self.seen[looks], self.looks[looks] = now[looks], self.t + BLIND_S
+            m.actuator_biasprm[:6, 2], d.ctrl[:6] = -DRAG * speed ** 2 * k * awake, want - np.radians(self.seen)
+            m.dof_frictionloss[five] = self.friction + LOADED * np.abs(d.actuator_force[:5] - SPIN * speed[:5])
+            q = now[:5] - self.true
+            d.qfrc_applied[five] = self.hand(self.t, q) if self.hand else np.clip(self.rest - q, -3, 3) * limp  # someone holds a limp arm up
             if self.hand:
                 self.rest = q
             if self.held:  # something between the jaws: (width in mm, N per mm it is squeezed)
                 squeeze = max(0, self.held[0] - self.gap())
-                d.qfrc_applied[5] = .08 * self.held[1] * squeeze
+                d.qfrc_applied[jaw] = .08 * self.held[1] * squeeze
             else:
-                d.qfrc_applied[5] = 0
+                d.qfrc_applied[jaw] = 0
+            self.heat += STEP * (HEATS * (d.actuator_force[5] / 2.9) ** 2 - (self.heat - REST) / COOLS)
             mujoco.mj_step(m, d)
             if self.pen is not None and self.tip()[2] < .5:
                 if self.t > self.wet + .1:  # the pen was up: a new mark
@@ -155,16 +170,17 @@ class SimBus:
             self.watch(self)
 
     def _deg(self):
-        return np.degrees(self.d.qpos[:5]) - self.true
+        return np.degrees(self.d.qpos[self.j[:5]]) - self.true
 
     def gap(self):
         """mm between the fingertips."""
-        return GAP0 + GAP * self.d.qpos[5]
+        return GAP0 + GAP * self.d.qpos[self.j[5]]
 
-    def tip(self):
+    def tip(self, d=None):
         """Where the pen's point, or the jaw's tip without one, really is (mm, work frame)."""
-        R, p = self.d.xmat[self.jaws].reshape(3, 3), TIP * 1000 if self.pen is None else self.pen
-        return self.d.xpos[self.jaws] * 1000 + R @ p - self.kin.origin
+        d = d or self.d
+        R, p = d.xmat[self.jaws].reshape(3, 3), TIP * 1000 if self.pen is None else self.pen
+        return d.xpos[self.jaws] * 1000 + R @ p - self.kin.origin
 
     def dot(self):
         """The middle of the newest mark."""
@@ -179,7 +195,7 @@ class SimBus:
         def off(x):
             a = np.array(q, float)
             a[joints] = x
-            d.qpos[:5] = np.radians(a + self.true)
+            d.qpos[self.j[:5]] = np.radians(a + self.true)
             mujoco.mj_kinematics(self.m, d)
             return d.xpos[self.jaws] * 1000 + d.xmat[self.jaws].reshape(3, 3) @ p - self.kin.origin - point
         out = np.array(q, float)
@@ -198,7 +214,7 @@ class SimBus:
     # --- LeRobot's units: steps of the encoder, degrees from mid-range, % open ---
 
     def _raw(self, m, q=None):
-        c, q = self.calibration[m], np.degrees(self.d.qpos[list(MOTORS).index(m)]) if q is None else q
+        c, q = self.calibration[m], np.degrees(self.d.qpos[self.j[list(MOTORS).index(m)]]) if q is None else q
         if m == "gripper":
             return round(c.range_min + (q + 10) * 4096 / 360)
         return round((c.range_min + c.range_max) / 2 + (q - self.true[ARM.index(m)]) * 4095 / 360)
@@ -228,7 +244,9 @@ class SimBus:
 
     def _get(self, reg, m):
         if reg == "Present_Position":
-            return self._raw(m, self.seen[list(MOTORS).index(m)])
+            i, noise = list(MOTORS).index(m), JITTER * self.dice.normal(size=2)
+            was, now = self._raw(m, self.before[i] + noise[0]), self._raw(m, self.seen[i] + noise[1])
+            return was & ~255 | now & 255 if self.dice.random() < TORN else now
         if reg == "Goal_Position":
             return self.goal[m]
         if reg == "Torque_Enable":
@@ -236,7 +254,9 @@ class SimBus:
         if reg in ("P_Coefficient", "D_Coefficient"):
             return (self.P if reg[0] == "P" else self.D)[m]
         if reg == "Present_Load":
-            return round(self.d.actuator_force[list(MOTORS).index(m)] / 3.35 * 1000)
+            return round(self.d.actuator_force[list(MOTORS).index(m)] / (2.9 if m == "gripper" else STALL) * 1000)
+        if reg == "Present_Temperature" and m == "gripper":
+            return round(self.heat)
         c = self.calibration[m]
         return self.other.get((reg, m), {"Present_Temperature": 30, "Present_Voltage": 120, "Min_Position_Limit": c.range_min, "Max_Position_Limit": c.range_max}.get(reg, 0))
 
@@ -266,7 +286,7 @@ class SimBus:
             self._set(reg, m, self._unnorm(m, v) if normalize and reg.endswith("_Position") else v)
 
     def read(self, reg, motor, normalize=True, num_retry=0):
-        return self.sync_read(reg, [motor], normalize)[motor]
+        return self.sync_read(reg, [motor], normalize=normalize)[motor]
 
     def write(self, reg, motor, value, normalize=True, num_retry=0):
         self.sync_write(reg, {motor: value}, normalize)

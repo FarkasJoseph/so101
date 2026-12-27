@@ -4,6 +4,7 @@ import numpy as np
 from table import Thing
 
 REACH, SIDE = (125, 240), 50  # mm from the base, and deg to either side
+TAKEN = []  # where something stands that isn't one of the things
 
 
 def cube(color):
@@ -19,12 +20,11 @@ def battery():
 
 
 def scatter(rng, things, on):
-    """Puts things down at random, with room for the jaws between them. on: {a thing: what it starts on top of}."""
+    """Puts the things that have no place yet down at random, with room for the jaws between them. on: {a thing: what it starts on top of}."""
     named, room = {t.name: t for t in things}, lambda t: 125 if t.shape == "chest" else max(31, t.size[0] / 2 + 10)
-    loose = [t for t in things if t.name not in on]
-    put = []
-    while len(put) < len(loose):
-        put = []
+    loose, stays, put = [t for t in things if t.name not in on and not t.x], TAKEN + [t for t in things if t.x], []
+    while len(put) < len(loose + stays):
+        put = [*stays]
         for t in loose:
             for _ in range(50):
                 r, a = rng.uniform(*REACH), np.radians(rng.uniform(-SIDE, SIDE))

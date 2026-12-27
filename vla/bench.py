@@ -162,6 +162,10 @@ class Bench(table.Table):
 
     def furnish(self, spec):
         super().furnish(spec)
+        for one in (spec.actuator("tack"), spec.body("finger"), spec.camera("side"), *[spec.joint(f"{j} gives") for j in ARM], *[spec.geom(name) for name in table.AROUND]):
+            if one:  # table.py has the hand and the desk as they were measured. Here all that is drawn anew
+                spec.delete(one)
+        spec.option.enableflags &= ~int(mujoco.mjtEnableBit.mjENBL_SLEEP)
         rng, box, ball, d2 = self.rng, mujoco.mjtGeom.mjGEOM_BOX, mujoco.mjtGeom.mjGEOM_ELLIPSOID, mujoco.mjtTexture.mjTEXTURE_2D
         o, seen = self.kin.origin / 1000, dict(contype=0, conaffinity=0, group=2)
         for mesh in spec.meshes:
@@ -247,7 +251,7 @@ class Bench(table.Table):
             m.dof_frictionloss[self.v[:5]] = self.friction + self.loaded * np.abs(d.actuator_force[:5])
             mujoco.mj_step(m, d, steps)
             self.owed, self.t = self.owed - steps * STEP, self.t + steps * STEP
-        self.seen = np.degrees(self.d.qpos[self.j])
+        self.before, self.seen = self.seen, np.degrees(self.d.qpos[self.j])
 
     def _deg(self):
         return np.degrees(self.d.qpos[self.j[:5]]) - self.true
