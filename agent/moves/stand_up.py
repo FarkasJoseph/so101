@@ -26,8 +26,10 @@ def stand_up(name, thing=None, to=None, swing=None, gap=0, lean=0, stay=False):
             for closer_by in (False, True):  # that near its end it slips out of the jaws if they are 5 mm off
                 middle, shut, roll = grip(closer(o) if closer_by else o)
                 reach(*(middle + 3.5 * shut), 60, 0, roll)  # the finger that stays still comes down 5 mm beside it, the other one 12: pushed any further by its end, it would turn
-            low = sink(0, 0)  # until it feels the desk: closed a few mm higher, the jaws squeeze a flat thing out from between them
-            wide = jaws(0) if low < o["high"] else 0
+            low, wide = 0, by_eye("grip by the end", o)
+            if wide is None:
+                low = sink(0, 0)  # until it feels the desk: closed a few mm higher, the jaws squeeze a flat thing out from between them
+                wide = jaws(0) if low < o["high"] else 0
             for up in (middle, middle - 5 * shut, .92 * middle):  # what stands beside it may only leave the way straight up, or back
                 try:
                     reach(*up, 90, 0, roll)

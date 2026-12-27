@@ -652,7 +652,7 @@ class Robot:
             world |= dict(demo=self.demo, miss=self.miss)
         if self.names:
             world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, practice=self.practice, code=self.code, change=self.change, keep=self.keep, about=self.about, called=self.called, back=self.back, moved=self.moved,
-                          changed=self.news, give=self.give, outline=self.outline, outlines=self.outlines, closer=self.closer, leans=self.leans, bare=self.bare, reach=self.reach, feel=self.feel, stroke=self.stroke, twist=self.twist, sink=self.sink,
+                          changed=self.news, give=self.give, outline=self.outline, outlines=self.outlines, closer=self.closer, by_eye=self.by_eye, learnt=self.learnt, leans=self.leans, bare=self.bare, reach=self.reach, feel=self.feel, stroke=self.stroke, twist=self.twist, sink=self.sink,
                           jaws=self.jaws, hangs=self.hands.hangs, snap=self.snap, stow=self.stow, tall=self.tall, ring=self.ring)
             here = "reach", "hangs", "print", "mm", "pixel", "tall", "code", "change", "keep", "about"  # these don't mind where the arm is
             world |= {name: self.once_there(f) for name, f in world.items() if inspect.ismethod(f) and name not in here}
@@ -1619,6 +1619,19 @@ class Robot:
             return self.hands.run(alongside(self.small.do(ask, self.say), self.mind(None, None, -np.inf)))
         except Upset as why:
             raise Refused(f"policy: it stopped, because {why}")
+
+    def learnt(self, skill, thing):
+        """Whether there is a small model like vla/touch.py's that has learnt that with things of that size, and as far out as the hand is now."""
+        sizes, out = getattr(self.small, "sizes", {}), getattr(self.small, "out", {}).get(skill.split()[0], (1, 0))
+        return out[0] <= np.hypot(*self.hands.tip()[:2]) <= out[1] and all(a <= thing[side] <= b for side, (a, b) in sizes.items())
+
+    def by_eye(self, skill, thing):
+        """The last seconds of a grip or of a set-down by that model, which looks five times a second as it goes: "grip", "grip by the end" or "stand". Returns how wide it is what it holds
+        then. None: nothing has moved, because it hasn't learnt that."""
+        if not self.learnt(skill, thing):
+            return None
+        self.hands.run(alongside(self.small.do(skill, self.say, [thing[side] for side in self.small.sizes]), self.mind(None, None, -np.inf)))
+        return round(self.hands.width()) if self.hands.holding() else 0
 
     def miss(self, a, b, to=None):
         self.aim("miss", a, b)

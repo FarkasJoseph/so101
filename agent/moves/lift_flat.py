@@ -48,7 +48,11 @@ def lift_flat(thing, others=(), across_long=(False, True)):
     low = 0 if thing["high"] < 12 else thing["high"] / 3
     near = [o for o in others if np.hypot(o["x"] - thing["x"], o["y"] - thing["y"]) < 45]
     on_another = not thing.get("alone", True) and any(o.get("whole", True) and o["long"] * o["wide"] < .8 * thing["long"] * thing["wide"] for o in near)  # what lies under it shows less
-    for z in (low + thing["high"] + 1, low) if on_another else (low,):  # or it would take both at once
+    held = None
+    if not tilt and not on_another and span < thing["wide"] + 8:
+        jaws(min(wide, thing["wide"] + 20))
+        held = by_eye("grip", thing)
+    for z in () if held is not None else (low + thing["high"] + 1, low) if on_another else (low,):  # or it would take both at once
         sink(z, tilt)
         held = jaws(0, gently=thing.get("soft", False))
         if held or z == low:

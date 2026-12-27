@@ -8,6 +8,7 @@ below still answer faster.
 | Part | What runs there | How often |
 |---|---|---|
 | The body, code | motion at 100 steps a second, stops, a path that keeps clear of what stands, grips that look once more from right above | all the time |
+| The reflex, a small network trained in simulation (`vla/touch.py`), if it is loaded | the last seconds of a grip or a set-down of something like a domino: it looks through two cameras and corrects itself | 5 looks a second, 2.5 s each time |
 | The list, code and SAM 3 | what lies on the desk, numbered, with place, size and turn. What the hand holds isn't on it | after each move |
 | The moves, code that Opus wrote | some twenty of them, like `hold(3)`, `lay(200, 40, 90)`, `stand(2, 330, 0)`. Opus can read each, mend it, or write a new one | when called |
 | The mind, one Opus | looks at the pictures of the move that has just ended while the arm is at the next one, plans up to four ahead, and says what to do if the present one fails | about every 5 s |

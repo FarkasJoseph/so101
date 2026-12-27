@@ -117,6 +117,9 @@ uv run --project vla agent/brain.py --stay
 - **Fragile things get a closer look.** A camera at the side (`--side` on the server) tells how far a standing domino leans before the jaws open. If
   that is too much, the arm straightens it, or keeps hold of it and asks the brain.
 - **The hand keeps clear of what stands.** Each path is checked against the list of things on the desk first.
+- **The last seconds can be a reflex.** Start the server with `--side` and `--policy vla/runs/sim_touch`, and a small network does the end of each
+  grip and set-down of something like a domino. It looks five times a second, where the hand-written move looks once and then goes on blindly. It has
+  learnt that [in simulation](../vla/README.md#the-seconds-of-contact), and hasn't moved the real arm yet. What it hasn't learnt is done by hand as before.
 
 ## The arm's page
 

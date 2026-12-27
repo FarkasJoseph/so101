@@ -187,6 +187,13 @@ def stand(n, x, y, lean=0, careful=False):
             print(f"{missed}. Takes it by its middle, and lays it elsewhere first")
             hold(n)
             continue
+        if learnt("stand", t) and not (lean or careful):  # that sets it straight itself as it lets go, or keeps it
+            try:
+                return leave()
+            except RuntimeError:
+                if again or not hands.holding():
+                    raise
+                continue  # taken anew it hangs otherwise
         off = plumb()
         if off is None or abs(off) < LEANS:
             break
@@ -194,7 +201,7 @@ def stand(n, x, y, lean=0, careful=False):
         return print("it stands on the desk there, and is still held")
     if off is None or abs(off) >= LEANS:
         raise RuntimeError("it is still held upright there: " + ("the side camera can't tell whether it leans" if off is None else f"its top leans {side(off)}, so it would fall over") + ". Look at that, then tilt(), let_go() or lay()")
-    let_go()
+    leave()
 
 
 def side(off):
@@ -236,12 +243,17 @@ def let_go():
         jaws(min(hands.width() + 12, 66))
         desk.held = []
         return print("let go of it")
-    up = t["up"]
-    if hands.tip()[2] > up["low"] + 25:
+    if hands.tip()[2] > t["up"]["low"] + 25:
         raise RuntimeError("it holds that in the air by now, and it would fall: lay() it down")
-    n, x, y = up.pop("n"), up["x"], up["y"]
+    leave(by_hand=True)
+
+
+def leave(by_hand=False):  # lets go of what stands there. by_hand: whatever a small model would say to that
+    t, = desk.held
+    up = t["up"]
+    n, x, y = up["n"], up["x"], up["y"]
     try:
-        stands = leave_standing(**up)
+        stands = leave_standing(**{k: v for k, v in up.items() if k != "n"}, by_hand=by_hand)
     finally:
         if not hands.held:
             desk.held = []
