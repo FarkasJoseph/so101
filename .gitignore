@@ -8,6 +8,7 @@ labs/notes/
 agent/logs/
 agent/moves/
 agent/things.json
+agent/looks.npz
 agent/practised.json
 agent/tried.json
 agent/notes.json

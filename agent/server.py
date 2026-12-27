@@ -403,6 +403,7 @@ class Robot:
         self.names = None
         if args.names:
             from names import Names
+            from sight import Looks
             self.names, self.looks = Names(self.hands, bus if self.sim else None), ThreadPoolExecutor(1)
         self.log = Path(args.log or HERE / "logs" / time.strftime("%Y-%m-%d_%H%M%S"))
         self.log.mkdir(parents=True, exist_ok=True)
@@ -420,6 +421,7 @@ class Robot:
             from memory import Memory
             self.memory = Memory(self.things.with_name("desk.jsonl"))
             self.names.met = json.loads(self.things.read_text("utf-8")) if self.things.exists() else {}
+            self.names.album = Looks(self.things.with_name("looks.npz"))
             if self.webcams and args.watch:
                 from watch import Watch
                 heard = overhear(bus)  # only this thread can ask the servos

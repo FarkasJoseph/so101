@@ -130,7 +130,10 @@ class Names(Sight):
         return np.clip(out, -60, 40)
 
     def learn(self, held):
-        """Remembers how its last grip went."""
+        """Remembers how its last grip went. How wide the thing is between the jaws also speaks for what it is, see Sight.named()."""
+        if held and self.hands.held and (it := min(self.lie, key=lambda o: np.linalg.norm(o["at"] - self.took.thing.at), default=None)):
+            it["views"]["jaws"] = {name: 1 - min(*[abs(side - self.hands.held.wide) for side in self.size(name) or ()], 8, 8) / 2 for name in self.met if self.size(name)}
+            self.settle(it)
         known = self.met.setdefault(self.took.name, dict(note="", size=None)).setdefault("grips", [])
         if known and known[-1] is self.took.grip:  # it slipped later on
             known.pop()

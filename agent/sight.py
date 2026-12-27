@@ -1,5 +1,6 @@
 """What is on the desk, from one picture. SAM 3 outlines whatever a word means, and Depth Anything sees how tall things are. All of it lands on a map
-of the desk seen from above, a pixel for each mm. Nothing in here knows any thing by heart.
+of the desk seen from above, a pixel for each mm. Nothing in here knows any thing by heart: it outlines all that lies there without a name, and each outline is
+called what the things that it has met before look like there, or nothing if it is new. It gathers those examples by itself: see Looks.
 
 It needs vla/'s environment and an Nvidia card with 3 GB to spare. The first time it downloads SAM 3's small text half (2 GB,
 https://huggingface.co/vil-uob/sam3-litetext-s0) and https://huggingface.co/depth-anything/Depth-Anything-V2-Small-hf (100 MB).
@@ -21,14 +22,20 @@ SAM, DEPTH = "vil-uob/sam3-litetext-s0", "depth-anything/Depth-Anything-V2-Small
 SURE, HARDLY = .5, .2  # of 1: how sure it has to be of a thing that was asked for, and of one that is only in the way
 DESK, ANY, PAPER, HAND, ITSELF = ("desk", "surface"), ("object",), ("piece of paper",), ("hand",), ("robot arm",)  # what it calls these
 SHAPE, BASE = (360, 640), np.array([20, 320])  # the map's size, mm ahead and across, and where the arm's base is on it
-PLAIN = ("small box", "bottle", "can", "cup", "jar", "bowl", "tube", "bag", "wallet", "pen", "tool", "card", "book", "ball", "toy", "fruit", "stone", "coin", "keychain", "cable", "cloth",
-         "electronic device")  # what most things on a desk could be called
+ITEM = "item"  # for this one SAM 3 outlines every single thing there is, as long as it isn't asked whether there is any
 HIGH = 6  # mm over the desk: the map is right for things about that high
 READS = .65  # of the heights that the network sees are true, on the arm itself
 LOW = .8  # and to take a thing it goes by that much of its height: too low does little harm, and too high makes it miss
 FLAT = 30  # mm: the arm needn't mind what is lower
 QUICK = 672  # pixels: things look so large to the wrist's camera that this does, and it takes 0.2 s where SAM 3's own 1008 takes 0.5
 WRONG = 20  # mm at most between where a thing is and where it was thought to be
+WORDS = {*DESK, *ANY, *PAPER, *HAND, *ITSELF}  # what these mean SAM 3 has to know, all else is a thing
+ITEMS = .35  # of 1: how sure it has to be of an outline
+# How much speaks for a name counts as the log of the odds against something new: 0 is as good as new, and 3 is 20 to 1
+NEW, SPREAD = .68, .035  # of 1: how alike two looks at one thing are at least, as a rule, and how much more alike is one more of that
+OFF, MOST = 6, 15  # mm: the same for how far its size is off, and from where on more doesn't count: something can hide a part of it
+LEARNS, KNOWN = .9, 5  # how sure it has to be of a thing to learn what it looks like, and from how much on it knows that look already
+EXAMPLES = 60  # of each thing at most
 
 
 def cell(x, y):
@@ -103,6 +110,60 @@ class Thing:
         return np.abs(np.sort(cv2.minAreaRect(np.argwhere(self.foot).astype(np.float32))[1]) - rest).sum()
 
 
+class Looks:
+    """What the things that it has met look like: some examples of each, from all sides, near and far, by daylight and in the arm's shadow. An example is what SAM 3
+    makes of the picture anyway, on average inside the outline: 1024 numbers, of length 1. All things compete for each outline, and something new can win too."""
+
+    def __init__(self, file=None):
+        self.file, self.of = file, {}  # {name: its examples, one below the other}
+        if file and file.exists():
+            with np.load(file) as f:
+                self.of = {name: f[name] for name in f.files}
+
+    def like(self, prints):
+        """{name: how alike each of those is to that thing}, 0 where it is as if it was new. By the three examples that are nearest."""
+        return {name: (np.sort(prints @ known.T, 1)[:, -3:].mean(1) - NEW) / SPREAD for name, known in self.of.items()}
+
+    def tell(self, name, look):
+        """Somebody says that this is what it looks like: then nothing else does."""
+        for other, known in self.of.items():
+            if not kin(name, other):
+                self.of[other] = known[(known @ look - NEW) / SPREAD < KNOWN]
+        self.add(name, look)
+
+    def add(self, name, look):
+        """One more example. If there are too many, the one goes that is most like another."""
+        known = np.vstack([self.of.get(name, np.zeros((0, len(look)), np.float32)), look]).astype(np.float32)
+        if len(known) > EXAMPLES:
+            known = np.delete(known, np.unravel_index((known @ known.T - 2 * np.eye(len(known))).argmax(), (len(known),) * 2)[0], 0)
+        self.of[name] = known
+        if self.file:
+            with open(new := self.file.with_suffix(".new"), "wb") as f:
+                np.savez(f, **self.of)
+            new.replace(self.file)
+
+
+def kin(a, b):
+    """Do those names mean the same thing? A "blue pen" is a pen too."""
+    return a is not None and b is not None and ({*a.split()} <= {*b.split()} or {*b.split()} <= {*a.split()})
+
+
+def edge(m):
+    """The edge of an outline (pixels), of its largest part if it is in several."""
+    return max(cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea)[:, 0]
+
+
+def alike(a, b):
+    """How much of all that either of the two outlines covers is in both. Every fourth pixel tells."""
+    a, b = a[::4, ::4], b[::4, ::4]
+    return np.count_nonzero(a & b) / max(1, np.count_nonzero(a | b))
+
+
+def lying(at, sides, turn, high):
+    """How a rectangle lies on the desk, in numbers, as Thing.outline() says it."""
+    return {k: round(float(v)) for k, v in dict(x=at[0], y=at[1], long=sides[0], wide=sides[1], high=high, turn=(turn + 90) % 180 - 90).items()}
+
+
 def times(n, x):
     """The same n times over, for n words that are asked for at once."""
     return x.expand(n, *x.shape[1:]) if hasattr(x, "expand") else tuple(times(n, y) for y in x)
@@ -111,20 +172,20 @@ def times(n, x):
 class Sight:
     asked = ()  # the names that somebody has asked for since the last picture came in
     known = {}  # what all() has found in it, by name
+    single, spoken = None, {}  # what every() has found in it, and what SAM 3 has for each word that it was asked
 
     def __init__(self, sim=None):
         """sim: a simulated desk, table.py's. Its plain pictures mean nothing to the depth network, but it knows how near things are."""
         self.sim = sim
         self.words = AutoProcessor.from_pretrained(SAM)
-        self.sam = AutoModel.from_pretrained(SAM, dtype=torch.float16).to("cuda").eval()
+        self.sam = AutoModel.from_pretrained(SAM, dtype=torch.float16, device_map="cuda").eval()  # straight there: the PC has little memory to spare
         less, n = copy.deepcopy(self.sam.config), QUICK // 14
         less.vision_config.backbone_config.image_size, less.vision_config.backbone_feature_sizes = QUICK, [[4 * n] * 2, [2 * n] * 2, [n] * 2]
-        self.quick = AutoProcessor.from_pretrained(SAM), AutoModel.from_pretrained(SAM, config=less, dtype=torch.float16)
+        self.quick = AutoProcessor.from_pretrained(SAM), AutoModel.from_pretrained(SAM, config=less, dtype=torch.float16, device_map="cuda").eval()
         self.quick[0].image_processor.size = dict(height=QUICK, width=QUICK)
         self.quick[1].load_state_dict(self.sam.state_dict(), assign=True)  # the same weights, not a second time
-        self.quick[1].to("cuda").eval()
         self.read = None, None  # the picture that it has read last, and what came of it
-        self.depth = sim or AutoModelForDepthEstimation.from_pretrained(DEPTH, dtype=torch.float16).to("cuda").eval()
+        self.depth = sim or AutoModelForDepthEstimation.from_pretrained(DEPTH, dtype=torch.float16, device_map="cuda").eval()
         self.x, self.y = np.mgrid[:SHAPE[0], :SHAPE[1]] - BASE[:, None, None]
         self.inside = (np.hypot(self.x, self.y) < REACH) & (self.x > 0)
         self.im, self.before = None, None  # the picture that it knows all about, and the one from a second ago
@@ -133,7 +194,9 @@ class Sight:
         self.tip = None  # where its fingertips were at the last look (mm)
         self.pointed = {}  # {name: outline}: what called() was shown, and where the arm has put things
         self.wide = None  # the things that wider() has found, until the next look
-        self.met = {}  # {name: dict(note, size: its three sides (mm), word: what the finder knows it by, looks, grips)}, of the things it knows something about
+        self.met = {}  # {name: dict(note, size: its three sides (mm), word: what the finder knows it by, grips)}, of the things it knows something about
+        self.album = Looks()  # and what they look like
+        self.lie = []  # what lies where, whatever it is, and all that has spoken for one name or another while it lay there: see named()
 
     def look(self, im, eye):
         """Takes a new picture in, unless nothing has changed on the desk. Returns whether it did."""
@@ -143,13 +206,13 @@ class Sight:
         self.asked = {*self.asked, *[name for name, found in self.known.items() if found and min(self.size(name) or [0]) > FLAT]}  # it has to know where that is now
         self.through(eye)
         self.see(im)
-        self.bare = cv2.morphologyEx(np.uint8(self.cover(DESK, SURE) & ~self.cover(ANY, HARDLY)), cv2.MORPH_CLOSE, np.ones((3, 3))) > 0  # without specks
+        things = np.any([self.cover(ANY, HARDLY), *[o["seen"] for o in self.every()]], 0)
+        self.bare = cv2.morphologyEx(np.uint8(self.cover(DESK, SURE) & ~things), cv2.MORPH_CLOSE, np.ones((3, 3))) > 0  # without specks
         self.paper, self.hand = self.cover(PAPER, SURE), self.reaching()
         self.high = self.heights(self.near(im))
-        for name, found in self.known.items():  # the camera sees right through a clear cup
-            for sure, mask in found:
-                if sure > SURE and self.size(name):
-                    self.high[mask], self.bare[mask] = np.maximum(self.high[mask], min(self.size(name))), False
+        for o in self.every():  # the camera sees right through a clear cup
+            if o["name"] and o["sure"] > SURE and self.size(o["name"]):
+                self.high[o["seen"]] = np.maximum(self.high[o["seen"]], min(self.size(o["name"])))
         self.im = im
         return True
 
@@ -170,7 +233,7 @@ class Sight:
     def other(self, im, eye, *names):
         """For a while all() and find() go by another picture than the last look()'s, from there. The rest stays as it was. names: what will be asked for in it."""
         with self.looking:
-            before = self.eye, self.ahead, self.map, self.shown, self.seen, self.known, self.asked, self.words, self.sam
+            before = self.eye, self.ahead, self.map, self.shown, self.seen, self.known, self.single, self.spoken, self.asked, self.words, self.sam
             try:
                 if eye.bent:  # the wrist's
                     self.words, self.sam = self.quick
@@ -180,7 +243,7 @@ class Sight:
                 self.see(im)
                 yield
             finally:
-                self.eye, self.ahead, self.map, self.shown, self.seen, self.known, self.asked, self.words, self.sam = before
+                self.eye, self.ahead, self.map, self.shown, self.seen, self.known, self.single, self.spoken, self.asked, self.words, self.sam = before
 
     def close(self, im, eye, name, near):
         """The thing of that name nearest to there, by a picture from the wrist's camera."""
@@ -194,53 +257,26 @@ class Sight:
         """How all of that name lies in a picture from the wrist's camera, the nearest to the arm first: as Thing.outline() says it, but also where the desk's camera
         and the map end. whole: whether it is all in the picture. alone: whether none of the others touches it. beside: how the things of any other kind lie that are near."""
         high = np.median([t.high for t in self.things(name)] or [HIGH])  # by the desk's camera: taken for flat, a brick would seem 8 mm too far out
-        size, out = sorted(self.size(name) or [max(HIGH, high)]), []
-        high, soft = size[0], bool(self.met.get(name, {}).get("soft"))
+        size, soft = sorted(self.size(name) or [max(HIGH, high)]), bool(self.met.get(name, {}).get("soft"))
+        with self.other(im, eye, name):
+            every = [(o, self.footprint(o["line"], size[0])) for o in self.every(name)]
+        mine = [(o, box) for o, box in every if kin(o["name"], name) and np.hypot(*box[0]) > 70]  # nearer is the arm's own foot
+        out = []
+        for o, ((x, y), (long, wide), turn) in mine:
+            fits = len(size) < 3 or -12 < long - size[2] < 7 and -6 < wide - size[1] < 5  # round edges get lost
+            beside = [dict(x=round(u), y=round(v), long=round(a), wide=round(b), high=size[0], turn=round(t)) for other, ((u, v), (a, b), t) in every
+                      if not kin(other["name"], name) and np.hypot(u - x, v - y) < 60 + a / 2]
+            touched = any(cv2.rotatedRectangleIntersection(*[(at, (a + 5, b + 5), t) for at, (a, b), t in (box, ((x, y), (long, wide), turn))])[0] for other, box in mine if other is not o)
+            out.append(lying((x, y), (long, wide), turn, size[0]) | dict(same=180, whole=o["whole"], fits=fits, soft=soft, beside=beside, alone=not touched, sure=round(float(o["sure"]), 2)))
+        return sorted(out, key=lambda o: np.hypot(o["x"], o["y"]))
+
+    def all_round(self, im, eye):
+        """Every separate thing in a picture from either camera, the nearest to the arm first, as round() says how it lies. name: what it is, or None if that is
+        something new. sure: how sure that is (0 to 1). whole: whether it is all in the picture. outline: its edge in there (pixels)."""
         with self.other(im, eye):
-            named, things, desk = self.fits_in([name, *ANY, DESK[0]])
-        masks = [m for s, m in named if s > SURE and m.sum() > 200 and self.its(name, m > 0, im)]
-
-        def edge_and_box(m):
-            """Its edge in the picture, and the rectangle that it covers on the desk (mm)."""
-            edge = max(cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea)[:, 0]
-            top, foot = [cv2.convexHull(np.float32([eye.place(p, z) for p in edge[::len(edge) // 60 + 1]])) for z in (high, 0)]
-            shared, both = cv2.intersectConvexConvex(top, foot)  # its sides stick out towards the camera in one, and away from it in the other
-            return edge, cv2.minAreaRect(both if shared > 60 else top)
-
-        def is_as_large(long, wide):
-            return len(size) < 3 or -12 < long - size[2] < 7 and -6 < wide - size[1] < 5  # round edges get lost
-        if len(size) == 3:  # what is that much broader is something else, even where it stands nearer to the camera
-            masks = [m for m in masks if min(edge_and_box(m)[1][1]) < 2 * size[1]]
-        # all that isn't desk is a thing too, whatever it is called: SAM 3 knows no domino by its blank back
-        bare = np.any([m > 0 for s, m in desk if s > HARDLY] or [np.ones(im.shape[:2], bool)], 0) | (cv2.dilate(np.max([np.zeros(im.shape[:2], np.uint8), *masks], 0), np.ones((9, 9))) > 0)
-        _, parts, sizes, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(np.uint8(~bare), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8)))
-        things = [m for s, m in things if m.sum() > 200] + [np.uint8(parts == i + 1) for i in np.flatnonzero(sizes[1:, cv2.CC_STAT_AREA] > 200)]
-        rest = []
-        for m in things:
-            if m.sum() < m.size / 12 and not any((m & o).any() for o in masks):  # larger than that is the gripper itself
-                edge, box = edge_and_box(m)
-                full = m.sum() > .85 * np.prod(cv2.minAreaRect(edge)[1])  # which a ring isn't
-                if len(size) == 3 and full and is_as_large(max(box[1]), min(box[1])) and self.its(name, m > 0, im, box[1]):
-                    masks.append(m)
-                else:
-                    rest.append((m, box))
-        rest = [box for m, box in rest if not any((m & o).any() for o in masks)]
-        for m in masks:
-            edge, box = edge_and_box(m)
-            (x, y), (long, wide), turn = box
-            if np.hypot(x, y) < 70:  # the arm's own foot
-                continue
-            if long < wide:
-                long, wide, turn = wide, long, turn + 90
-            whole = bool(edge.min() > 3 and (edge.max(0) < np.array(eye.size) - 4).all())
-            lies = {k: round(float(v)) for k, v in dict(x=x, y=y, long=long, wide=wide, high=high, turn=(turn + 90) % 180 - 90, same=180).items()}
-            fits = is_as_large(long, wide)
-            beside = [dict(x=round(b[0][0]), y=round(b[0][1]), long=round(max(b[1])), wide=round(min(b[1])), high=high, turn=round(b[2] + 90 * (b[1][0] < b[1][1])))
-                      for b in rest if np.hypot(b[0][0] - x, b[0][1] - y) < 60 + max(b[1]) / 2]
-            out.append((lies | dict(whole=whole, fits=fits, soft=soft, beside=beside), (box[0], (box[1][0] + 5, box[1][1] + 5), box[2])))
-        for lies, box in out:
-            lies["alone"] = not any(cv2.rotatedRectangleIntersection(box, other)[0] for _, other in out if other is not box)
-        return sorted([lies for lies, _ in out], key=lambda o: np.hypot(o["x"], o["y"]))
+            every = [o for o in self.every() if np.hypot(*o["place"][0]) > 70]  # nearer is the arm's own foot
+        return sorted([lying(*o["place"], o["high"]) | dict(name=o["name"], sure=round(float(o["sure"]), 2), whole=o["whole"], outline=cv2.approxPolyDP(o["line"], 1.5, True)[:, 0].tolist())
+                       for o in every], key=lambda o: np.hypot(o["x"], o["y"]))
 
     def wider(self, im, eye, name):
         """Until the next look, all of that name in a picture from the wrist's camera counts too, and so does the bare desk in it that the desk's camera can't see."""
@@ -280,7 +316,7 @@ class Sight:
 
     def see(self, im):
         """The picture that all() goes by from now on. What was asked for in the last one it finds right away, some words at once: that takes a third of the time."""
-        self.known = {}
+        self.known, self.single, self.spoken = {}, None, {}
         if self.read[0] is not im:
             with torch.inference_mode():
                 self.read = im, self.sam.get_vision_features(self.words(images=im[..., ::-1].copy(), return_tensors="pt", device="cuda").pixel_values.to("cuda", torch.float16))
@@ -294,14 +330,118 @@ class Sight:
         x = self.words(text=[self.met.get(name, {}).get("word") or name for name in names], padding=True, return_tensors="pt").to("cuda")
         with torch.inference_mode():
             out = self.sam(vision_embeds=type(self.seen)(**{k: times(len(names), v) for k, v in self.seen.items()}), input_ids=x.input_ids, attention_mask=x.attention_mask)
+            out.presence_logits[[name == ITEM for name in names]] = 20  # it isn't asked whether there is any: too often it doubts that
         return [[(float(s), m.cpu().numpy().astype(np.uint8)) for s, m in zip(got["scores"], got["masks"])]
                 for got in self.words.post_process_instance_segmentation(out, threshold=HARDLY, mask_threshold=.5, target_sizes=[self.eye.size[::-1]] * len(names))]
 
     def ask(self, names):
-        """Has SAM 3 outline what each of those names fits, for all()."""
-        for name, got in zip(names, self.fits_in(names)):
-            maps = [(s, cv2.remap(m, self.map, None, cv2.INTER_NEAREST) > 0) for s, m in got]
-            self.known[name] = sorted([(s, m) for s, m in maps if (m & self.inside).sum() > 60], key=lambda t: -t[0])
+        """Finds what each of those names fits, for all(): a thing among every(), and what isn't one, like the desk, by SAM 3's word for it."""
+        words = [name for name in names if name in WORDS]
+        for name, got in zip(words, self.fits_in(words) if words else ()):
+            self.known[name] = sorted([(s, seen) for s, m in got if ((seen := self.mapped(m)) & self.inside).sum() > 60], key=lambda t: -t[0])
+        for name in {*names} - {*words}:
+            self.known[name] = sorted([(o["sure"], o["seen"]) for o in self.every(name) if kin(o["name"], name) and (o["seen"] & self.inside).sum() > 60], key=lambda t: -t[0])
+
+    def mapped(self, m):
+        """An outline in the picture, on the map."""
+        return cv2.remap(m, self.map, None, cv2.INTER_NEAREST) > 0
+
+    def every(self, *names):
+        """All separate things in the picture that all() goes by, as dicts: outline (in there), seen (on the map), look, whole, place (its rectangle on the desk), high, name
+        and sure. names: what somebody asks for. It has to know what a thing looks like, or SAM 3 what the word means."""
+        few = [name for name in dict.fromkeys([*names, *self.met]) if len(self.album.of.get(name, ())) < 3]  # there SAM 3's idea of the word helps
+        if self.single is None or any(name not in self.spoken for name in few):
+            self.spoken = {name: got for some in batched([ITEM, *ITSELF, *few], 4) for name, got in zip(some, self.fits_in(some))}
+            self.single = self.named(self.apart())
+        return self.single
+
+    def apart(self):
+        """The outlines in the picture of all that lies there, each thing on its own: neither the arm, nor a part of a thing, nor several at once."""
+        own = np.any([np.zeros(self.eye.size[::-1], bool), *[m > 0 for s, m in self.spoken[ITSELF[0]] if s > SURE]], 0)
+        found = [(s, m) for s, m in self.spoken[ITEM] if s > ITEMS] + [(s, m) for name, got in self.spoken.items() if name not in (ITEM, *ITSELF) for s, m in got if s > SURE]
+        found = sorted([(s, m) for s, m in found if 200 < m.sum() < m.size / 8 and (m & own).sum() < .5 * m.sum()
+                        and np.hypot(*self.eye.place(np.argwhere(m).mean(0)[::-1], HIGH)) < 2 * REACH], key=lambda t: -t[0])
+        if not found:
+            return []
+        flat = np.float32([m[::4, ::4].ravel() for _, m in found])
+        both, size, kept = flat @ flat.T, flat.sum(1) + 1, []
+        for i in range(len(found)):
+            inside = [k for k in kept if both[i, k] > .75 * size[k]]
+            if any(both[i, k] > .6 * (size[i] + size[k] - both[i, k]) or both[i, k] > .75 * size[i] for k in kept) or len(inside) > 1 and both[i, inside].sum() > .6 * size[i]:
+                continue  # that one again, or a part of it, or a heap of them
+            kept = [k for k in kept if k not in inside] + [i]
+        return [found[k][1] for k in kept]
+
+    def prints(self, outlines):
+        """What SAM 3 makes of the picture inside each of those outlines: a row of length 1 for each, as Looks has them."""
+        seen = self.seen.last_hidden_state[0].float()
+        n = int(len(seen) ** .5)
+        inside = np.stack([cv2.resize(np.float32(m), (n, n), interpolation=cv2.INTER_AREA).ravel() for m in outlines])
+        looks = torch.tensor(np.where(inside > .5, inside, .01 * inside) + 1e-6, device=seen.device, dtype=seen.dtype) @ seen
+        return torch.nn.functional.normalize(looks).cpu().numpy()
+
+    def named(self, outlines):
+        """What each of those is, see every(): by how it looks, how large it is, what SAM 3 calls it, and what spoke for it when it was seen from elsewhere, for as long as
+        it lies there. All things that it has met compete for it, and so does something new."""
+        if not outlines:
+            return []
+        looks, every, view = self.prints(outlines), [], tuple(self.eye.at // 40)
+        like = self.album.like(looks)
+        for i, m in enumerate(outlines):
+            line, seen, says = edge(m), self.mapped(m), {}
+            whole = bool(line.min() > 3 and (line.max(0) < np.array(self.eye.size) - 4).all())
+            for name in {*like, *self.spoken} - {ITEM, *ITSELF}:
+                says[name] = np.clip(like[name][i], -6, 6) if name in like else -1
+                if says[name] > -4:  # else nothing helps
+                    called = max([s for s, o in self.spoken.get(name, ()) if s > .5 and alike(o, m) > .5], default=.5)
+                    told = name in self.pointed and alike(self.pointed[name], seen) > .6  # it only looks different, on white paper say
+                    says[name] += 10 * (called - .5) + 3 * told + whole * self.sized(line, name)
+            every.append(dict(outline=m, line=line, seen=seen, look=looks[i], whole=whole, at=np.array(self.footprint(line, HIGH)[0]), views={view: says}))
+        near, was = sorted((np.linalg.norm(o["at"] - w["at"]), i, k) for i, o in enumerate(every) for k, w in enumerate(self.lie)), {}
+        for far, i, k in near:
+            if far < WRONG and i not in was and k not in was.values() and every[i]["look"] @ self.lie[k]["look"] > NEW:
+                was[i] = k
+                every[i]["views"] = dict([*{v: says for v, says in self.lie[k]["views"].items() if v != view}.items()][-3:]) | every[i]["views"]
+        for o in every:
+            self.settle(o)
+            size = self.size(o["name"])
+            o["high"] = min(size) if size else HIGH if self.im is None else max(HIGH, LOW * np.percentile(self.high[o["seen"]], 80)) if o["seen"].any() else HIGH
+            o["place"] = self.footprint(o["line"], o["high"])
+        gone = [k for k, w in enumerate(self.lie) if k not in was.values() and not self.sees(w["at"])]  # nobody knows
+        self.lie = every + [self.lie[k] for k in gone]
+        return every
+
+    def sees(self, at):
+        """Does it see that place well in this picture?"""
+        u, v = self.eye.pixel([*at, level(self.eye.desk, *at) + HIGH])
+        return 60 < u < self.eye.size[0] - 60 and 60 < v < self.eye.size[1] - 60
+
+    def settle(self, o):
+        """Sums up what speaks for which name. And if it is sure of a thing though that looks new, and not by its looks alone, it learns that look."""
+        *before, now = o["views"].values()
+        speaks = {name: now.get(name, 0) + sum(says.get(name, 0) for says in before) / 2 for says in o["views"].values() for name in says}
+        odds = {name: np.exp(min(v, 30)) for name, v in speaks.items()}
+        best = max(odds, key=odds.get, default=None)
+        if best is None or odds[best] < 1:
+            o["name"], o["sure"] = None, 1 / (1 + sum(odds.values()))
+            return
+        o["name"], o["sure"] = best, odds[best] / (1 + odds[best] + sum(v for name, v in odds.items() if not kin(name, best)))
+        looks = self.album.like(o["look"][None]).get(best, [-1])[0]
+        if o["sure"] > LEARNS and o["whole"] and looks < KNOWN and speaks[best] > max(looks, -6) and best in self.met:
+            self.album.add(best, o["look"])
+
+    def sized(self, line, name):
+        """How well the outline with that edge fits the sides of that thing, whichever of them is up: how much that speaks for it."""
+        sides = sorted(self.size(name) or ())
+        off = [np.abs(np.subtract(sorted(self.footprint(line, high)[1]), sides[:up] + sides[up + 1:])).sum() for up, high in enumerate(sides)] if len(sides) == 3 else [OFF]
+        return 1 - min(*off, MOST) / OFF
+
+    def footprint(self, line, high):
+        """The rectangle that something with that edge in the picture covers on the desk, if it is that high: its middle, how long and wide it is (mm), and its turn (deg)."""
+        top, foot = [cv2.convexHull(np.float32(self.eye.place(line[::len(line) // 60 + 1], z))) for z in (high, 0)]
+        shared, both = cv2.intersectConvexConvex(top, foot)  # its sides stick out towards the camera in one, and away from it in the other
+        at, (long, wide), turn = cv2.minAreaRect(both if shared > 60 else top)
+        return at, (max(long, wide), min(long, wide)), turn + 90 * (long < wide)
 
     def reaching(self):
         """Is there a hand in the arm's reach?"""
@@ -328,14 +468,6 @@ class Sight:
             self.ask([name])
         return self.known[name]
 
-    def anything(self):
-        """The outlines of all things, also of what SAM 3 has no word for, white on white say: that is neither desk nor paper nor arm."""
-        found = [m for _, m in self.all(*ANY)]
-        rest = self.inside & self.shown & (np.hypot(self.x, self.y) > 110) & ~self.cover((*DESK, *PAPER), SURE) & ~self.cover(ITSELF, HARDLY)
-        _, parts, sizes, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(np.uint8(rest), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8)))
-        more = [parts == i for i in np.flatnonzero(sizes[1:, cv2.CC_STAT_AREA] > 200) + 1]
-        return found + [m for m in more if not any((m & o).any() for o in found)]
-
     def cover(self, names, sure):
         """Everything that any of those names fits."""
         return np.any([np.zeros(SHAPE, bool), *[m for name in names for s, m in self.all(name) if s > sure]], axis=0)
@@ -343,80 +475,38 @@ class Sight:
     def size(self, name):
         return self.met.get(name, {}).get("size")
 
-    def looks(self, mask, im=None):
-        """What is there, by its looks: how much of it has which colour, and how large it is (mm2). im: the picture that the outline is in, if that isn't the map."""
-        lab = np.clip(cv2.cvtColor(cv2.remap(self.im, self.map, None, cv2.INTER_LINEAR) if im is None else im, cv2.COLOR_BGR2LAB)[mask], (0, 64, 64), (255, 191, 191))  # strong colours count too
-        share = np.histogramdd(lab, bins=(3, 8, 8), range=((0, 256), (64, 192), (64, 192)))[0].ravel() / mask.sum()
-        return dict(colours={int(i): round(share[i], 3) for i in np.flatnonzero(share > .01)}, area=int(mask.sum()))
+    def looks(self, seen):
+        """What that looks like, see Looks. seen: its outline on the map."""
+        return max(self.every(), key=lambda o: alike(o["seen"], seen), default=dict(look=None))["look"]
 
-    def like(self, name, mask):
-        """How much what is there looks like that thing, if it has met it (0 to 1)."""
-        was, now = getattr(name, "looks", None) or self.met.get(name, {}).get("looks"), self.looks(mask)
-        return was and min(1, 1.5 * min(now["area"] / was["area"], was["area"] / now["area"])) * sum(min(v, now["colours"].get(int(i), 0)) for i, v in was["colours"].items()) or 0
-
-    def coloured(self, name, mask, im=None, now=None):
-        """How well its colours are those of that thing, also in other light (0 to 1). An eraser as it was at noon: .6 by a lamp, .3 for the wrist's camera, and
-        .04 for what is white or teal. now: its looks, if they are known already."""
-        def soft(colours):
-            share = np.zeros(192)
-            share[[int(i) for i in colours]] = [*colours.values()]
-            blurred = cv2.GaussianBlur(np.moveaxis(share.reshape(3, 8, 8), 0, 2), (5, 5), 1, borderType=cv2.BORDER_CONSTANT) @ (np.eye(3) + np.eye(3, k=1) / 2 + np.eye(3, k=-1) / 2)
-            return blurred / np.linalg.norm(blurred)
-        was = getattr(name, "looks", None) or self.met.get(name, {}).get("looks")
-        return float((soft(was["colours"]) * soft((now or self.looks(mask, im))["colours"])).sum()) if was else 1
-
-    def its(self, name, mask, im, sides=None):
-        """Are those the colours of that thing, and not rather those of another one that it has met? sides: how long and wide it is, for then only another one of about that size counts."""
-        now = self.looks(mask, im)
-        mine = self.coloured(name, mask, im, now)
-        return mine > .6 or mine > .2 and all(self.coloured(other, mask, im, now) < mine + .2 for other, known in self.met.items() if known.get("looks") and other != name and self.as_large(other, sides))  # a white side in the shade is as grey as a compass
-
-    def as_large(self, other, sides):
-        """Could something with those sides (mm) be that thing, by its size? Always, as long as it doesn't know them. A thing that it has never measured is no rival then."""
-        size, sides = sorted(self.size(other) or []), sorted(sides or [])
-        return len(sides) < 2 or len(size) == 3 and abs(size[2] - sides[-1]) < 12 and abs(size[1] - sides[-2]) < 8
-
-    def fits(self, name, mask):
-        """Not if its colours are other ones: "eraser" fits many a small thing. Nor if it looks different and the finder knows only a word that stands in for the name."""
-        mine = self.coloured(name, mask)
-        if mine < .5 and any(known.get("looks") and self.coloured(other, mask) > mine + .5 for other, known in self.met.items()):  # a white domino is .3 of an eraser, and all of a box
-            return False
-        return mine > .2 and (not self.met.get(name, {}).get("word") or self.like(name, mask) > .1)
-
-    def recognised(self, name):
-        """The outline of a thing that it has met, recognised by its looks alone: words don't always work. If called() has found one that does, that decides."""
-        one = hasattr(name, "spot")  # memory.py knows how that very one looks
-        if self.met.get(name, {}).get("word") and not one:
-            return []
-        like = sorted([(self.like(name, m), m) for s, m in self.all(*ANY)], key=lambda t: -t[0])[:2]
-        return [m for same, m in like[:1] if same > (.3 if one else .5) and (len(like) < 2 or same > 1.6 * like[1][0])]
+    def like(self, name, seen):
+        """How sure it is that what is there is that thing, by its looks alone (0 to 1)."""
+        now, one = self.looks(seen), getattr(name, "looks", None)  # memory.py knows how that very one looks
+        if now is None or one is None and name not in self.album.of:
+            return 0
+        return 1 / (1 + np.exp(-((now @ one - NEW) / SPREAD if one is not None else self.album.like(now[None])[name][0])))
 
     def there(self):
         """All that lies there, for somebody who can't see it: [(the names it goes by, its size, colour and pixel in words)]."""
-        own, colours, out = self.cover(ITSELF, SURE), cv2.remap(self.im, self.map, None, cv2.INTER_LINEAR), []
-        for m in self.anything():
-            if (m & own).sum() < .3 * m.sum():
-                names = [name for name in self.met if any(sure > SURE and (m & o).sum() > .5 * (m | o).sum() for sure, o in self.all(name)) and self.fits(name, m)]
+        colours, out = cv2.remap(self.im, self.map, None, cv2.INTER_LINEAR), []
+        for o in self.every():
+            if ((m := o["seen"]) & self.inside).sum() > 60:
                 it, (b, g, r) = Thing(m, max(0, LOW * np.percentile(self.high[m], 80)), self.eye.at), np.median(colours[m], axis=0).astype(int)
                 wide, long = sorted(cv2.minAreaRect(np.argwhere(it.foot).astype(np.float32))[1])
-                out.append((names, f"{long:.0f} x {wide:.0f} mm, {it.high:.0f} high, #{r:02x}{g:02x}{b:02x}, at the pixel {self.pixel(it.at)}"))
+                out.append(([o["name"]] * (o["name"] is not None), f"{long:.0f} x {wide:.0f} mm, {it.high:.0f} high, #{r:02x}{g:02x}{b:02x}, at the pixel {self.pixel(it.at)}"))
         return out
 
     def called(self, name, pixel):
-        """That name is for the thing at that pixel from now on. It knows it by its looks then, and by a plain word if one fits it and nothing else here."""
-        at, fits = cell(*self.eye.place(pixel, HIGH)), {}
-        off, _, it = min(((np.linalg.norm(np.argwhere(m) - at, axis=1).min(), m.sum(), m) for m in self.anything()), key=lambda t: t[:2], default=(np.inf, 0, None))
-        if off > 10:  # mm. The middle of a ring isn't on it
+        """That name is for the thing at that pixel from now on, whichever way it lies there."""
+        near = [(max(0, -cv2.pointPolygonTest(o["line"], tuple(map(float, pixel)), True)), len(o["line"]), i) for i, o in enumerate(self.every())]
+        off, _, i = min(near, default=(np.inf, 0, 0))
+        if off > 15:  # pixels
             raise Refused(f"there is no thing at the pixel {tuple(pixel)}")
-        for words in batched(PLAIN, 4):  # see see()
-            self.ask(words)
-        for word in PLAIN:
-            found = [(sure, m) for sure, m in self.all(word) if sure > SURE]
-            if len(found) == 1 and (found[0][1] & it).sum() > .7 * (found[0][1] | it).sum():
-                fits[word] = found[0][0]
-        self.met.setdefault(name, dict(note="", size=None)).update(looks=self.looks(it), word=max(fits, key=fits.get, default=None))
-        self.known.pop(name, None)
-        self.pointed[name] = it
+        it = self.single[i]
+        self.met.setdefault(name, dict(note="", size=None))
+        self.album.tell(name, it["look"])
+        self.pointed[name], it["views"] = it["seen"], {}
+        self.single, self.known = self.named([o["outline"] for o in self.single]), {word: found for word, found in self.known.items() if word in WORDS}
 
     def thing(self, mask, sides):
         """What has that outline. sides: its three, if they are known."""
@@ -426,18 +516,9 @@ class Sight:
     def things(self, name):
         """All things of that name in reach."""
         found, sides = [], self.size(name)
-        best = max([s for s, m in self.all(name)], default=0)
-        masks = [m for s, m in self.all(name) if s > max(SURE, best - .25)] or self.recognised(name)  # not what it is much less sure of
-        masks = [m for m in masks if self.fits(name, m)]
-        masks += self.recognised(name) * hasattr(name, "spot")  # memory.py knows how that very one looks
-        was = None if hasattr(name, "spot") else self.pointed.get(name)
-        if was is not None and not any((m & was).any() for m in masks):  # it only looks different, in the arm's shadow or
-            masks += [m for m in self.anything() if (m & was).sum() > .6 * (m | was).sum()][:1]  # on white paper: what still lies there is that one
-        if len(masks) > 1 and self.met.get(name, {}).get("looks"):  # not what is more like another thing that it has met
-            others = [other for other in self.met if {*other.split()} & {*name.split()} not in ({*other.split()}, {*name.split()}) and self.as_large(other, sides)]  # a "blue pen" is a pen too
-            masks = [m for m in masks if max([self.like(other, m) for other in others], default=0) < max(.3, self.like(name, m))]
-        if len(masks) == 1 and best > .7 and self.coloured(name, masks[0]) > .6:  # or bit by bit it would take another thing for this one
-            self.met.setdefault(name, dict(note="", size=None))["looks"] = self.looks(masks[0])
+        masks = [m for s, m in self.all(name) if s > SURE]
+        if hasattr(name, "spot"):  # memory.py knows how that very one looks
+            masks += [o["seen"] for o in self.every() if self.like(name, o["seen"]) > SURE]
         for m in masks:
             if any((m & t.seen).sum() > .6 * min(m.sum(), t.seen.sum()) for t in found):  # only a part of that one
                 continue

@@ -42,14 +42,14 @@ class Eye:
         return cv2.fillPoly(np.zeros(self.size[::-1], np.uint8), [np.int32(ring)], 1)
 
     def place(self, pixel, high=0.):
-        """The place (x, y) that a pixel shows, `high` mm over the desk."""
+        """The place (x, y) that a pixel shows, `high` mm over the desk. Takes one or many."""
         s = (np.asarray(pixel, float) - np.array(self.size) / 2) / self.f
-        ray = self.R @ np.r_[s / (1 + self.bent * s @ s), 1]
+        ray = np.concatenate([s / (1 + self.bent * (s ** 2).sum(-1, keepdims=True)), np.ones_like(s[..., :1])], -1) @ self.R.T
         z = 0
         for _ in range(4):
-            x, y, _ = self.at + ray * (z - self.at[2]) / ray[2]
+            x, y = (self.at + ray * ((z - self.at[2]) / ray[..., 2])[..., None]).T[:2]
             z = level(self.desk, x, y) + high
-        return np.array([x, y])
+        return np.array([x, y]).T
 
 
 def carried(camera, tip, turn, desk):

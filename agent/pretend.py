@@ -50,7 +50,7 @@ class Outlines(names.Names):
 
     def see(self, im):
         """The simulator's outline of everything in the picture, each a bit off."""
-        bus, asked, self.known, self.asked = self.hands.bus, self.asked, {}, ()
+        bus, asked, self.known, self.single, self.spoken, self.asked = self.hands.bus, self.asked, {}, None, {}, ()
         bus.eye.enable_segmentation_rendering()
         camera = "wrist" if self.eye.bent else "eye"
         geom = bus.drawn_for(camera)[..., 0].copy()
@@ -69,8 +69,11 @@ class Outlines(names.Names):
 
     def fits_in(self, asked):
         things = self.hands.bus.named
-        fits = dict(surface=["desk"], object=things) | {"desk": ["desk"], "robot arm": ["robot arm"], "piece of paper": [n for n, t in things.items() if t.shape == "pad"]}
+        fits = dict(surface=["desk"], object=things, item=things) | {"desk": ["desk"], "robot arm": ["robot arm"], "piece of paper": [n for n, t in things.items() if t.shape == "pad"]}
         return [[(.9, np.uint8(self.seen[n])) for n in fits.get(name, [n for n in things if words(name) <= words(n)]) if self.seen[n].any()] for name in asked]
+
+    def prints(self, outlines):
+        return np.zeros((len(outlines), 1))  # here it goes by the names alone
 
 
 names.Names = Outlines
@@ -130,6 +133,7 @@ def trial(job):
         robot.hands.bend = 5  # mm: the fingers give way that much, and the real arm knows by how much its own do
         bus.kin.offsets = bus.true + rng.normal(0, SET / 5, 5)
         robot.names.met = {re.sub(r" \d+$", "", name): dict(note="", size=[float(v) for v in thing.size]) for name, thing in bus.named.items()}  # as the real arm knows its things
+        robot.names.album.add = lambda name, look: None
         robot.moves = Path(shutil.copytree(server.HERE / "moves", Path(log) / "moves"))  # what is kept in here is for nobody else
         def timed(*what, say=robot.say):
             say(*what)
