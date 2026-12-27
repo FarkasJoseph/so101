@@ -13,6 +13,7 @@ import argparse
 import ast
 import asyncio
 import contextlib
+import copy
 import ctypes
 import dis
 import functools
@@ -27,11 +28,13 @@ import threading
 import time
 import traceback
 import zlib
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from os.path import commonprefix
 from pathlib import Path
 
 import cv2
+import mujoco
 import numpy as np
 import uvicorn
 from mcp.server import MCPServer
@@ -43,6 +46,7 @@ import arm  # noqa: E402
 import eyes  # noqa: E402
 import grain  # noqa: E402
 import skills.gripper  # noqa: E402
+from record import Desk  # noqa: E402
 from hands import OVER, PARK, SPEED, WIDEST, Bumped, Hands, Left, Refused, Stopped, alongside, turned  # noqa: E402
 from kinematics import CHAIN, Kinematics  # noqa: E402
 from sim_arm import SimClock  # noqa: E402
@@ -57,6 +61,7 @@ GIVE = 215, 160, 170, 45  # x, y and z in mm, and the tilt in deg: where it hold
 DARK = 25  # of 255: how bright a picture has to be, on average
 IDLE = 20  # s that the arm stays out over the desk with nothing to do
 TALL = 18  # mm: the desk's camera is right about where lower things are, so there a second look from the wrist doesn't help
+BEHIND = .07  # s: how old the wrist's newest picture is as it comes in
 CLEAR = 15  # mm over where the fingers close: until there it minds the desk
 ABOUT = """You have a small robot arm on a desk, and a camera that looks at it. Say where things are in pixels of the camera's picture,
 (x, y) from its top left corner: it is 1280 wide and 720 high. The arm reaches from about 11 to 33 cm around its own base,
@@ -388,6 +393,12 @@ class Robot:
             else:
                 from policy import Policy
                 self.small = Policy(args.policy, self.hands, self.camera, self.wrist)
+        self.orders = []  # what somebody has said to it, and when
+        self.desk, self.heard, self.seer = Desk(), overhear(bus), copy.copy(kin)  # for brain.py: what lies there, and the arm's angles and maths for another thread
+        self.seer.d, self.side = mujoco.MjData(kin.m), getattr(args, "side", None) is not None and Webcam(args.side)
+        bus.sync_read("Present_Position", num_retry=3)
+        self.past = deque(maxlen=50)  # those angles in the last second, and when
+        threading.Thread(target=self.remember, daemon=True).start()
         self.names = None
         if args.names:
             from names import Names
@@ -561,6 +572,12 @@ class Robot:
         self.safely(lambda: self.follow(program, names))
         return self.answer("run", program)
 
+    def act(self, program):
+        """One short move of many, for brain.py. The arm goes on from where it is, and stays where that ends."""
+        self.program = program
+        self.safely(lambda: self.follow(program, stay=True))
+        return self.answer("act", program)
+
     def safely(self, job, first=""):
         """Folds the arm out of the camera's way and does the job. If that can't be, or is ended early, says why. After a stop,
         or if there is something to say first, it waits for somebody to press Go on."""
@@ -580,11 +597,12 @@ class Robot:
         except Refused as e:
             self.say(f"{e}.")
         except Bumped as e:
-            self.stuck, self.bumps = self.stuck + 1, self.bumps + 1
+            self.stuck, self.bumps, self.out = self.stuck + 1, self.bumps + 1, None
             self.halted = self.halted or not self.sim and (not self.args.alone or self.bumps > 3)  # somebody may be reaching in
             line = [f"Line {f.lineno}: " for f in traceback.extract_tb(e.__traceback__) if f.filename == "<program>"]
             self.say(f"{''.join(line[-1:])}{e}. The next program first works it loose and folds it back" + ", once somebody has looked and pressed Go on, on its page" * self.halted + ".")
         except Stopped:
+            self.out = None
             self.say(STOPPED)
         except Left:
             self.say(f"The {'watching' if self.wanted else 'program'} ended there, because something else is wanted now.")
@@ -592,8 +610,8 @@ class Robot:
             self.say(f"Lost the arm: {e}")
             self.bus.disconnect(False)  # tick() connects again
 
-    def follow(self, program, names=False):
-        """Runs a program, puts the arm away, and says what happened. names: it goes by what it sees now."""
+    def follow(self, program, names=False, stay=False):
+        """Runs a program, puts the arm away, and says what happened. names: it goes by what it sees now. stay: a short move of many, so the arm goes on from where that ends."""
         world = dict(__name__="__main__", pick=self.pick, place=self.place, push=self.push, grab=self.grab, drop=self.drop, watch=self.watch,
                      again=self.again, wait=self.wait, look=self.see, mm=self.mm, pixel=self.pixel, np=np, cv2=cv2, math=math, print=self.say)
         if self.small:
@@ -603,13 +621,16 @@ class Robot:
         if self.names:
             world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, practice=self.practice, code=self.code, change=self.change, keep=self.keep, about=self.about, called=self.called, back=self.back, moved=self.moved,
                           changed=self.news, give=self.give, outline=self.outline, outlines=self.outlines, bare=self.bare, reach=self.reach, feel=self.feel, stroke=self.stroke, twist=self.twist, sink=self.sink,
-                          jaws=self.jaws, snap=self.snap, stow=self.stow, tall=self.tall, ring=self.ring)
-            here = "reach", "print", "mm", "pixel", "tall", "code", "change", "keep", "about"  # these don't mind where the arm is
+                          jaws=self.jaws, hangs=self.hands.hangs, snap=self.snap, stow=self.stow, tall=self.tall, ring=self.ring)
+            here = "reach", "hangs", "print", "mm", "pixel", "tall", "code", "change", "keep", "about"  # these don't mind where the arm is
             world |= {name: self.once_there(f) for name, f in world.items() if inspect.ismethod(f) and name not in here}
             self.ahead = []
             for f in self.moves.glob("*.py"):
                 exec(compile(f.read_text("utf-8"), f.name, "exec"), world)
                 world[f.stem] = self.kept(world[f.stem])
+            if stay:
+                world |= dict(desk=self.desk, survey=self.once_there(self.survey), hands=self.hands)
+                exec(compile((HERE / "acts.py").read_text("utf-8"), "acts.py", "exec"), world)
         if self.typist:
             world["write"] = self.write
         notes = self.things.with_name("notes.json")
@@ -640,6 +661,9 @@ class Robot:
         if world["notes"] or notes.exists():
             save(notes, world["notes"])
         if self.stowed:
+            return
+        if stay:
+            self.out = self.hands.clock.perf_counter()
             return
         if self.valid():
             self.out = self.hands.clock.perf_counter()
@@ -1209,6 +1233,39 @@ class Robot:
     def tall(self, x, y):
         return self.names.tall(x, y)
 
+    def survey(self, wrist=True):
+        """Puts the list of what lies on the desk right, by the wrist's camera from where it is, or by the one above the desk with the arm out of the way."""
+        if wrist:
+            im, eye = self.still(), self.carried()
+            found, bare = self.names.all_round(im, eye), lambda places: self.names.bare_at(im, eye, places)
+        else:
+            from sight import cell
+            names = self.fresh()
+            eye, found, bare = self.eye, names.all_round(self.last, self.eye), lambda places: [bool(names.bare[cell(*p)]) for p in places]
+        self.desk.saw(found, bare, eye)
+
+    def glance(self):
+        """What it believes and does, and the newest pictures with that drawn on them. For another thread: it asks neither the servos nor the arm's own maths."""
+        when = self.taken()
+        q, self.seer.offsets = min([*self.past], key=lambda p: abs(p[0] - when))[1], self.hands.kin.offsets
+        wrist = eyes.carried(self.sits, self.seer.fk(q)[0].copy(), self.seer.d.xmat[self.seer.gripper].reshape(3, 3).copy(), self.eye.desk)
+        views = [(im, eye) for im, eye in zip(self.shots(), (self.eye, wrist, None)) if im is not None]
+        said = dict(orders=self.orders, stopped=self.halted, desk=self.desk.text(), holds=" and ".join(t["name"] or "something" for t in self.desk.held) or "something" * bool(self.hands.held), said=[*self.said])
+        return [json.dumps(said), *[jpeg(cv2.resize(self.desk.draw(im, eye) if eye else im, (768, 432), interpolation=cv2.INTER_AREA), 80) for im, eye in views]]
+
+    def remember(self):
+        while True:
+            self.past.append((time.monotonic(), [self.heard["Present_Position"][j] for j in arm.ARM]))
+            time.sleep(.02)
+
+    def taken(self):
+        """When the wrist's newest picture was taken."""
+        return self.webcams[1].at - BEHIND if any(self.webcams) else time.monotonic()
+
+    def shots(self):
+        """The newest picture of each camera: above the desk, on the wrist, and at the side."""
+        return [w and w.im for w in (*self.webcams, self.side)]
+
     def ring(self, x, y, wide=90, foot=52, high=72):
         kin, at = self.hands.kin, self.hands.at()
         tip = kin.fk(at)[0].copy()
@@ -1481,9 +1538,27 @@ def serve(robot, pool):
             return await on_arm(robot.run_fresh, program, True)
 
         @mcp.tool()
+        async def act(program: str):
+            """For brain.py: one short move of many, see moves(). The arm stays where that ends, with what it holds."""
+            return await on_arm(robot.act, program)
+
+        @mcp.tool()
+        async def glance():
+            """For brain.py, at any time, also while a program runs: what the arm believes and does, and the newest pictures with that drawn on them."""
+            return robot.glance()
+
+        @mcp.tool()
+        async def moves():
+            """For brain.py: the short moves that act() has."""
+            return "\n".join(f"{f.name}({ast.unparse(f.args)}): {ast.get_docstring(f)}" for f in ast.parse((HERE / "acts.py").read_text("utf-8")).body
+                             if isinstance(f, ast.FunctionDef) and ast.get_docstring(f))
+
+        @mcp.tool()
         async def order(words: str):
             """For the quick half, before it does anything: what the person has said. All programs from then on are for that, so back() can undo them together."""
             robot.memory.asked(words)
+            robot.orders.append([time.time(), words])
+            robot.spoken()
 
         @mcp.tool()
         async def moved(name: str | None = None):
@@ -1575,6 +1650,7 @@ def main():
     ap.add_argument("--fast", action="store_true", help="simulate as fast as it goes, without the page")
     ap.add_argument("--policy", type=Path, help="a model for the agent to hand jobs to: a file that pi/train.py made, or a folder that vla/small.py or vla/train.py made. On the real arm it also needs --wrist")
     ap.add_argument("--wrist", type=webcam, help="which webcam is on the real arm's wrist, for --policy and demo()")
+    ap.add_argument("--side", type=webcam, help="a webcam that sees the desk from the side, for brain.py. The arm itself doesn't go by it")
     ap.add_argument("--pace", type=float, default=1, choices=(1, 1.5, 2), help="how fast the arm moves: 2 is twice as fast. Try 1.5 first. It types at 1 all the same")
     ap.add_argument("--left", type=float, metavar="DEG", help="how far its base may turn to its left. 42 keeps it away from somebody who sits there")
     ap.add_argument("--names", action="store_true", help="let it find things by name. It needs vla/'s environment, and 3 GB on an Nvidia card")

@@ -20,6 +20,7 @@ import time
 from collections import deque, namedtuple
 from contextlib import closing
 
+import mujoco
 import numpy as np
 from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
@@ -27,6 +28,7 @@ from scipy.spatial.transform import Rotation
 from arm import ARM, MARGIN_DEG, half_range, read_arm, torque_on
 from eyes import level
 from glide import glide
+from kinematics import TIP
 from skills import HZ, Refused
 from skills.compliant import SERVO_NM, compliant
 from skills.gripper import Gripper, setup
@@ -281,6 +283,34 @@ class Hands:
             if q is not None and abs(self.kin.pitch(q) - 90 + tilt + more) < 1 and not self.hits(q):
                 return tilt + more
         return tilt
+
+    def hangs(self, at, tilt, roll, wide):
+        """How much higher the moving finger's tip is than the other's (mm) with the hand down there and something that wide between them. That finger swings on an arc,
+        and far out the hand leans: then it closes over a flat thing instead of on it."""
+        q = self.posed(np.asarray(at, float), 2, tilt, roll, wide)
+        if q is None:
+            return np.inf
+        kin, jaw = self.kin, self.kin.m.joint("gripper").qposadr[0]
+        kin.fk(q)
+        tip, body, was, ends = kin.d.xpos[kin.gripper] + kin.d.xmat[kin.gripper].reshape(3, 3) @ TIP, kin.m.body("moving_jaw_so101_v1").id, kin.d.qpos[jaw], []
+        for mm in (0, wide):  # shut, the two tips meet
+            kin.d.qpos[jaw] = (mm - 14.5) / 73
+            mujoco.mj_kinematics(kin.m, kin.d)
+            ends.append((kin.d.xpos[body].copy(), kin.d.xmat[body].reshape(3, 3).copy()))
+        kin.d.qpos[jaw] = was
+        (a, A), (b, B) = ends
+        return float((b + B @ A.T @ (tip - a) - tip)[2] * 1000)
+
+    def slant(self, was, to, wide):
+        """How askew (deg) a flat thing that it takes there would stand up over there. From 28 cm out on the hand can't point straight down, so it takes it askew, and it
+        can't make up for that everywhere."""
+        q = self.posed(np.asarray(was, float), 2, 0, -90, wide)
+        askew = 0 if q is None else max(0, 90 - self.kin.pitch(q))
+        for more in np.linspace(askew, 0, 6)[:-1]:
+            q = self.posed(np.asarray(to, float), LEVEL, 90 + more, -90, wide)
+            if q is not None and abs(self.kin.pitch(q) + more) < 1 and not self.hits(q):
+                return askew - more
+        return askew
 
     def turn(self):
         """How the gripper is turned, after a kin.fk(). Its columns: the way the jaws close, the side with the wrist's camera, and back up the fingers."""

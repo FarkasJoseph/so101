@@ -1,0 +1,133 @@
+"""What lies on the desk, as far as the arm knows: one numbered list, for all that think and all that act. Each look puts it right, and each move says what it has
+changed. draw() puts it on top of a picture, so that whoever sees that also sees where the arm is wrong.
+
+Places are mm in the arm's work frame: x ahead of its base, y to its left. turn: the direction of a thing's long side, deg from x towards y.
+"""
+import cv2
+import numpy as np
+
+NEAR = 40  # mm: what a look finds no further from where one lay is that one
+YELLOW, GREEN = (0, 235, 255), (90, 255, 90)
+
+
+def apart(a, b):
+    return float(np.hypot(a["x"] - b["x"], a["y"] - b["y"]))
+
+
+def box(t, more=0):
+    """The rectangle that it covers on the desk, as cv2 has them. What stands covers only its foot."""
+    long, wide = (t["wide"], t["high"]) if t.get("stands") else (t["long"], t["wide"])
+    return (float(t["x"]), float(t["y"])), (float(long + more), float(wide + more)), float(t["turn"])
+
+
+def across(t, x, y):
+    """Does that thing lie over this place?"""
+    a, (dx, dy) = np.radians(t["turn"]), (x - t["x"], y - t["y"])
+    return abs(dx * np.cos(a) + dy * np.sin(a)) < t["long"] / 2 + 5 and abs(dy * np.cos(a) - dx * np.sin(a)) < t["wide"] / 2 + 2
+
+
+def foot(f, thing, camera):
+    """Where what stands there really stands, by its outline f as if it were flat: that reaches from its foot to beyond it, away from the camera."""
+    corners = cv2.boxPoints(box(f))
+    a, b = sorted(corners, key=lambda c: np.hypot(*(c - camera[:2])))[:2]
+    middle, way = (a + b) / 2, np.array([thing["x"], thing["y"]]) - camera[:2]
+    x, y = middle + thing["high"] / 2 * way / max(np.hypot(*way), 1)
+    return dict(x=float(x), y=float(y), turn=float(np.degrees(np.arctan2(b[1] - a[1], b[0] - a[0]))))
+
+
+class Desk:
+    def __init__(self):
+        self.things, self.held, self.n = {}, [], 0  # held: what it has in its jaws, as it lay before
+
+    def add(self, thing):
+        self.n += 1
+        self.things[self.n] = thing
+        return self.n
+
+    def inside(self, thing, eye):
+        """The number of the open thing that it is in. In there it lies up to 5 cm over the desk, so it seems to be further from the camera than it is."""
+        for n, cup in self.things.items():
+            if cup.get("open") and thing is not cup:
+                c, r = np.array([cup["x"], cup["y"]]), cup["wide"] / 2
+                away, at = eye.place(eye.pixel([*c, 50])) - c, np.array([thing["x"], thing["y"]]) - c
+                far = max(np.hypot(*away), 1)
+                if -.7 * r < at @ away / far < far + .8 * r and abs(at[0] * away[1] - at[1] * away[0]) / far < .8 * r:
+                    return n
+
+    def saw(self, found, bare, eye):
+        """found: what a look shows, as names.all_round() says it. bare(places): whether the desk is bare there, None if that can't be seen. eye: what looked."""
+        for cup in [f for f in found if f.get("open")]:  # first, for what lies in it
+            was = [n for n, t in self.things.items() if t["name"] == cup["name"]]
+            n = min(was, key=lambda n: apart(self.things[n], cup), default=None) or self.add({})
+            self.things[n] = {**self.things[n], **cup, "holds": 0}
+        for f in found:
+            if not f.get("open") and (n := self.inside(f, eye)):
+                self.things[n]["holds"], f["in"] = self.things[n]["holds"] + 1, n
+        found = [f for f in found if not f.get("open") and not f.get("in")]
+        up = {n: t for n, t in self.things.items() if t.get("stands")}
+        behind = [(t["x"] * (1 + 5 / np.hypot(t["x"], t["y"])), t["y"] * (1 + 5 / np.hypot(t["x"], t["y"]))) for t in up.values()]  # what stands hides the desk behind it
+        for (n, t), at, is_bare in zip([*up.items()], behind, bare(behind) if up else []):
+            flat = [f for f in found if .8 < f["long"] / t["long"] < 1.15 and .75 < f["wide"] / t["wide"] < 1.2 and across(f, *at)]
+            if is_bare or is_bare is False and flat:
+                del self.things[n], up[n]
+        feet = sorted((apart(where := foot(f, t, eye.at), t), n, i, where) for n, t in up.items() for i, f in enumerate(found) if f["whole"])
+        taken = {}  # which outline is which of those that stand
+        for far, n, i, where in feet:
+            if far < 20 and n not in taken and i not in taken.values():
+                taken[n], self.things[n] = i, up[n] | where
+        found = [f for i, f in enumerate(found) if i not in taken.values()]
+        lay = {n: t for n, t in self.things.items() if not t.get("open") and not t.get("stands")}
+        near = sorted((apart(t, f) + 60 * (t["name"] != f["name"]), n, i) for n, t in lay.items() for i, f in enumerate(found))
+        same = {}
+        for far, n, i in near:
+            if n not in same and i not in same.values() and (far < NEAR or found[i]["name"] == lay[n]["name"] and sum(t["name"] == lay[n]["name"] for t in lay.values()) == 1):
+                same[n] = i
+        for n, i in same.items():
+            if found[i]["whole"] or not lay[n]["whole"]:
+                self.things[n] = found[i]
+        for i, f in enumerate(found):
+            if i not in same.values() and not any(apart(t, f) < 20 for t in self.things.values() if t.get("stands")):
+                self.add(f)
+        gone = [n for n in lay if n not in same]
+        for n, is_bare in zip(gone, bare([(lay[n]["x"], lay[n]["y"]) for n in gone]) if gone else []):
+            if is_bare:
+                del self.things[n]
+
+    def text(self):
+        """One line for each, for somebody who has to choose among them."""
+        lines = []
+        for n, t in sorted(self.things.items()):
+            touching = [m for m, o in [*self.things.items()] if m != n and not {"open", "stands"} & {k for k in ("open", "stands") if o.get(k) or t.get(k)}
+                        and cv2.rotatedRectangleIntersection(box(t, 5), box(o, 5))[0]]
+            how = f"open, {t['wide']:.0f} wide, {t['high']:.0f} high, seen in it: {t.get('holds', 0)}" if t.get("open") else "stands on its end" if t.get("stands") else \
+                f"lies, {t['long']:.0f} x {t['wide']:.0f}, turn {t['turn']:.0f}" + ", touches " * bool(touching) + " and ".join(map(str, touching)) + ", only partly seen" * (not t["whole"])
+            lines.append(f"{n}: {t['name'] or 'something unknown'} at ({t['x']:.0f}, {t['y']:.0f}), {how}")
+        return "\n".join(lines) or "nothing that it knows of"
+
+    def draw(self, im, eye):
+        """The list on top of a picture from there, and a cross every 100 mm."""
+        im, size = im.copy(), im.shape[1] / 1280
+        def dots(places, high):
+            p = eye.pixel(np.c_[np.asarray(places, float), np.full(len(places), high)]) * im.shape[1] / eye.size[0]
+            return np.int32(np.clip(np.nan_to_num(p, nan=-1e4), -1e4, 1e4))
+        ahead = lambda x, y: (np.r_[x, y, 0] - eye.at) @ eye.R[:, 2] > 30
+        for x in range(100, 401, 100):
+            for y in range(-200, 201, 100):
+                if ahead(x, y):
+                    p = dots([(x, y)], 0)[0]
+                    cv2.drawMarker(im, tuple(map(int, p)), (255, 255, 255), cv2.MARKER_CROSS, round(14 * size) + 4, 1)
+                    cv2.putText(im, f"{x},{y}", tuple(map(int, p + 5)), 0, .45 * size + .15, (255, 255, 255), 1, cv2.LINE_AA)
+        for n, t in [*self.things.items()]:  # another thread may be at it
+            if not ahead(t["x"], t["y"]):
+                continue
+            if t.get("open"):
+                a = np.linspace(0, 2 * np.pi, 30)
+                shape, high = np.c_[t["x"] + t["wide"] / 2 * np.cos(a), t["y"] + t["wide"] / 2 * np.sin(a)], t["high"]
+            else:
+                shape, high = cv2.boxPoints(box(t)), t["long"] if t.get("stands") else t["high"]
+            p = dots(shape, high)
+            cv2.polylines(im, [p], True, GREEN if t.get("stands") or t.get("open") else YELLOW, 2)
+            at = tuple(map(int, p.mean(0) + (-8 * size, 8 * size)))
+            for color, thick in (((0, 0, 0), 5), (YELLOW, 2)):
+                cv2.putText(im, str(n), at, 0, 1.1 * size + .2, color, thick, cv2.LINE_AA)
+        return im

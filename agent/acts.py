@@ -1,0 +1,134 @@
+"""The short moves that brain.py chooses from. Each does one thing with something that has a number on the desk's list, says what came of it, and raises an error in
+plain words if that didn't work. None decides what comes next. server.py runs this file in the world of its programs, so reach(), jaws() and the moves are at hand here.
+"""
+
+
+def numbered(n):
+    if n not in desk.things:
+        raise RuntimeError(f"nothing has the number {n} now. There are: {', '.join(map(str, desk.things)) or 'none'}")
+    return desk.things[n]
+
+
+def bearing(x, y):
+    return np.degrees(np.arctan2(y, x))
+
+
+def see(x=None, y=None):
+    "Looks, and puts the numbered list right. see(): the arm folds out of the way for the camera above the desk, which sees to 27 cm out. see(x, y): the hand goes over that place for the wrist's camera, which sees some 12 cm around it."
+    if x is None:
+        return survey(wrist=False)
+    reach(*pol(np.clip(np.hypot(x, y) - 60, 150, 285), np.clip(bearing(x, y), -60, 90), 130))
+    survey()
+
+
+def hold(n, how="across"):
+    "Takes number n off the desk and lifts it. how: 'across' its narrow side, or by its 'ends', which works when something lies along its side. hold([3, 4]) takes two that lie side by side at once."
+    several = [*n] if isinstance(n, (list, tuple)) else [n]
+    if hands.holding():
+        raise RuntimeError("it still holds something: lay() that down first, or into()")
+    here = np.mean([(numbered(k)["x"], numbered(k)["y"]) for k in several], axis=0)
+    see(*here)
+    if not all(k in desk.things for k in several):
+        raise RuntimeError("from near, that isn't where it was thought to be. The list is right now")
+    things = [desk.things[k] for k in several]
+    if things[0].get("stands"):  # from above, by the two narrow sides of its foot
+        things, how = [things[0] | dict(long=things[0]["wide"], wide=things[0]["high"], high=things[0]["long"], stands=False)], "ends"
+    (x, y), (a, b), turn = cv2.minAreaRect(np.concatenate([cv2.boxPoints(((t["x"], t["y"]), (t["long"], t["wide"]), t["turn"])) for t in things]).astype(np.float32))
+    one = things[0] if len(things) == 1 else things[0] | dict(x=x, y=y, long=max(a, b), wide=min(a, b), turn=turn if a >= b else turn + 90, beside=[])
+    if len(things) > 1 and min(a, b) > 66:
+        raise RuntimeError(f"together they are {min(a, b):.0f} mm wide, and the jaws only get around 66")
+    read = lift_flat(one, [o for k, o in desk.things.items() if k not in several and not o.get("open")], (how == "ends",))
+    want = one["long"] if how == "ends" else one["wide"]
+    things = things if read > want - 12 else things[:1]  # it has lost the others
+    desk.held = [t | dict(rel=t["turn"] - hands.held.turn, dx=t["x"] - one["x"], dy=t["y"] - one["y"]) for t in things]
+    for k in several:
+        del desk.things[k]
+    print(f"holds number {n}, {read} mm wide between the jaws" + f". It should be {want:.0f} there, so it may be something else, or only a part of it" * (abs(read - want) > 5))
+
+
+def lay(x, y, turn=0):
+    "Lays what it holds down at (x, y). turn: which way its long side points then, in deg from straight ahead towards the arm's left."
+    if not hands.holding():
+        raise RuntimeError("it holds nothing")
+    rel = desk.held[0]["rel"] if desk.held else 90
+    roll, wide = min((turn - rel - bearing(x, y) + 132) % 180 - 132, 46), hands.width()
+    reach(x, y, 70, 0, roll)
+    feel(x, y, 5, 0, roll)
+    jaws(min(wide + 12, 66))
+    reach(x, y, 90, 0, roll)
+    for t in desk.held:
+        desk.add({k: v for k, v in t.items() if k not in ("rel", "dx", "dy")} | dict(x=x + t["dx"], y=y + t["dy"], turn=turn, beside=[]))
+    desk.held = []
+
+
+def free(x, y, way):
+    """The nearest place to that one where the hand points straight down and nothing lies, and not in the strip that goes out from the base at way (deg)."""
+    good = [p for r in range(170, 271, 20) for w in range(-50, 81, 5) if abs((p := pol(r, w, 0)[:2])[1] * np.cos(np.radians(way)) - p[0] * np.sin(np.radians(way))) > 45
+            and all(np.hypot(p[0] - t["x"], p[1] - t["y"]) > 45 + max(t["long"], t["wide"]) / 2 for t in desk.things.values())]
+    if not good:
+        raise RuntimeError("there is no free place to lay it down nearer to the arm")
+    return min(good, key=lambda p: np.hypot(p[0] - x, p[1] - y))
+
+
+def into(n):
+    "Lets go of what it holds over the open thing number n, a cup for example."
+    cup, wide = numbered(n), hands.width()
+    if not hands.holding():
+        raise RuntimeError("it holds nothing")
+    at = cup["x"], cup["y"]
+    for over in (135, 120, 105):
+        try:
+            reach(*at, over, roll=0)
+            break
+        except Exception:
+            if over == 105:
+                raise
+    reach(*at, cup["high"] + 14, roll=0)
+    jaws(min(wide + 22, 66))
+    reach(*at, over, roll=0)
+    cup["holds"], desk.held = cup.get("holds", 0) + len(desk.held), []
+    print(f"let go over number {n}")
+
+
+def stand(n, x, y):
+    "Takes number n, which lies flat, and stands it up on its end at (x, y), its broad side to the arm. That works 28 to 35.5 cm out. The hand comes from the arm's side, so what stands there already has to be further out."
+    t = numbered(n)
+    if hands.holding():
+        raise RuntimeError("it still holds something: lay() that down first, or into()")
+    if hands.slant((t["x"], t["y"]), (x, y), t["wide"]) > 4:  # from there it would stand askew, and fall. So first it goes nearer
+        hold(n)
+        lay(*free(t["x"], t["y"], bearing(x, y)), bearing(x, y))
+        n = max(desk.things)
+        see(desk.things[n]["x"], desk.things[n]["y"])
+        t = numbered(n)
+    del desk.things[n]
+    if not stand_up(t["name"], t, (x, y), swing=-1):
+        raise RuntimeError("it has fallen over there, or can't be seen to stand")
+    desk.things[n] = t | dict(x=x, y=y, turn=bearing(x, y) + 90, stands=True, whole=True, beside=[])
+    survey()  # the hand is still over there
+
+
+def nudge(n, dx, dy):
+    "Slides number n over the desk by (dx, dy) mm with the closed jaws, to free it from what it touches or to bring it nearer. Nothing may lie on the side that the jaws push from."
+    t, far = numbered(n), np.hypot(dx, dy)
+    way, at, a = np.array([dx, dy]) / far, np.array([t["x"], t["y"]]), np.radians(t["turn"])
+    half = min(side / 2 / max(abs(way @ u), 1e-3) for side, u in ((t["long"], (np.cos(a), np.sin(a))), (t["wide"], (-np.sin(a), np.cos(a)))))
+    start, end, low = at - way * (half + 18), at + way * (far - half - 7), min(t["high"] / 2, 8)
+    jaws(0)
+    reach(*start, 60)
+    stroke([(*start, 60), (*start, low), (*end, low), (*end, 60)], speed=70)
+    t.update(x=float(at[0] + dx), y=float(at[1] + dy), beside=[])
+
+
+def topple(n, toward_arm=True):
+    "Pushes over number n, which stands, at its top: towards the arm, or away from it. What stands behind it in a row falls too, like a chain. Looks at the end."
+    t = numbered(n)
+    push_over(t["x"], t["y"], back=toward_arm)
+    see(*pol(max(np.hypot(t["x"], t["y"]) - 40, 200), bearing(t["x"], t["y"]), 0)[:2])
+
+
+def pour(n, x, y):
+    "Takes the open thing number n by its far rim, empties it over the desk at about (x, y), straight ahead or on the arm's left, and stands it up again on bare desk at the arm's right. Looks at the end, so the list is right then."
+    t = numbered(n)
+    pour_cup(t["name"], t["wide"], t["high"], deg=float(np.clip(bearing(x, y), -8, 42)))
+    see()

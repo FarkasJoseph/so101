@@ -25,14 +25,14 @@ def stand_up(name, thing=None, to=None, swing=None, gap=0):
                 raise
             print(f"{no}. Looks at it from nearer")
             o = look_closer(name, o["x"], o["y"])
-    if gap and wide < .35 * o["long"]:  # by its thin sides. It would stand across the row
+    if wide < .6 * o["wide"]:  # by its thin sides: it stands on its edge, or something lies on it
         reach(*middle, 70, 0, roll)
         feel(*middle, 12, 0, roll)
         jaws(40)
         reach(*middle, 70, 0, roll)
         tip_flat(o)
         raise RuntimeError(f"the {name} stood on its edge")
-    if gap and wide > o["wide"] + 6:
+    if wide > o["wide"] + 6:
         reach(*middle, 70, 0, roll)
         feel(*middle, 12, 0, roll)
         jaws(min(wide + 12, 66))
@@ -72,7 +72,7 @@ def stand_up(name, thing=None, to=None, swing=None, gap=0):
     if back < 1: reach(x * back, y * back, low + 1, 90)  # straight back first, or the fingertips brush what stands behind it
     reach(x * back, y * back, 110, 90)
 
-    for r in (230, min(far - 40, 290)):
+    for r in (min(230, far - 75), min(far - 40, 290)):  # from right above, it wouldn't hide any of the desk
         reach(r * np.cos(way), r * np.sin(way), 130)
         stands, = stands_at([(x, y)], name, o)
         if stands:
