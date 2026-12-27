@@ -105,9 +105,9 @@ class Policy(Driver):
     def __init__(self, folder, hands, now, net=None):
         """now(): the newest pictures of the wrist's camera and of the one at the side (BGR). net: what it has learnt, if that is loaded already."""
         if net is None:
-            super().__init__(folder)
+            super().__init__(folder, 4)  # SAM 3 has the card, and there it waited half a second for its turn. Here a look takes 50 ms
         else:
-            self.net, self.on = net, "cuda"
+            self.net, self.on = net, next(net.parameters()).device
         self.hands, self.now = hands, now
 
     def pictures(self):

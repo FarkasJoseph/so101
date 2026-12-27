@@ -24,6 +24,8 @@ def stand_up(name, thing=None, to=None, swing=None, gap=0, lean=0, stay=False, o
         try:
             jaws(o["wide"] + 17)
             for closer_by in (False, True):  # that near its end it slips out of the jaws if they are 5 mm off
+                if closer_by and learnt("grip", o):  # that looks for itself
+                    break
                 middle, shut, roll = grip(closer(o) if closer_by else o)
                 reach(*(middle + 3.5 * shut), 60, 0, roll)  # the finger that stays still comes down 5 mm beside it, the other one 12: pushed any further by its end, it would turn
             low, wide = 0, by_eye("grip by the end", o)
