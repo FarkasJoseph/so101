@@ -239,8 +239,8 @@ def stand(n, x, y, lean=0, careful=False):
             break
     if careful:
         return print("it stands on the desk there, and is still held")
-    if off is None or abs(off) >= LEANS:
-        raise RuntimeError("it is still held upright there: " + ("the side camera can't tell whether it leans" if off is None else f"its top leans {side(off)}, so it would fall over") + ". Look at that, then tilt(), let_go() or lay()")
+    if off is not None and abs(off) >= LEANS:  # if that can't be told it lets go: all of the first eleven such stood, and the look afterwards is sure
+        raise RuntimeError(f"it is still held upright there: its top leans {side(off)}, so it would fall over. Look at that, then tilt(), let_go() or lay()")
     leave()
 
 

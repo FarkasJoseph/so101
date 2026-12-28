@@ -381,8 +381,8 @@ class Robot:
         self.fingers = None  # where they are in the wrist camera's picture, for policy.py
         sits = self.file.with_name("wrist.json")  # how that camera sits in the gripper, for eyes.carried()
         self.sits, self.close = json.loads(sits.read_text()) if self.wrist and sits.exists() else None, None
-        if self.file.exists():
-            saved = json.loads(self.file.read_text())
+        saved = json.loads(self.file.read_text()) if self.file.exists() else {}
+        if saved:
             self.eye, self.hands.shut, self.fingers = eyes.Eye(saved["camera"], saved["desk"], saved["size"]), saved["shut"], saved.get("fingers")
             self.hands.desk, self.hands.bend = self.eye.desk, saved.get("bend", 0.)
         self.small, self.stuck, self.bumps, self.halted = None, 0, 0, args.ask
@@ -406,6 +406,7 @@ class Robot:
                 self.small = Policy(args.policy, self.hands, self.camera, self.wrist)
         self.orders, self.stopped_at, self.glanced = [], 0, 0  # what somebody has said to it, and when. When they have stopped it last, and when brain.py has last looked
         self.desk, self.heard, self.seer = Desk(), overhear(bus), copy.copy(kin)  # for brain.py: what lies there, and the arm's angles and maths for another thread
+        self.desk.went.extend(saved.get("went", []))
         self.hands.standing = self.standing
         self.seer.d, self.side = mujoco.MjData(kin.m), getattr(args, "side", None) is not None and Webcam(args.side)
         beside = self.file.with_name("side.json")  # where that camera stands, if somebody has worked it out
@@ -751,7 +752,7 @@ class Robot:
     def save_eye(self):
         file = self.log / "eye.json" if self.sim else self.file  # the simulation's own is in git
         file.parent.mkdir(exist_ok=True)
-        file.write_text(json.dumps(dict(camera=self.eye.camera.tolist(), desk=self.eye.desk.tolist(), size=self.eye.size, shut=self.hands.shut, bend=self.hands.bend, fingers=self.fingers), indent=1))
+        file.write_text(json.dumps(dict(camera=self.eye.camera.tolist(), desk=self.eye.desk.tolist(), size=self.eye.size, shut=self.hands.shut, bend=self.hands.bend, fingers=self.fingers, went=[*self.desk.went]), indent=1))
 
     def straighten(self, eye, im, views):
         """Somebody may have bumped the camera over the desk: by the desk's grain it sees that, and puts it right. By the views at a wrist_roll of about -90, where the arm was measured."""
@@ -1314,7 +1315,10 @@ class Robot:
         if self.hands.holding():  # what it holds is in the picture, too, and doesn't lie there
             x, y = eye.place(eye.pixel(self.hands.grasp(arm.read_arm(self.bus))[0]))
             found = [f for f in found if cv2.pointPolygonTest(cv2.boxPoints(box(f, 5)), (float(x), float(y)), False) < 0]
+        went = [*self.desk.went]
         self.desk.saw([f for f in found if OWN < np.hypot(f["x"], f["y"]) < FAR], bare, eye)
+        if went != [*self.desk.went]:
+            self.save_eye()
 
     def standing(self):
         """What the hand could knock over, for Hands.knocks()."""
@@ -1345,8 +1349,9 @@ class Robot:
         if not self.side_eye:
             return None if there else self.desk.held[0]["up"]["lean"]
         x, y, z = there or self.hands.grasp(arm.read_arm(self.bus))[0]
+        x, y = np.array([x, y]) * (1 + self.desk.astray() / np.hypot(x, y))  # where the hand really is. 7 mm beside that it took the next one's edges for this one's, or found none
         sight = np.subtract((x, y), self.side_eye.at[:2])
-        if not there and abs(sight @ (x, y)) > .6 * np.hypot(*sight) * np.hypot(x, y):  # it looks at it half from the front there, and was up to 7 deg off. For whether it stands that's enough
+        if not there and abs(sight @ (x, y)) > .75 * np.hypot(*sight) * np.hypot(x, y):  # it looks at it half from the front there. For whether it stands that's enough
             return None
         u, v = self.side_eye.pixel((x, y, self.hands.high(x, y)))
         if not (0 < u < WIDTH and 0 < v < HEIGHT):

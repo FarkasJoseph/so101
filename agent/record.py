@@ -11,7 +11,7 @@ import numpy as np
 from eyes import level
 
 NEAR = 40  # mm: what a look finds no further from where one lay is that one
-CLEAR = .15  # so much better has one way to rest to fit an outline than the other, to count, and a third of that for what has stood there before
+CLEAR = .25  # so much better has one way to rest to fit an outline than the other, to count: nothing stands up by itself. Where something is known to stand a fifth of that will do
 YELLOW, GREEN = (0, 235, 255), (90, 255, 90)
 
 
@@ -99,7 +99,6 @@ class Desk:
         self.things, self.held, self.n = {}, [], 0  # held: what it has in its jaws, as it lay before
         self.near = None  # where the wrist's camera has looked last, and when: (x, y, s)
         self.went = collections.deque(maxlen=8)  # how much further out than the hand thought the last things stand that it has set down (mm), by the first look at them
-        self.stood = set()  # the names of what has stood on the desk
         self.tries = []  # what the moves have measured about themselves since the last answer. It goes in the log, for them to learn from
 
     def astray(self):
@@ -140,7 +139,6 @@ class Desk:
         for n, seen in inside.items():
             self.things[n]["holds"] = max(self.things[n].get("holds", 0), seen)  # from some places it sees fewer of them
         found = [f for f in found if not f.get("open") and not f.get("in")]
-        self.stood |= {t["name"] for t in self.things.values() if t.get("stands")}
         told = [t["told"] for t in self.things.values() if t.get("told") and apart(t, t["told"]) < NEAR]  # somebody has said how that one rests, so the same outline says nothing new
         found = [f | self.pose(f, found, eye) for f in found if not any(max(abs(t[k] - f[k]) for k in ("x", "y", "long")) < 10 for t in told)]
         known = {n: t for n, t in self.things.items() if not t.get("open")}
@@ -178,7 +176,11 @@ class Desk:
         ways = rests(f, others, eye)
         flat, end = ways["flat"][0], ways["end"][0]
         out = dict(end=ways["end"][1:], seen={k: f[k] for k in ("x", "y", "turn", "long", "wide", "high")})
-        if not f["whole"] or not f.get("size") or abs(end - flat) < CLEAR / (3 if f["name"] in self.stood else 1) or max(end, flat) < .6:
+        if not f["whole"] or not f.get("size"):
+            return out
+        if max(end, flat) < .6:  # like neither, so something hides a part of it
+            return out | dict(whole=False)
+        if abs(end - flat) < CLEAR / (5 if any(t.get("stands") and np.hypot(t["x"] - out["end"][0], t["y"] - out["end"][1]) < NEAR for t in self.things.values()) else 1):
             return out
         if end > flat:
             return out | upright(f | out)
@@ -189,7 +191,7 @@ class Desk:
                 shape = np.zeros_like(seen)
                 cv2.fillPoly(shape, [np.int32(covers(eye, t["x"], t["y"], t["turn"], t["wide"], t["high"], t["long"])) // 4], 1)
                 known |= shape * ((shape & seen).sum() > .3 * shape.sum())
-        return out | dict(lies=(seen & known).sum() < (flat - CLEAR) * (seen | known).sum())  # else some that stand in a row look like one that lies
+        return out | dict(lies=(seen & known).sum() < (flat - .15) * (seen | known).sum())  # else some that stand in a row look like one that lies
 
     def told(self, n, stands):
         """Somebody who sees it says whether number n stands."""
