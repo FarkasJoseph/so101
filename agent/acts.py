@@ -161,20 +161,33 @@ def free(x, y, way):  # the nearest place to that one where the hand points stra
     return min(good, key=lambda p: np.hypot(p[0] - x, p[1] - y))
 
 
+def fingertips():
+    "Where the two fingertips are now, (x, y, z) in mm, z over the desk: first the one that stays still, then the one that moves as the jaws open. That one swings on an arc, so wide open it is higher. To press or push with it, move the hand by as much as it is off."
+    wait(0)  # until it is where reach() has sent it
+    q, tip = hands.at(), hands.tip()
+    ends = [tip, tip + hands.across(q, max(0, hands.width()))]
+    return [(round(float(x)), round(float(y)), round(float(z - hands.high(x, y)))) for x, y, z in ends]
+
+
+def rim(cup):  # where the rim of that open thing of the list is, (x, y), by the wrist's camera from over it, and how high the hand is there
+    at = np.array([cup["x"], cup["y"]])
+    for over in (135, 120, 105):
+        try:
+            reach(*at * (1 - 25 / np.hypot(*at)), over, roll=0)  # from there that camera sees all of it
+            break
+        except Exception:
+            if over == 105:
+                raise
+    return ring(*at, cup["wide"], cup["high"]), over
+
+
 def into(n):
     "Lets go of what it holds over the open thing number n, a cup for example."
     cup, wide = numbered(n), hands.width()
     if not hands.holding():
         raise RuntimeError("it holds nothing")
-    at = np.array([cup["x"], cup["y"]])
-    for over in (135, 120, 105):
-        try:
-            reach(*at * (1 - 25 / np.hypot(*at)), over, roll=0)  # from there the wrist's camera sees all of its rim
-            break
-        except Exception:
-            if over == 105:
-                raise
-    cup["x"], cup["y"] = at = ring(*at, cup["wide"], cup["high"]) or tuple(at)  # a finger or the cable may have pushed it since the last look
+    at, over = rim(cup)
+    cup["x"], cup["y"] = at = at or (cup["x"], cup["y"])  # a finger or the cable may have pushed it since the last look
     reach(*at, cup["high"] + 14, roll=0)
     jaws(min(wide + 22, 66))
     reach(*at, over, roll=0)

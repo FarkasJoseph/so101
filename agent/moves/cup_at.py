@@ -11,4 +11,11 @@ def cup_at(cup="clear plastic cup", high=77):
                 return np.array(at, float)
         if "clear" not in cup and "glass" not in cup:  # what one can't look through has an outline to go by
             return top if np.hypot(*(top - foot)) < 50 else foot  # the top is sometimes seen far beside the cup
+    for t in sorted((t for t in desk.things.values() if t.get("open") and t["name"] == cup), key=lambda t: np.hypot(t["x"], t["y"])):  # in front of something dark the camera over the desk can't tell its rim
+        try:
+            at = rim(t)[0]
+        except Exception:  # the hand can't get over it
+            continue
+        if at:
+            return np.array(at, float)
     raise RuntimeError(f"the {cup} doesn't stand, or something hides it: look at a picture" if seen else f"I see no {cup}")

@@ -324,8 +324,10 @@ class Hands:
         """How much higher the moving finger's tip is than the other's (mm) with the hand down there and something that wide between them. That finger swings on an arc,
         and far out the hand leans: then it closes over a flat thing instead of on it."""
         q = self.posed(np.asarray(at, float), 2, tilt, roll, wide)
-        if q is None:
-            return np.inf
+        return np.inf if q is None else float(self.across(q, wide)[2])
+
+    def across(self, q, wide):
+        """At q, how far the moving finger's tip is from the other one's (x, y, z mm) with something that wide between them."""
         kin, jaw = self.kin, self.kin.m.joint("gripper").qposadr[0]
         kin.fk(q)
         tip, body, was, ends = kin.d.xpos[kin.gripper] + kin.d.xmat[kin.gripper].reshape(3, 3) @ TIP, kin.m.body("moving_jaw_so101_v1").id, kin.d.qpos[jaw], []
@@ -335,7 +337,7 @@ class Hands:
             ends.append((kin.d.xpos[body].copy(), kin.d.xmat[body].reshape(3, 3).copy()))
         kin.d.qpos[jaw] = was
         (a, A), (b, B) = ends
-        return float((b + B @ A.T @ (tip - a) - tip)[2] * 1000)
+        return (b + B @ A.T @ (tip - a) - tip) * 1000
 
     def slant(self, was, to, wide):
         """How askew (deg) a flat thing that it takes there would stand up over there. From 28 cm out on the hand can't point straight down, so it takes it askew, and it
