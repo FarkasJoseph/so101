@@ -1,7 +1,8 @@
 """What the arm learns from a job, beyond its notes. brain.py starts this once a job is over, and it goes on in the background while the arm is at the next one. An Opus reads what happened, and does two things:
 
 - mend(): something went wrong because one of the arm's moves isn't good enough. Then it writes that move anew, also one that the arm was given in acts.py. The old one and the new one are tried on the same imagined desks.
-- learn(): something new worked. Then it writes that down as a move, so that it does for other things too, and practises it on imagined desks with other sizes, places and weights.
+- learn(): something new worked. Then it writes that down as a move, so that it does for other things too, and practises it on imagined desks with other sizes, places and weights. Or something that was asked for couldn't be done,
+  because no move does it. Then it works one out in the same way.
 
 What is worth keeping goes to moves/, and is used from then on. The version before stays there as NAME.before.
 
@@ -42,7 +43,7 @@ ROUNDS = 6  # so often it is written, at most
 TURN = 8035  # a port that only one of these has at a time, so that they come one after the other
 SIZES = .5, 1.5  # times as large as what it was made for
 RULES = """- It works for every thing for which that can work, wherever it is and however large. So it takes places and sizes from numbered(n) and from what the hand feels, and works out heights and openings from them. No number from today's desk stands in it. What has proved itself on the arm stays: the order of things, how the hand gets away, how much room it leaves.
-- What your moves do already it leaves to them.
+- What your moves do already it leaves to them. It is short, 40 lines or so: what hardly ever happens raises RuntimeError, and isn't seen to.
 - Into it goes what you had to find out by trying, like how the thing has to be held, how high and how fast. What a person decides is an argument, with today's way as its default: with which thing, where, along which path, which way round, how often. Rather one argument that allows anything, like a list of points, than several that only allow today's pattern.
 - numbered(n) is a dict: name; x, y, of its middle; long, wide, high, in mm, as it lies or stands (long is its height if it stands); stands and open, True if it does or is; tipped, True if it is open but has fallen over: turn is then where its open end points; turn, in deg, for what lies: the way from its foot to its top end; top, only for what stands: "up" or "down". A thing's two ends can only be told apart by turn and top.
 - If things aren't as it needs them it raises RuntimeError with the reason, before it takes anything. It returns the number that the thing has in the list afterwards.
@@ -51,14 +52,15 @@ needs: what has to be so before
 gives: what is so afterwards if it has worked
 They know its arguments by name; t, the thing that the first argument is the number of, as a dict like numbered(n); things, the whole list by number; held, whether the jaws hold t. gives also knows was and before, which are t and things as they were. What the list doesn't say is None there. gives must not be so already before the move, or nobody can tell whether it has done anything.
 
-It will be tried on {many} imagined desks with things of other shapes, from half to one and a half times the size, at other places, heavier, lighter, smoother and rougher, and with a list that is some mm wrong. Then you hear what came of that."""
+It will be tried on {many} imagined desks with things of other shapes, from half to one and a half times the size, on half of them at any place that the arm reaches and turned any way, heavier, lighter, smoother and rougher, and with a list that is some mm wrong. Then you hear what came of that."""
 WRITE = """The job is over. Maybe you have worked something out in it that the arm should have as a move of its own from now on. These are the programs that you wrote yourself, each with what lay on the desk when it began:
 {told}
 
 If one of them, or several in a row, have done something on the arm that none of your moves does, write that down as one function, so that you have it at once another day. What took you several tries counts most. Make it do that for other things and at other places too.{own}
+If something that was asked for didn't come about because no move of yours does it, that counts more: work one out now that does. There is all the time to try it.
 """ + RULES + """
-Answer with one line of JSON and nothing else: {{"code": "def ...", "from": 3, "call": "turn_over(2)"}}
-from: which of the programs above began with the desk as this move needs it. The jaws have to be empty there. call: what would have done the job from there: moves that bring the thing to where the new one can begin, if it takes any, and then the new one.
+Answer with one line of JSON and nothing else: {{"code": "def ...", "from": [3], "call": "turn_over(2)", "proved": true}}
+from: which of the programs above began with the desk as this move needs it, several if it goes with the same call from there too. The jaws have to be empty there. call: what would have done the job from there: moves that bring the thing to where the new one can begin, if it takes any, and then the new one. proved: whether it has done that on the arm today.
 Only if your moves do all of that already, {{"code": ""}}."""
 OWN = """ If one of these, which you have worked out on other days, does nearly that, write that one anew under its name instead, so that it does both. Its old calls must still work.
 {}"""
@@ -69,8 +71,8 @@ These are the desks to try it on:
 
 Write it as one function. Think about what the hand can reach, and what else could be touched on the way.
 """ + RULES + """
-Answer with one line of JSON and nothing else: {{"code": "def ...", "from": 0, "call": "turn_over(2)"}}
-from: which of these desks it is for. The jaws are empty there. call: what does it there: other moves first, if it takes any to bring the thing to where the new one can begin, and then the new one."""
+Answer with one line of JSON and nothing else: {{"code": "def ...", "from": [0, 1], "call": "turn_over(2)"}}
+from: which of these desks it is for, as many as you can. The jaws are empty there. call: what does it there: other moves first, if it takes any to bring the thing to where the new one can begin, and then the new one."""
 CAME = """{name}() has been tried on {many} imagined desks. It did what it gives on {good} of them.{why}
 {table}
 {sheets}
@@ -124,38 +126,39 @@ def moves(folder, counts=lambda file: "", which="*"):
 
 
 def varied(belief, n, rng):
-    """That desk, but with a larger or smaller thing for number n, all of it a bit elsewhere, and what the list says some mm wrong."""
-    state = copy.deepcopy(belief)
+    """That desk, but with a larger or smaller thing for number n, all of it a bit elsewhere, and what the list says some mm wrong. Every other time that thing is anywhere, and turned any way."""
+    state, near = copy.deepcopy(belief), rng.random() < .5
     for k, t in state["things"].items():
         a, r = np.arctan2(t["y"], t["x"]), np.hypot(t["x"], t["y"])
         if str(k) == str(n):
-            a, r = a + np.radians(rng.uniform(-20, 20)), np.clip(r + rng.uniform(-30, 30), 150, 310)
+            a, r = (a + np.radians(rng.uniform(-20, 20)), np.clip(r + rng.uniform(-30, 30), 150, 310)) if near else (np.radians(rng.uniform(-40, 70)), rng.uniform(150, 310))
             long, wide = np.exp(rng.uniform(*np.log(SIZES), 2))
             deep = wide if abs(t["wide"] - t["high"]) < 3 else np.exp(rng.uniform(*np.log(SIZES)))
             kind = rng.choice(["as it was", "round", "square"])  # one that has the same shape, a rod, or a box
             made = t.get("parts") or [("square", t["wide"], t["high"], t["long"])]
             t.update(long=t["long"] * long, wide=t["wide"] * wide, high=t["high"] * deep)
-            if kind != "as it was":
+            hollow = t.get("open") or t.get("tipped")  # that it stays, and round
+            if kind != "as it was" and not hollow:
                 t["high"] = min(t["wide"], t["wide"] * rng.uniform(.4, 1.2)) if kind == "square" else t["wide"]
-            t["parts"] = [(k, across * wide, high * deep, tall * long) for k, across, high, tall in made] if kind == "as it was" else [(kind, t["wide"], t["high"], t["long"])]
+            t["parts"] = None if hollow else [(k, across * wide, high * deep, tall * long) for k, across, high, tall in made] if kind == "as it was" else [(kind, t["wide"], t["high"], t["long"])]
             t.pop("size", None)
             if not t.get("stands"):
-                t["turn"] += rng.uniform(-40, 40)
+                t["turn"] += rng.uniform(-40, 40) if near else rng.uniform(-180, 180)
         else:
             a, r = a + np.radians(rng.uniform(-5, 5)), r + rng.uniform(-15, 15)
         t.update(x=float(r * np.cos(a)), y=float(r * np.sin(a)))
     return state | dict(off={k: rng.normal(0, 2.5, 3).tolist() for k in state["things"]}, smooth=float(rng.uniform(.6, 1.3)), heavy=float(rng.uniform(.6, 1.8)))
 
 
-def practise(imagine, code, call, belief, many, first=0, at_once=3):
-    """[{ok, state, ...what the imagination says}] for as many desks. ok: whether the move did what it gives, None if it wasn't for that desk, or never began."""
+def practise(imagine, code, call, beliefs, many, first=0, at_once=3):
+    """[{ok, state, ...what the imagination says}] for as many desks like one of those. ok: whether the move did what it gives, None if it wasn't for that desk, or never began."""
     name, n = ast.parse(code).body[-1].name, None
     for node in ast.walk(ast.parse(call)):  # the thing that it is about
         if isinstance(node, ast.Call) and getattr(node.func, "id", "") == name and node.args and isinstance(node.args[0], ast.Constant):
             n = node.args[0].value
 
     def one(seed):
-        state = varied(belief, n, np.random.default_rng(seed))
+        state = varied(beliefs[seed % len(beliefs)], n, np.random.default_rng(seed))
         came = imagine(state | dict(skill={name: code}), call)
         tries = [(went, idle) for what, went, idle in came.get("trials", []) if what == name]
         return came | dict(ok=tries[-1][0] if tries else None, idle=bool(tries) and tries[-1][1], state=state, n=n)
@@ -225,27 +228,27 @@ def mend(ask, imagine, programs, sources, note=print):
 def learn(ask, imagine, programs, sources, note=print, wish=""):
     """ask(text, pictures): the mind that has done the job. imagine(belief, program): brain.py's Imagination. programs: [(program, belief, what came of it)]. wish: or what it should learn, on the desks of these.
     Returns the source of what is worth keeping, what it is made of and how often it has worked: (code, good, many), or None."""
-    if not wish and not any("reach(" in program or "jaws(" in program for program, *_ in programs):
+    if not wish and all(came.startswith("worked") and "reach(" not in program and "jaws(" not in program for program, _, came in programs):
         return None  # it has got by with the moves that it has
     own = "\n".join(source for source in sources.values() if "gives:" in source)
     told = "\n".join(f"{i}. {program}\n   The desk then: " + "; ".join(f"{n}: {t['name']}, {'stands' if t.get('stands') else 'open' if t.get('open') else 'lies'} at ({t['x']:.0f}, {t['y']:.0f})" for n, t in belief["things"].items())
                      + (f". In the jaws: {belief['held'][0]['name']}" if belief["held"] else "") for i, (program, belief, *_) in enumerate(programs))
     said, best = answer_in(ask((WISH if wish else WRITE).format(told=told, many=DESKS, wish=wish, own=own and OWN.format(own)), ())) or {}, None
     for again in range(ROUNDS):
-        code, k = said.get("code") or "", said.get("from")
+        code, at, done = said.get("code") or "", said.get("from"), not wish and said.get("proved", True)
         if not code:
             break
         try:
             name, (needs, gives) = (skill := ast.parse(code).body[-1]).name, promises(ast.get_docstring(skill))
-            belief = programs[k][1]
-            if not needs or not gives or belief["held"] or name not in said["call"]:
+            beliefs = [programs[k][1] for k in (at if isinstance(at, list) else [at])]
+            if not needs or not gives or not beliefs or any(belief["held"] for belief in beliefs) or name not in said["call"]:
                 raise ValueError("it needs a docstring with needs: and gives:, a desk with empty jaws, and a call of it")
         except Exception as no:
             said = answer_in(ask(f"That can't be tried: {no!r}. The same line of JSON again, put right.", ())) or {}
             continue
-        began, seen = time.time(), practise(imagine, code, said["call"], belief, DESKS // 4, 100 * again)
+        began, seen = time.time(), practise(imagine, code, said["call"], beliefs, DESKS // 4, 100 * again)
         if any(r["ok"] for r in seen):  # else it is told of these at once
-            seen += practise(imagine, code, said["call"], belief, DESKS - len(seen), 100 * again + len(seen))
+            seen += practise(imagine, code, said["call"], beliefs, DESKS - len(seen), 100 * again + len(seen))
         met, good = [r for r in seen if r["ok"] is not None], sum(bool(r["ok"]) for r in seen)
         note(f"{name}: {good} of {len(met)} imagined desks, and not for {len(seen) - len(met)}, in {time.time() - began:.0f} s")
         idle = sum(r["idle"] for r in seen)
@@ -258,7 +261,7 @@ def learn(ask, imagine, programs, sources, note=print, wish=""):
         said = answer_in(ask(CAME.format(name=name, many=len(seen), good=good, why=f" But on {idle} what it gives was so already before it began, so that says nothing: give something that only the move brings about." * bool(idle), least=round(GOOD * DESKS), table="\n".join(row(r) for r in seen),
                                          sheets="The sheets show, from the side, how it went on " + "; ".join(row(r)[:60] for r in bad) + "." if bad else ""),
                              [types.SimpleNamespace(mime_type="image/jpeg", data=r["sheet"]) for r in bad])) or {}
-    if best and best[1] >= (GOOD if wish else DONE) * best[2]:
+    if best and best[1] >= (DONE if done else GOOD) * best[2]:
         return best
 
 
