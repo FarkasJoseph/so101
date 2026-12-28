@@ -265,6 +265,8 @@ class Twin:
         return sorted(found, key=lambda t: np.hypot(t["x"] - x, t["y"] - y))
 
     def closer(self, thing):
+        if thing.get("stands"):  # the list says that as well as the copy can know it
+            return thing
         near = self.outlines(None, at=(thing["x"], thing["y"]))[0]
         return thing | dict(x=near["x"], y=near["y"], turn=thing["turn"] + (near["turn"] - thing["turn"] + 90) % 180 - 90) if np.hypot(near["x"] - thing["x"], near["y"] - thing["y"]) < 18 else thing
 

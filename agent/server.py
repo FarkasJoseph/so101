@@ -1338,11 +1338,15 @@ class Robot:
         return self.names.round(im, self.close, name)
 
     def closer(self, thing):
-        """The same flat thing, but where it lies by the wrist's camera from right above it. Seen from elsewhere it was up to 1 cm off: the camera sits a little askew on the wrist,
+        """The same thing, but where it is by the wrist's camera from right before the grip. Seen from elsewhere it was up to 1 cm off: the camera sits a little askew on the wrist,
         and that shows more the further away it is. Unchanged if it isn't all in the picture."""
         self.begin("look closely")
         im, eye = self.still(), self.carried()
-        near = [f for f in (raised(f, eye, thing.get("foot", 0)) for f in self.names.all_round(im, eye)) if f["whole"] and np.hypot(f["x"] - thing["x"], f["y"] - thing["y"]) < 18 and abs(f["long"] - thing["long"]) + abs(f["wide"] - thing["wide"]) < 10]
+        if thing.get("stands"):
+            parts = (thing.get("parts") or [("square", thing["wide"], thing["high"], thing["long"])])[::-1 if thing.get("top") == "down" else 1]
+            at, shared = max((eyes.fitted(eye, f["outline"], (thing["x"], thing["y"]), parts) for f in self.names.all_round(im, eye)), key=lambda found: found[1], default=(0, 0))
+            return thing | dict(x=float(at[0]), y=float(at[1])) if shared > .75 else thing
+        near = [f for f in (raised(f, eye, thing.get("foot", 0)) for f in self.names.all_round(im, eye)) if f["whole"] and np.hypot(f["x"] - thing["x"], f["y"] - thing["y"]) < max(18, thing["wide"] / 2) and abs(f["long"] - thing["long"]) + abs(f["wide"] - thing["wide"]) < 10]
         if not near:
             return thing
         f = min(near, key=lambda f: np.hypot(f["x"] - thing["x"], f["y"] - thing["y"]))

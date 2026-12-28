@@ -168,18 +168,41 @@ def lean(pictures, eye, foot, parts, held=None):
     return float(degs[k] + (.5 * (a - c) / (a - 2 * b + c) if a - 2 * b + c < 0 else 0)), float(b / max(best[abs(degs - degs[k]) > 5].max(), 1e-6))
 
 
-def outline(eye, x, y, parts):
-    """Around something upright at (x, y) in that camera's picture: its pixels, and which way is inwards there. parts: as for lean()."""
+def hulls(eye, x, y, parts):
+    """What each part of something upright at (x, y) covers in that camera's picture (pixels). parts: as for lean()."""
     out = np.array([x, y]) / np.hypot(x, y)
-    beside, z, hulls = np.array([-out[1], out[0]]), level(eye.desk, x, y), []
+    beside, z, found = np.array([-out[1], out[0]]), level(eye.desk, x, y), []
     turns, corners = np.linspace(0, 2 * np.pi, 24, endpoint=False), np.array([(-1, -1), (-1, 1), (1, -1), (1, 1)])
     for kind, wide, high, long in parts:
         foot = (x, y) + (np.c_[np.cos(turns), np.sin(turns)] * wide / 2 if kind == "round" else corners @ [out * high / 2, beside * wide / 2])
-        hulls.append(cv2.convexHull(np.float32(eye.pixel(np.r_[np.c_[foot, np.full(len(foot), z)], np.c_[foot, np.full(len(foot), z + long)]])))[:, 0])
+        found.append(cv2.convexHull(np.float32(eye.pixel(np.r_[np.c_[foot, np.full(len(foot), z)], np.c_[foot, np.full(len(foot), z + long)]])))[:, 0])
         z += long
-    corner = np.floor(np.concatenate(hulls).min(0)) - 4
-    whole = np.zeros(np.ceil(np.concatenate(hulls).max(0) + 5 - corner).astype(int)[::-1], np.uint8)
-    for hull in hulls:
+    return found
+
+
+def fitted(eye, line, near, parts):
+    """Where something upright stands (x, y), by its outline in one picture (pixels), and how much of that outline and of its shape there is shared, 0 to 1. near: where it is looked for, up to 4 cm around."""
+    small = 320 / eye.size[0]
+    seen = np.zeros((round(eye.size[1] * small), 320), np.uint8)
+    cv2.fillPoly(seen, [np.int32(np.round(np.float32(line) * small))], 1)
+
+    def shared(at):
+        drawn = np.zeros_like(seen)
+        for hull in hulls(eye, *at, parts):
+            cv2.fillConvexPoly(drawn, np.int32(np.round(hull * small)), 1)
+        return (seen & drawn).sum() / max((seen | drawn).sum(), 1)
+    at = np.array(near, float)
+    for step, reach in ((10, 40), (4, 8), (1.5, 3)):
+        best, at = max(((shared(p), p) for p in at + np.stack(np.meshgrid(*[np.arange(-reach, reach + .1, step)] * 2), -1).reshape(-1, 2)), key=lambda found: found[0])
+    return at, best
+
+
+def outline(eye, x, y, parts):
+    """Around something upright at (x, y) in that camera's picture: its pixels, and which way is inwards there. parts: as for lean()."""
+    shapes = hulls(eye, x, y, parts)
+    corner = np.floor(np.concatenate(shapes).min(0)) - 4
+    whole = np.zeros(np.ceil(np.concatenate(shapes).max(0) + 5 - corner).astype(int)[::-1], np.uint8)
+    for hull in shapes:
         cv2.fillConvexPoly(whole, np.int32(np.round((hull - corner) * 8)), 255, cv2.LINE_8, 3)
     line = max(cv2.findContours(whole, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=len)[:, 0]
     soft = np.float32(cv2.GaussianBlur(whole, (0, 0), 2))

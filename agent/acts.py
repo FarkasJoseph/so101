@@ -439,6 +439,38 @@ def over_it(p):  # how high the hand comes to a place where it puts something do
     return (110, p.z + 60, p.z + 45, p.z + 30, p.z + 20) if p.tilt > 60 else (p.z + 50, p.z + 30, p.z + 20)
 
 
+def grip(n, z=None, tilt=0, roll=-90):
+    "Takes number n the way you say, for what hold() and put() don't do: the fingertips close around its middle z mm over the desk (else half way up), with the hand tilted and turned like that. Just before, it looks from near where the thing is between the fingers, and puts itself right. So in your programs use this, not reach() and jaws(0). Returns how wide it is what it holds, and doesn't lift it."
+    empty()
+    t = numbered(n)
+    size, high = (max(t["wide"], t["high"]), t["long"]) if t.get("stands") else (t["wide"], t["high"])
+    z, wide, way = high / 2 if z is None else z, min(size + 20, 68), bearing(t["x"], t["y"])
+    a, at = np.radians(tilt), np.array([t["x"], t["y"], z])
+    back = np.array([*-np.sin(a) * np.array(pol(1, way, 0)[:2]), np.cos(a)])
+    beside = np.array(pol((wide - size) / 2 - 4, way + roll, 0))  # the finger that stays still goes right beside it. Else the other one shoves it there, and what stands tips over
+    jaws(wide)
+    for far in (high - z + 25, high - z + 12) if tilt < 20 else (45, 30, 20):  # in line with the fingers. From there it sees all of it
+        try:
+            reach(*at + far * back, tilt, roll)
+            break
+        except Exception as no:
+            why = no
+    else:
+        raise RuntimeError(f"the hand doesn't get before it like that: {why}")
+    near = closer(t)
+    off = np.array([near["x"] - t["x"], near["y"] - t["y"], 0])
+    if np.hypot(*off[:2]) > 2:
+        print(f"from near it is ({off[0]:.0f}, {off[1]:.0f}) mm beside where the list had it")
+        t.update(x=near["x"], y=near["y"])
+    reach(*at + off + beside + far * back, tilt, roll)
+    feel(*at + off + beside, tilt, roll)
+    read = jaws(0)
+    if not read:
+        reach(*at + off + far * back, tilt, roll)
+        raise RuntimeError(f"the jaws missed number {n}")
+    return read
+
+
 def taken(n, t, s, deeper=0):  # takes it like that step says, and lifts it. deeper: mm, if it lies on something
     p, a = s.take, fingers(s.take)
     room = 10 if s.wide < 45 else 7
@@ -447,10 +479,9 @@ def taken(n, t, s, deeper=0):  # takes it like that step says, and lifts it. dee
     at, thin = np.array([p.x, p.y]), t["high"] < 12 and not t.get("stands") and not t.get("foot")
     if p.tilt < 20:  # from above
         reach(*at, max(40, p.z + 40) if t.get("stands") or t.get("foot") else 40, p.tilt, p.roll)
-        if not t.get("stands"):
-            near = closer(t)
-            at = at + (near["x"] - t["x"], near["y"] - t["y"]) + (6 * np.array(pol(1, bearing(*at) + p.roll, 0)[:2]) if t.get("foot") else 0)  # the finger that stays still right beside it, or the other one shoves it that far, and what is under it too
-            reach(*at, 40 + t.get("foot", 0), p.tilt, p.roll)
+        near = closer(t)
+        at = at + (near["x"] - t["x"], near["y"] - t["y"]) + (6 * np.array(pol(1, bearing(*at) + p.roll, 0)[:2]) if t.get("foot") or t.get("stands") else 0)  # the finger that stays still right beside it, or the other one shoves it that far, and what is under it too
+        reach(*at, 40 + t.get("foot", 0), p.tilt, p.roll)
         if thin:  # until it feels the desk: closed a few mm higher, the jaws squeeze a flat thing out from between them
             sink(0, p.tilt)
         else:
