@@ -111,7 +111,9 @@ def put(n, to, up="same", turn=None):
     goal = {"same": [now], "over": [(now[0], -now[1])], "top": [(0, 1)], "foot": [(0, -1)], "end": [(0, 1), (0, -1)], "flat": [(thin[0], 1), (thin[0], -1)], "edge": [(thin[1], 1), (thin[1], -1)]}[up]
     if rod and now[0] and goal == [(now[0], -now[1])]:
         raise ValueError("something round has no other side to lie on")
-    failed, helped, most, via = [], 0, 9, None
+    if rod:
+        goal = [*{(2, 1) if f[0] else f for f in goal}]
+    failed, helped, misses, most, via, vias = [], 0, 0, 9, None, []
     for tries in range(most):
         if on is not None and numbered(on).get("open"):
             if t.get("stands"):  # hold() is for what lies
@@ -121,17 +123,19 @@ def put(n, to, up="same", turn=None):
             return into(on)
         x, y = via or ((numbered(on)["x"], numbered(on)["y"]) if on is not None else to)
         floor = 0 if on is None or via else numbered(on)["long" if numbered(on).get("stands") else "high"]
-        if tries and now in goal and np.hypot(t["x"] - x, t["y"] - y) < 12 and (via or turn is None or now[0] == 0 or abs((t["turn"] - turn + 180) % 360 - 180) < 15):
+        if tries and now in goal and np.hypot(t["x"] - x, t["y"] - y) < (25 if rod and now[0] else 12) and (via or turn is None or now[0] == 0 or abs((t["turn"] - turn + 180) % 360 - 180) < 15):
             if not via:
-                return
+                return print(f"number {n} is there now")
             via = None
             continue
         try:
-            steps = way_to(n, t, size, now, goal, (x, y), None if via else turn, rod, floor, failed)
+            steps = way_to(n, t, size, now, goal, (x, y), None if via else turn, rod, floor, failed, vias)
         except No as no:
-            if no.via and not via:
-                via = no.via
-                print(f"it goes to ({via[0]:.0f}, {via[1]:.0f}) first")
+            if via or no.via and len(vias) < 3:
+                via = None if via else no.via
+                if via:
+                    vias.append(via)
+                    print(f"it goes to ({via[0]:.0f}, {via[1]:.0f}) first")
                 continue
             while no:  # what stands against that may have something in its way itself
                 helped += 1
@@ -165,8 +169,11 @@ def put(n, to, up="same", turn=None):
                     now = left(n, s._replace(put=s.take, face=was, x=t["x"], y=t["y"], turn=t["turn"], via=s.via[::-1]), size, rod)
             if tries == most - 1 or len(failed) > 10 or hands.holding():
                 raise
+            misses = misses + 1 if "the jaws missed" in str(no) else 0
+            if misses == 3:
+                raise No(f"the jaws have closed on nothing three times where the list has number {n}, at ({t['x']:.0f}, {t['y']:.0f}). So it isn't quite there. See in the pictures where it is, and correct the list", helps=lambda: None)
             print(f"put: {no}")
-        if done and len(steps) == 1 and not via:
+        if done and len(steps) == 1 and not via and not (rod and now[0]):  # what is round may roll on
             return print(f"number {n} is there now")
         let = dict(desk.things.get(n) or t | dict(x=s.x, y=s.y))
         t = found(n, let | dict(others=others))
@@ -207,7 +214,7 @@ def fingers(p):  # which way they point in that pose
     return np.array([np.sin(a) * np.cos(w), np.sin(a) * np.sin(w), -np.cos(a)])
 
 
-def way_to(n, t, size, now, goal, to, turn, rod, floor, failed):  # the steps that bring it there, the first of them tried in thought. Raises No, and says what stands against it, if there is none
+def way_to(n, t, size, now, goal, to, turn, rod, floor, failed, vias=()):  # the steps that bring it there, the first of them tried in thought. vias: it has been sent to these places already. Raises No, and says what stands against it, if there is none
     import itertools
     import time
     import plan
@@ -281,8 +288,11 @@ def way_to(n, t, size, now, goal, to, turn, rod, floor, failed):  # the steps th
     if turn is not None and next(search(heading=None), None):
         would.append("there if it may point any way")
     spots_too = sorted(((x, y) for r in (200, 240, 290, 320) for w in range(-50, 86, 15) for x, y in [pol(r, w, 0)[:2]] if alone((x, y)) > 8 + half[0]), key=lambda p: np.hypot(p[0] - to[0], p[1] - to[1]))
-    for p in spots_too[:12]:
-        if way := next(search(to=p, heading=None, most=2), None):
+    began = time.perf_counter()
+    for p in [p for p in spots_too if p not in vias and np.hypot(p[0] - to[0], p[1] - to[1]) > 40][:12]:
+        if time.perf_counter() - began > 3:
+            break
+        if way := next(search(to=p, heading=None), None):
             if next(plan.ways(size, way[-1].face, way[-1].turn, p, goal, to, turn, round_=rod, floor=floor, fits=room, astray=desk.astray(), most=1), None):
                 raise No("it can't be brought there in one go", via=p)
             would.append(f"at ({p[0]:.0f}, {p[1]:.0f})")

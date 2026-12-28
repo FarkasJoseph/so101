@@ -162,15 +162,19 @@ class Grips:
         way = np.degrees(np.arctan2(Y, X))
         roll = turned(shut[:, None] + turn - way)
         roll = np.where(roll < -133, roll + 360, roll)
-        past, tilt = np.abs(roll + 90) * level[:, None], np.broadcast_to(tilt[:, None], X.shape)
-        off = gets_to(*aimed(X, Y, tilt, k > 0, self.astray), Z - floor, tilt, np.where(level[:, None], -90, roll))
+        past, tilt, roll, off = np.abs(roll + 90) * level[:, None], np.broadcast_to(tilt[:, None], X.shape), np.where(level[:, None], -90., roll), np.full(X.shape, np.nan)
+        can = ok[:, None] & (past <= askew) & (Z > floor - 1)
+        off[can] = gets_to(*aimed(X[can], Y[can], tilt[can], k > 0, self.astray), Z[can] - floor, tilt[can], roll[can])
         slack = 5 * (k == 0 and not take) * (self.wide < 18)[:, None]  # by its thin sides it hangs askew between the jaws, which aren't parallel then
         slack = slack + take * (tilt < 45) * (Z - floor > 2) * (Z - floor < 14)
         if take and k == 0:  # the list has what stands some mm too near or too far out. So better reach well past its middle, or close in that direction
             deep = np.abs(self.half[1] * np.cos(np.radians(turn - way))) + np.abs(self.half[2] * np.sin(np.radians(turn - way))) + np.hypot(X, Y) - np.hypot(x, y) + 5 * np.cos(np.radians(tilt))
             slack = slack + .5 * np.maximum(0, 14 - deep) * (level[:, None] | (np.abs(np.cos(np.radians(roll))) < .7))
         cost = self.cost[:, None] + slack + .1 * off + .15 * past + np.where(tilt < 4, .02 * np.abs(roll + 50), np.where(tilt > 85, .5, 1.5 + 1.5 * (take and self.half[k] < 15)))
-        return Pose(X, Y, Z, tilt, np.where(level[:, None], -90., roll)), np.where(ok[:, None] & (past <= askew) & (Z > floor - 1) & (take | (k > 0) | (off < 4)), cost, np.nan)
+        return Pose(X, Y, Z, tilt, roll), np.where(take | (k > 0) | (off < 4), cost, np.nan)
+
+
+grips = lru_cache(8)(Grips)  # working them out takes longer than all the rest
 
 
 def shaky(half, face):
@@ -205,7 +209,7 @@ def ways(size, face, turn, at, faces, to, heading=None, either=False, spots=(), 
     between. floor: how high over the desk it goes, if on top of something. rough: how high that is on which it lies now. fits(x, y, z, tilt, way the jaws close, wide): whether the
     fingers have room there. falls(x, y, from x, from y): whether a thing can fall there. astray: see
     record.py."""
-    all_, half = Grips(size, round_, astray), np.array(size, float) / 2
+    all_, half = grips(tuple(size), round_, astray), np.array(size, float) / 2
     lies = lambda f: (2, 1) if round_ and f[0] else f
 
     def over(f, x, y, w):
