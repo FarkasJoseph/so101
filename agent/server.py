@@ -12,6 +12,7 @@ the usual way to hand it tools, so another one that speaks MCP can drive too.
 import argparse
 import ast
 import asyncio
+import base64
 import contextlib
 import copy
 import ctypes
@@ -642,8 +643,9 @@ class Robot:
         heard, met = self.heard["Present_Position"], self.names.met if self.names else {}
         made = lambda t: t | dict(parts=t.get("parts") or met.get(t["name"], {}).get("parts"))
         small = {k: v for k, v in self.worked_out.items() if len(repr(v)) < 20000}
+        bare = getattr(self.names, "bare", None)
         return json.dumps(dict(things={n: made(t) for n, t in [*self.desk.things.items()]}, held=[made(t) for t in self.desk.held], joints=[heard[j] for j in arm.ARM], wide=self.hands.wide if self.hands.held else 40,
-                               went=[*self.desk.went], defined=self.defined, known=small), default=lambda v: v.tolist() if hasattr(v, "tolist") else str(v))
+                               went=[*self.desk.went], defined=self.defined, known=small, bare=bare is not None and base64.b64encode(zlib.compress(np.packbits(bare).tobytes())).decode()), default=lambda v: v.tolist() if hasattr(v, "tolist") else str(v))
 
     def shaped(self, name, parts):
         """Keeps what a thing of that name is made of, for other days too."""
@@ -697,12 +699,12 @@ class Robot:
             here = "reach", "hangs", "print", "mm", "pixel", "tall", "code", "change", "keep", "about", "upright", "shaped", "expects"  # these don't mind where the arm is
             world |= {name: self.once_there(f) for name, f in world.items() if inspect.ismethod(f) and name not in here}
             self.ahead = []
-            for f in self.moves.glob("*.py"):
-                exec(compile(f.read_text("utf-8"), f.name, "exec"), world)
-                world[f.stem] = self.kept(world[f.stem])
             if stay:
                 world |= dict(desk=self.desk, survey=self.once_there(self.survey), named=self.once_there(self.named), carried=self.once_there(self.carried), wake=self.names.wake, hands=self.hands)
                 exec(compile((HERE / "acts.py").read_text("utf-8"), "acts.py", "exec"), world)
+            for f in self.moves.glob("*.py"):  # after those that it was given, for it may have written one of them anew
+                exec(compile(f.read_text("utf-8"), f.name, "exec"), world)
+                world[f.stem] = self.kept(world[f.stem])
         if self.typist:
             world["write"] = self.write
         notes = self.things.with_name("notes.json")
@@ -1299,7 +1301,7 @@ class Robot:
         kept, acts = self.moves / f"{skill.__name__}.py", definitions((HERE / "acts.py").read_text("utf-8"))
         if skill.__name__ not in self.defined | acts and not kept.exists():
             raise Refused(f"there is no source of {skill.__name__}(): it is built in")
-        return self.defined.get(skill.__name__) or acts.get(skill.__name__) or kept.read_text("utf-8")
+        return self.defined.get(skill.__name__) or (kept.read_text("utf-8") if kept.exists() else acts[skill.__name__])
 
     def change(self, skill, old, new):
         """The same with another piece in place of one. A move that it knows stays as it was in its file, until keep()."""
@@ -1987,9 +1989,15 @@ def serve(robot, pool):
             """For brain.py: the short moves that act() has. own: only those that it has worked out itself, as code."""
             if own:
                 return "\n".join(f.read_text("utf-8") for f in sorted(robot.moves.glob("*.py")) if learn.moves(robot.moves, which=f.stem))
+            anew = lambda f: ast.parse(file.read_text("utf-8")).body[-1] if (file := robot.moves / f"{f.name}.py").exists() else f
             built_in = "\n".join(f"{f.name}({ast.unparse(f.args)}): {ast.get_docstring(f)}" for f in ast.parse((HERE / "acts.py").read_text("utf-8")).body
-                                 if isinstance(f, ast.FunctionDef) and ast.get_docstring(f))
+                                 if isinstance(f, ast.FunctionDef) and ast.get_docstring(f) for f in [anew(f)])
             return built_in + (f"\nAnd these you have worked out yourself on other days, and practised in your imagination:\n{own}" if (own := learn.moves(robot.moves, practised)) else "")
+
+        @mcp.tool()
+        async def sources():
+            """For learn.py: the code of all moves by name, as it is now."""
+            return json.dumps(definitions((HERE / "acts.py").read_text("utf-8")) | {f.stem: f.read_text("utf-8") for f in robot.moves.glob("*.py")})
 
         @mcp.tool()
         async def order(words: str, at: float = 0):

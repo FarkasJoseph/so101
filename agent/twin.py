@@ -14,6 +14,7 @@ import re
 import sys
 import tempfile
 import time
+import zlib
 from pathlib import Path
 
 import cv2
@@ -28,6 +29,7 @@ import table
 from arm import MOTORS
 from hands import FINGER
 from record import solid
+from sight import BASE, SHAPE
 from table import RGB, Thing
 
 pretend.SET = pretend.OFF = 0  # it knows where its cameras are
@@ -95,6 +97,7 @@ class Twin:
         self.shaped = {int(n) for n, t in state["things"].items() if t.get("parts")} | {2000 + k for k, t in enumerate(state.get("held", [])) if t.get("parts")}  # somebody has said what they are made of
         self.called = {n: n for n in self.names}  # by which number the list has it now: what the arm lets go of gets a new one
         r.known = self.true
+        r.room, self.free = self.room, state.get("bare")
         r.survey, r.leans, r.ring, r.closer, r.outlines, r.outline = self.survey, self.leans, self.ring, self.closer, self.outlines, lambda name, at=None, wrist=False: self.outlines(name, at=at)[0]
         r.named, r.learnt, r.tall, r.notebook = lambda *a: None, lambda *a: False, lambda *a: 0, lambda *a, **k: ""
         r.shaped, r.expects, r.sees = lambda *a: None, lambda *a: None, lambda *a: r.say("sees: in your imagination that always says yes") or True
@@ -263,6 +266,18 @@ class Twin:
         x, y = at or self.listed(self.bus.tip())
         found = [(t := self.known(n)) | dict(top_x=t["x"], top_y=t["y"]) for n, own in self.names.items() if (name in (kind := pretend.kind(own), *kind.split()) if name else self.bus.named[own].shape != "cup")]
         return sorted(found, key=lambda t: np.hypot(t["x"] - x, t["y"] - y))
+
+    def room(self, wide, x=220, y=0):
+        """An empty place on the desk: by what the arm's last look had found bare, and by the list for all that has moved since."""
+        names = self.robot.names
+        full = np.zeros(SHAPE, np.uint8) if not self.free else 1 - np.unpackbits(np.frombuffer(zlib.decompress(base64.b64decode(self.free)), np.uint8))[:SHAPE[0] * SHAPE[1]].reshape(SHAPE)
+        for things, more, what in (self.truth, 30, 0), (self.robot.desk.things, 0, 1):
+            for t in things.values():
+                size = (t["wide"], t["wide"]) if t.get("open") else (t["high"], t["wide"]) if t.get("stands") else (t["long"], t["wide"])
+                rows, columns = (cv2.boxPoints(((t["x"], t["y"]), np.add(size, more), t["turn"])) + BASE).T
+                cv2.fillConvexPoly(full, np.int32(np.round(np.c_[columns, rows])), what)
+        names.eye, names.bare, names.low = self.robot.eye, full == 0, cv2.dilate(full, np.ones((31, 31), np.uint8)) == 0
+        return names.room(wide, x, y)
 
     def closer(self, thing):
         if thing.get("stands"):  # the list says that as well as the copy can know it

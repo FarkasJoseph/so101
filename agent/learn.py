@@ -1,9 +1,13 @@
-"""What the arm has worked out by itself becomes a move of its own. After a job Opus writes it down so that it does for other things too, and the arm practises that in its imagination, on
-desks with other sizes, places and weights. Opus sees what went wrong there and mends it. What works often enough is kept in moves/, and offered like any other move from then on.
+"""What the arm learns from a job, beyond its notes. brain.py starts this once a job is over, and it goes on in the background while the arm is at the next one. An Opus reads what happened, and does two things:
 
-    uv run --project vla agent/learn.py job.json      the same for a job from a file: {story, programs: [[program, belief], ...], moves, notes}, or for a wish: {wish, programs, moves, notes}
+- mend(): something went wrong because one of the arm's moves isn't good enough. Then it writes that move anew, also one that the arm was given in acts.py. The old one and the new one are tried on the same imagined desks.
+- learn(): something new worked. Then it writes that down as a move, so that it does for other things too, and practises it on imagined desks with other sizes, places and weights.
 
-Such a move says in its docstring what has to be so before and what is so afterwards, as Python:
+What is worth keeping goes to moves/, and is used from then on. The version before stays there as NAME.before.
+
+    uv run --project vla agent/learn.py logs/jobs/1798478401.json --port 8033      by hand, for a job from that file: {system, story, programs: [[program, belief, what came of it], ...]}, or {system, wish, programs} for a wish
+
+A new move says in its docstring what has to be so before and what is so afterwards, as Python:
 
     def turn_over(n):
         '''Turns number n upside down in the jaws and leaves it standing.
@@ -12,18 +16,22 @@ Such a move says in its docstring what has to be so before and what is so afterw
 
 So it is known what it is good for before it is tried, and whether it has worked once it is over: see so().
 """
+import argparse
 import ast
+import asyncio
 import copy
 import json
 import re
-import sys
+import socket
 import time
 import types
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
+from mcp.client import Client
 
+from brain import LOG, Imagination, Mind, answer_in
 from record import Known
 
 HERE = Path(__file__).parent
@@ -31,6 +39,7 @@ DESKS = 24  # imagined ones for each try of a move
 GOOD = .75  # of them where it has to work, to be kept
 DONE = .35  # the same for what the arm has done already: the copy knows what can be reached, but is often wrong about what holds
 ROUNDS = 6  # so often it is written, at most
+TURN = 8035  # a port that only one of these has at a time, so that they come one after the other
 SIZES = .5, 1.5  # times as large as what it was made for
 RULES = """- It works for every thing for which that can work, wherever it is and however large. So it takes places and sizes from numbered(n) and from what the hand feels, and works out heights and openings from them. No number from today's desk stands in it. What has proved itself on the arm stays: the order of things, how the hand gets away, how much room it leaves.
 - What your moves do already it leaves to them.
@@ -66,6 +75,24 @@ CAME = """{name}() has been tried on {many} imagined desks. It did what it gives
 {table}
 {sheets}
 Mend what fails most often, at its cause. If it can't work for some things, let needs say so, but no tighter than that. Before it is kept it has to work on {least} of {many}, and its needs have to be met on at least half of the desks. Answer with the same line of JSON as before, with the whole function."""
+
+
+WRONG = """Not all of that job went as it should have. These are its programs, each with what came of it:
+{told}
+
+Some of the trouble may be the fault of your moves: the code of one of them did something that a better one wouldn't have done, and it will do so again. You can change that code. Which one would spare you the most another day?
+Answer with one line of JSON and nothing else: {{"read": ["pour"]}}: those whose code you want to see, up to four. What only your own programs, the pictures or the desk were to blame for belongs in the notebook, and not here. If that is all, {{"read": []}}."""
+CODE = """{code}
+
+What is called there and isn't here is built in, or another move, whose code you get in the same way. Once you know what has to change, at the place that is to blame, answer with one line of JSON and nothing else:
+{{"code": "def ...", "from": 3, "try": "..."}}
+code: the whole function under its old name. Every call of it that worked has to work as before. Change only what is to blame, so that it is right for other things and at other places too. No number from today's desk stands in it.
+from: the program above which began with the desk as your trial needs it.
+try: a program for that desk that goes wrong with the old code, for the reason that it went wrong today, and goes through with yours. So it also does what comes next, or raises RuntimeError if something isn't as it has to be. It is tried in your imagination with both, on {many} desks like that one. There a cup only holds what the list says.
+If nothing in the code is to blame after all, {{"code": ""}}."""
+BOTH = """{why}
+{table}
+Answer with the same line of JSON as before, with the whole function and the trial, or {{"code": ""}} if it isn't worth more."""
 
 
 def promises(doc):
@@ -120,7 +147,7 @@ def varied(belief, n, rng):
     return state | dict(off={k: rng.normal(0, 2.5, 3).tolist() for k in state["things"]}, smooth=float(rng.uniform(.6, 1.3)), heavy=float(rng.uniform(.6, 1.8)))
 
 
-def practise(imagine, code, call, belief, many, first=0, wanted=lambda: False, at_once=3):
+def practise(imagine, code, call, belief, many, first=0, at_once=3):
     """[{ok, state, ...what the imagination says}] for as many desks. ok: whether the move did what it gives, None if it wasn't for that desk, or never began."""
     name, n = ast.parse(code).body[-1].name, None
     for node in ast.walk(ast.parse(call)):  # the thing that it is about
@@ -129,7 +156,7 @@ def practise(imagine, code, call, belief, many, first=0, wanted=lambda: False, a
 
     def one(seed):
         state = varied(belief, n, np.random.default_rng(seed))
-        came = {} if wanted() else imagine(state | dict(skill={name: code}), call)
+        came = imagine(state | dict(skill={name: code}), call)
         tries = [(went, idle) for what, went, idle in came.get("trials", []) if what == name]
         return came | dict(ok=tries[-1][0] if tries else None, idle=bool(tries) and tries[-1][1], state=state, n=n)
     with ThreadPoolExecutor(at_once) as pool:
@@ -146,16 +173,67 @@ def row(r):
     return f"{what}: {'not for that' if r['ok'] is None else 'FAILED'}. {' | '.join(said[-2:])[:260]}" + (f" | {' | '.join(r['story'][-3:])}"[:300] if r.get("story") and r["ok"] is False else "")
 
 
-def learn(ask, imagine, programs, note=print, wanted=lambda: False, wish="", own=""):
-    """ask(text, pictures): the mind that has done the job. imagine(belief, program): brain.py's Imagination. programs: [(program, belief)], those of its own. wish: or what it should learn, on the desks of these. wanted: whether somebody wants
-    something else by now. Returns the source of what is worth keeping, what it is made of and how often it has worked: (code, good, many), or None."""
-    from brain import answer_in
+def through(came):
+    """Whether a program has gone through to its end, in the imagination."""
+    return "said" in came and "The program ended there" not in came["said"]
+
+
+def mend(ask, imagine, programs, sources, note=print):
+    """Writes one of the arm's moves anew, if that is to blame for something that went wrong. ask, imagine and programs: as for learn(). sources: {name: code} of all its moves. It is worth keeping if a program that shows the fault goes
+    through with it, and all that went well in this job still does."""
+    if all(came.startswith("worked") for _, _, came in programs):
+        return None
+    said = answer_in(ask(WRONG.format(told="\n".join(f"{i}. {program}\n   {came}" for i, (program, _, came) in enumerate(programs))), ())) or {}
+    for again in range(ROUNDS):
+        while (names := said.get("read")) and not said.get("code"):
+            said = answer_in(ask(CODE.format(code="\n\n".join(sources.get(name, f"# {name}() is built in") for name in names[:4]), many=DESKS // 2), ())) or {}
+        if not (code := said.get("code")):
+            return None
+        try:
+            name = ast.parse(code).body[-1].name
+            belief, old, _ = programs[said["from"]][1], sources[name], ast.parse(trial := said["try"])
+        except Exception as no:
+            said = answer_in(ask(f"That can't be tried: {no!r}. The same line of JSON again, put right.", ())) or {}
+            continue
+
+        def both(jobs):
+            """[(what comes of it with the new one, and with the old one)] for each program and desk."""
+            with ThreadPoolExecutor(3) as pool:
+                came = [*pool.map(lambda job: imagine(job[1] | dict(skill={name: job[2]}), job[0]), [(program, desk, source) for program, desk in jobs for source in (code, old)])]
+            return [*zip(came[::2], came[1::2])]
+        began, desks = time.time(), [(trial, belief), *((trial, varied(belief, None, np.random.default_rng(seed))) for seed in range(1, DESKS // 2))]
+        seen = both(desks[:3])
+        if sum(through(a) for a, _ in seen) > 1:  # else it is told of these at once
+            seen += both(desks[3:])
+        good, before = (sum(map(through, side)) for side in zip(*seen))
+        note(f"{name}: goes through its trial on {good} of {len(seen)} imagined desks, the old one on {before}, in {time.time() - began:.0f} s")
+        why = f"Your trial has gone through with your code on {good} of {len(seen)} imagined desks, and with the old one on {before}. It has to on {GOOD:.0%} of {len(desks)}."
+        if good >= GOOD * len(desks):
+            uses = {name}  # and what calls that, and so on
+            while more := {other for other, source in sources.items() if other not in uses and any(re.search(rf"\b{use}\(", source) for use in uses)}:
+                uses |= more
+            others = both([(program, desk) for program, desk, came in programs if came.startswith("worked") and any(re.search(rf"\b{use}\(", program) for use in uses)][-8:])
+            lost = [pair for pair in others if through(pair[1]) and not through(pair[0])]
+            note(f"{name}: of {len(others)} programs that went well with the old one in this job, {len(others) - len(lost)} still do")
+            if len(lost) <= len(others) // 8:
+                return code, good, len(seen)
+            seen, why = lost, f"Your trial goes through. But {len(lost)} of {len(others)} other programs that went well today don't with your code any more:"
+        last = lambda came: " | ".join([line for line in (came.get("said") or came.get("error") or "nothing").splitlines() if line.strip()][-2:])[:260]
+        said = answer_in(ask(BOTH.format(why=why, table="\n".join(f"yours: {'went through' if through(a) else last(a)}. The old one: {'went through' if through(b) else last(b)}" for a, b in seen)), ())) or {}
+
+
+def learn(ask, imagine, programs, sources, note=print, wish=""):
+    """ask(text, pictures): the mind that has done the job. imagine(belief, program): brain.py's Imagination. programs: [(program, belief, what came of it)]. wish: or what it should learn, on the desks of these.
+    Returns the source of what is worth keeping, what it is made of and how often it has worked: (code, good, many), or None."""
+    if not wish and not any("reach(" in program or "jaws(" in program for program, *_ in programs):
+        return None  # it has got by with the moves that it has
+    own = "\n".join(source for source in sources.values() if "gives:" in source)
     told = "\n".join(f"{i}. {program}\n   The desk then: " + "; ".join(f"{n}: {t['name']}, {'stands' if t.get('stands') else 'open' if t.get('open') else 'lies'} at ({t['x']:.0f}, {t['y']:.0f})" for n, t in belief["things"].items())
-                     + (f". In the jaws: {belief['held'][0]['name']}" if belief["held"] else "") for i, (program, belief) in enumerate(programs))
+                     + (f". In the jaws: {belief['held'][0]['name']}" if belief["held"] else "") for i, (program, belief, *_) in enumerate(programs))
     said, best = answer_in(ask((WISH if wish else WRITE).format(told=told, many=DESKS, wish=wish, own=own and OWN.format(own)), ())) or {}, None
     for again in range(ROUNDS):
         code, k = said.get("code") or "", said.get("from")
-        if not code or wanted():
+        if not code:
             break
         try:
             name, (needs, gives) = (skill := ast.parse(code).body[-1]).name, promises(ast.get_docstring(skill))
@@ -165,9 +243,9 @@ def learn(ask, imagine, programs, note=print, wanted=lambda: False, wish="", own
         except Exception as no:
             said = answer_in(ask(f"That can't be tried: {no!r}. The same line of JSON again, put right.", ())) or {}
             continue
-        began, seen = time.time(), practise(imagine, code, said["call"], belief, DESKS // 4, 100 * again, wanted)
+        began, seen = time.time(), practise(imagine, code, said["call"], belief, DESKS // 4, 100 * again)
         if any(r["ok"] for r in seen):  # else it is told of these at once
-            seen += practise(imagine, code, said["call"], belief, DESKS - len(seen), 100 * again + len(seen), wanted)
+            seen += practise(imagine, code, said["call"], belief, DESKS - len(seen), 100 * again + len(seen))
         met, good = [r for r in seen if r["ok"] is not None], sum(bool(r["ok"]) for r in seen)
         note(f"{name}: {good} of {len(met)} imagined desks, and not for {len(seen) - len(met)}, in {time.time() - began:.0f} s")
         idle = sum(r["idle"] for r in seen)
@@ -184,19 +262,43 @@ def learn(ask, imagine, programs, note=print, wanted=lambda: False, wish="", own
         return best
 
 
-if __name__ == "__main__":
-    from brain import BRAIN, Imagination, Mind
-    job = json.loads(Path(sys.argv[1]).read_text("utf-8"))
-    mind, copies = Mind(BRAIN.replace("MOVES", job["moves"]).replace("KNOWN", "").replace("NOTEBOOK", job.get("notes", ""))), Imagination()
+async def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("job")
+    ap.add_argument("--port", type=int, default=8013, help="of the arm's server, which has the moves")
+    args = ap.parse_args()
+    job, began = json.loads(Path(args.job).read_text("utf-8")), time.time()
+
+    def note(what, line):
+        print(f"{time.time() - began:6.0f}  {what:5}  {line}", flush=True)
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(json.dumps(dict(at=round(time.time(), 2), t=round(time.time() - began, 1), what=what, line=line)) + "\n")
 
     def ask(text, pictures):
         said = mind.ask(text, pictures)
-        print(said, flush=True)
+        print(f"{time.time() - began:6.0f}  said   {said}", flush=True)
         return said
+    turn = socket.socket()
+    while True:
+        try:
+            turn.bind(("127.0.0.1", TURN))
+            break
+        except OSError:  # another job's turn
+            await asyncio.sleep(2)
+    mind, copies = Mind(job["system"]), Imagination()
     try:
-        if job.get("story"):
-            ask("This is the story of the job, in words:\n" + job["story"] + "\n\nAnswer just OK.", ())
-        print(learn(ask, copies.run, job["programs"], lambda line: print(line, flush=True), wish=job.get("wish", "")))
+        async with Client(f"http://127.0.0.1:{args.port}/mcp", read_timeout_seconds=600) as arm:
+            if job.get("story"):
+                await asyncio.to_thread(ask, "This is a job that you have just done, in words:\n" + job["story"] + "\n\nIt is over. Answer just OK.", ())
+            for what, way in dict(mend=mend, grow=lambda *a: learn(*a, wish=job.get("wish", ""))).items():
+                sources = json.loads((await arm.call_tool("sources", {})).content[0].text)
+                if move := await asyncio.to_thread(way, ask, copies.run, job["programs"], sources, lambda line: note(what, line)):
+                    await arm.call_tool("practised", dict(code=move[0], worked=move[1], desks=move[2]))
+                    note(what, f"{ast.parse(move[0]).body[-1].name}() is in use from now on")
     finally:
         copies.end()
         mind.end()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
