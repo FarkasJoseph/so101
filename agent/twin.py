@@ -1,0 +1,381 @@
+"""The arm's imagination: a copy of its desk with physics in it, where a program runs before the arm does it, about eight times as fast. It says how that goes: what the jaws get hold of,
+what tips over and what touched it then, where it all ends up, and in pictures from the side.
+
+    uv run --project vla agent/twin.py      waits for a line of JSON with one desk and one program, answers with a line, and ends: Imagination, below, always has some of them waiting
+
+A thing is as large there as the list says. What it is made of, shape() can have said: else it is a box, evenly heavy. How smooth and how heavy it is nobody knows, so this is a guess, but one that
+knows where the arm can get to, and that things fall.
+"""
+import base64
+import contextlib
+import io
+import json
+import re
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import cv2
+import mujoco
+import numpy as np
+from scipy.spatial.transform import Rotation
+
+import pretend  # before the others: it sees to it that they do without the networks
+import eyes
+import table
+from arm import MOTORS
+from hands import FINGER
+from record import solid
+from table import RGB, Thing
+
+pretend.SET = pretend.OFF = 0  # it knows where its cameras are
+pretend.Outlines.look = lambda self, im, eye: None  # it doesn't look, it knows: see survey()
+LONGEST = 60  # s of the arm's time
+EVERY = .05  # s of that between two notes of where everything is
+TIPS = 12  # deg off upright: from there on a thing is tipping over
+TALL, FROM = .24, 3  # m that a picture shows from top to bottom, and from how far off: so there is hardly any perspective in it
+
+
+def parts(t):
+    """What a thing is made of, from its foot to its top: [(round or square, how wide, how high, how long)] in mm."""
+    if t.get("parts"):
+        return [tuple(p) for p in t["parts"]]
+    return [("square", t["wide"], t["high"], t["long"])]
+
+
+def calibrated(robot, bent, rng, work_out=pretend.calibrate):
+    """The same each time, and working it out takes a second."""
+    here = Path(__file__).parents[1] / "calibration"
+    file = Path(tempfile.gettempdir()) / f"so101_twin_{sum(f.stat().st_mtime for f in here.glob('*.json')):.0f}.json"
+    if not file.exists():
+        work_out(robot, bent, rng)
+        file.write_text(json.dumps(dict(camera=[*robot.eye.camera], desk=[*robot.hands.desk], size=robot.eye.size, sits=robot.sits), default=float))
+    was = json.loads(file.read_text())
+    robot.eye, robot.sits, robot.hands.desk = eyes.Eye(was["camera"], was["desk"], was["size"]), was["sits"], np.array(was["desk"])
+
+
+pretend.calibrate = calibrated
+
+
+class Twin:
+    def __init__(self, state):
+        """state: what the server's belief() says. inside: what the cup holds, if that is something else than most of the desk's things."""
+        self.names, things = {}, []
+        for n, t in state["things"].items():
+            name = f"{t['name'] or 'thing'} {n}"
+            self.names[int(n)] = name
+            if t.get("open"):
+                things.append(Thing(name, "white", (t["wide"], t["wide"], t["high"]), t["x"], t["y"], shape="cup"))
+                kinds = [o for o in state["things"].values() if not o.get("open") and o["name"] and o["long"] < .8 * t["wide"]]
+                like = state.get("inside") or max(kinds, key=lambda o: sum(k["name"] == o["name"] for k in kinds), default=dict(name="domino", long=48, wide=25, high=9))
+                for k in range(int(t.get("holds") or 0)):
+                    m = 1000 + 10 * int(n) + k
+                    self.names[m] = f"{like['name']} {m}"
+                    things.append(Thing(self.names[m], "white", (like["long"], like["wide"], like["high"]), t["x"], t["y"], 57 * k, 12 + 12 * k))
+            else:
+                things.append(self.thing(name, t))
+        for k, t in enumerate(state.get("held", [])):
+            self.names[2000 + k] = f"{t['name'] or 'thing'} {2000 + k}"
+            things.append(self.thing(self.names[2000 + k], t))
+        self.log = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.context = pretend.robot_at(lambda rng: things, 0, self.log.name, left=110)
+        self.robot = r = self.context.__enter__()
+        self.bus, self.kin = r.bus, r.hands.kin
+        self.eye = eyes.Eye(table.calibrated()[0], [0, 0, 0], r.eye.size)  # the camera above the desk as it really stands in the copy. r.eye is what the arm makes of it, see there()
+        self.kin.lo[0], self.kin.hi[0], self.kin.lo[4], self.kin.hi[4] = -110, 65, -135, 50
+        self.truth = {n: t for n, t in state["things"].items()}
+        r.survey, r.leans, r.ring, r.closer, r.outlines, r.outline = self.survey, self.leans, self.ring, self.closer, self.outlines, lambda name, at=None, wrist=False: self.outlines(name, at=at)[0]
+        r.named, r.learnt, r.tall, r.notebook = lambda *a: None, lambda *a: False, lambda *a: 0, lambda *a, **k: ""
+        r.shaped, r.expects, r.sees = lambda *a: None, lambda *a: None, lambda *a: r.say("sees: in your imagination that always says yes") or True
+        r.names.wake, r.names.by_hand = lambda: None, lambda *a: None
+        r.desk.went.extend(state.get("went", []))
+        r.defined, r.worked_out = dict(state.get("defined", {})), dict(state.get("known", {}))
+        m, d = self.bus.m, self.bus.d
+        for n, t in state["things"].items():
+            if not t.get("open") and not t.get("inhand"):
+                turn, up = solid(t)
+                self.put(self.names[int(n)], [*self.there(t["x"], t["y"]), up + .3], turn)
+        q = np.array(state["joints"], float)
+        inhand = {2000 + k: t for k, t in enumerate(state.get("held", [])) if t.get("inhand")} | {int(n): t for n, t in state["things"].items() if t.get("inhand")}
+        d.qpos[self.bus.j[:5]], d.qpos[self.bus.j[5]] = np.radians(q + self.bus.true), (state["wide"] + 8 * bool(inhand) - 14.5) / 73
+        d.qvel[:] = 0
+        self.bus.goal = {i: self.bus._raw(i) for i in MOTORS}
+        self.bus.seen = np.degrees(d.qpos[self.bus.j])
+        mujoco.mj_forward(m, d)
+        r.out = self.bus.clock.perf_counter()
+        r.desk.things = {int(n): dict(t) for n, t in state["things"].items()}
+        r.desk.n = max([*map(int, state["things"]), 0]) + 40
+        if inhand:
+            self.grip(inhand, state["wide"])
+            r.desk.held = [dict(t) for t in state.get("held", [])]
+        self.bus.clock.sleep(.3)
+        self.notes, self.last = [], -1
+        self.fingers = {m.geom(k).id: "fixed finger" for k in ("finger_fixed", "finger_fixed_back")} | {m.geom(k).id: "moving finger" for k in ("finger_moving", "finger_moving_back")}
+        self.body = {i: n for n, name in self.names.items() for i in [self.bus.at[name]]}
+
+    def there(self, x, y):
+        """Where a place of the list really is. The arm hangs and is a little askew, and its cameras have learnt places from its own hand: so the list is off in the same way as the hand."""
+        return self.eye.place(self.robot.eye.pixel([x, y, eyes.level(self.robot.eye.desk, x, y)]))
+
+    def listed(self, p):
+        """The other way round: what the arm calls that place."""
+        return [float(v) for v in self.robot.eye.place(self.eye.pixel([p[0], p[1], 0]))]
+
+    def thing(self, name, t):
+        color = next((c for c in RGB if c in (t["name"] or "").split()), "pink" if "eraser" in (t["name"] or "") else "white")
+        made = Thing(name, color, (t["long"], t["wide"], t["high"]), t.get("x", 0), t.get("y", 0), t.get("turn", 0))
+        made.parts = parts(t)
+        return made
+
+    def put(self, name, at, turn):
+        m, d, b = self.bus.m, self.bus.d, self.bus.at[name]
+        q, v = m.jnt_qposadr[m.body_jntadr[b]], m.jnt_dofadr[m.body_jntadr[b]]
+        d.qpos[q:q + 3], d.qpos[q + 3:q + 7], d.qvel[v:v + 6] = (np.array(at, float) + self.kin.origin) / 1000, Rotation.from_matrix(turn).as_quat(scalar_first=True), 0
+
+    def grip(self, inhand, wide):
+        """What it holds is between the jaws as it was taken, and they close on it before anything can fall."""
+        m, d, hands = self.bus.m, self.bus.d, self.robot.hands
+        gravity, m.opt.gravity[:] = m.opt.gravity.copy(), 0
+        R = d.xmat[self.bus.jaws].reshape(3, 3).copy()
+        p = self.bus.tip() + (wide / 2 + FINGER) * R[:, 0]
+        for n, t in inhand.items():
+            at, turn = [np.array(v) for v in t["inhand"]]
+            self.put(self.names[n], p + R @ at, R @ turn)
+        mujoco.mj_forward(m, d)
+        hands.run(hands.clamp())
+        m.opt.gravity[:] = gravity
+        hands.holding()
+
+    # --- what the arm's cameras would tell it, only right ---
+
+    def pose(self, n):
+        b = self.bus.at[self.names[n]]
+        return self.bus.d.xpos[b] * 1000 - self.kin.origin, self.bus.d.xmat[b].reshape(3, 3)
+
+    def known(self, n):
+        """That thing as the list has them."""
+        p, R = self.pose(n)
+        long, wide, high = self.bus.named[self.names[n]].size
+        x, y = self.listed(p)
+        t = dict(name=pretend.kind(self.names[n]), x=x, y=y, sure=1., whole=True, size=[long, wide, high], beside=[])
+        if self.bus.named[self.names[n]].parts:
+            t["parts"] = self.bus.named[self.names[n]].parts
+        if abs(R[2, 0]) > .9:
+            return t | dict(turn=float(np.degrees(np.arctan2(R[1, 1], R[0, 1]))), long=long, wide=wide, high=high, stands=True, top="up" if R[2, 0] > 0 else "down")
+        if self.bus.named[self.names[n]].shape == "cup":
+            return t | dict(turn=0., long=long, wide=wide, high=high, open=True, rises=0)
+        flat = abs(R[2, 2]) > .7
+        return t | dict(turn=float(np.degrees(np.arctan2(R[1, 0], R[0, 0]))), long=long, wide=wide if flat else high, high=high if flat else wide)
+
+    def touched(self):
+        """{number: what touches it: the fingers, the arm, or another number}"""
+        d, m, out = self.bus.d, self.bus.m, {}
+        for c in d.contact[:d.ncon]:
+            for a, b in ((c.geom1, c.geom2), (c.geom2, c.geom1)):
+                if (n := self.body.get(m.geom_bodyid[a])) is not None:
+                    other = m.geom_bodyid[b]
+                    what = self.fingers.get(b) or self.body.get(other) or ("desk" if m.geom(b).name == "desk" else "arm" if m.body_rootid[other] == m.body_rootid[self.bus.jaws] else m.geom(b).name or "something")
+                    if what != n:
+                        out.setdefault(n, set()).add(what)
+        return out
+
+    def survey(self, wrist=True):
+        r, (now, touch) = self.robot, (self.bus.clock.perf_counter(), self.touched())
+        self.bus.clock.think(.5 if wrist else 2.5)
+        cups = {n: self.pose(n)[0] for n in self.names if self.bus.named[self.names[n]].shape == "cup"}
+        holds = dict.fromkeys(cups, 0)
+        for n, name in self.names.items():
+            if n in cups:
+                x, y = self.listed(self.pose(n)[0])
+                long, _, high = self.bus.named[name].size
+                r.desk.things[n] = dict(r.desk.things.get(n, {}), name=pretend.kind(name), x=x, y=y, turn=0., long=long, wide=long, high=high, open=True, whole=True, sure=1.)
+                continue
+            p, _ = self.pose(n)
+            inside = next((c for c, at in cups.items() if np.hypot(*(p - at)[:2]) < 42 and abs(p[2] - at[2]) < 45), None)
+            if inside is not None:
+                holds[inside] += 1
+            if inside is not None or {"fixed finger", "moving finger"} <= touch.get(n, set()) and r.hands.held or np.hypot(*p[:2]) > 450:
+                r.desk.things.pop(n, None)
+            else:
+                r.desk.things[n] = self.known(n)
+        for c, k in holds.items():
+            r.desk.things[c]["holds"] = k
+
+    def leans(self, wide, high, there=None):
+        touch = self.touched()
+        near = [n for n in self.names if (np.hypot(*np.subtract(self.listed(self.pose(n)[0]), there[:2])) < 20 if there else {"fixed finger", "moving finger"} <= touch.get(n, set()))]
+        if not near:
+            return None
+        p, R = self.pose(near[0])
+        a = R[:, np.argmax(np.abs(R[2]))] * np.sign(R[2, np.argmax(np.abs(R[2]))])
+        return float(-np.degrees(np.arctan2(a[:2] @ p[:2] / np.hypot(*p[:2]), a[2])))
+
+    def outlines(self, name, wrist=True, at=None):
+        self.bus.clock.think(.3)
+        x, y = at or self.listed(self.bus.tip())
+        found = [self.known(n) for n, own in self.names.items() if (name in (kind := pretend.kind(own), *kind.split()) if name else self.bus.named[own].shape != "cup")]
+        return sorted(found, key=lambda t: np.hypot(t["x"] - x, t["y"] - y))
+
+    def closer(self, thing):
+        near = self.outlines(None, at=(thing["x"], thing["y"]))[0]
+        return thing | dict(x=near["x"], y=near["y"], turn=thing["turn"] + (near["turn"] - thing["turn"] + 90) % 180 - 90) if np.hypot(near["x"] - thing["x"], near["y"] - thing["y"]) < 18 else thing
+
+    def ring(self, x, y, wide=91, high=77):
+        cups = [self.listed(self.pose(n)[0]) for n, name in self.names.items() if self.bus.named[name].shape == "cup"]
+        near = min(cups, key=lambda p: np.hypot(p[0] - x, p[1] - y), default=None)
+        return None if near is None or np.hypot(near[0] - x, near[1] - y) > 60 else (float(near[0]), float(near[1]))
+
+    # --- the run ---
+
+    def note(self, bus):
+        if bus.t - self.last < EVERY:
+            return
+        self.last = bus.t
+        self.notes.append((bus.t, bus.d.qpos.copy(), {n: (*self.pose(n)[0], *self.pose(n)[1][:, 0]) for n in self.names}, self.touched(), self.robot.hands.grip.closed))
+        if bus.t > self.ends:
+            self.robot.hands.enough = True
+
+    def run(self, program):
+        """What came of it: words, and a sheet of pictures."""
+        r, began = self.robot, self.bus.t
+        self.ends, self.last, self.bus.watch = began + LONGEST, -1, self.note
+        with contextlib.redirect_stdout(io.StringIO()):
+            r.safely(lambda: r.follow(program, stay=True))
+        self.bus.clock.sleep(.6)  # until all lies still
+        self.bus.watch = None
+        said, told = [s for s in r.said], self.story(began)
+        return dict(said="\n".join(said)[-3000:], story=told[0], ends=self.end(), took=round(self.bus.t - began, 1)), self.sheet(began, told[1])
+
+    def story(self, began):
+        """What happened to each thing, and at which moments that was."""
+        lines, when, name = [], [], lambda what: self.names.get(what, what) if isinstance(what, int) else f"the {what}"
+        for n in self.names:
+            held = tips = moved = False
+            start = np.array(self.notes[0][2][n])
+            for (t0, _, a, ta, _), (t, _, b, tb, shut) in zip(self.notes, self.notes[1:]):
+                by, p, s = tb.get(n, set()), np.array(b[n]), t - began
+                both = {"fixed finger", "moving finger"} <= by
+                if both and shut and not held:
+                    held, moved = True, False
+                    lines.append((s, f"the jaws have {name(n)}"))
+                    when.append(s)
+                elif held and not both and not (shut and by & {"fixed finger", "moving finger"}):
+                    held, left = False, " and ".join(name(k) for k in sorted(by - {"desk"}, key=str))
+                    lines.append((s, (f"{name(n)} slips out of the jaws" if shut else f"they have let go of {name(n)}") + (f", {p[2] - self.half(b[n], n):.0f} mm over the desk" if "desk" not in by else "") + (f". {left} still touches it" if left else "")))
+                    when.append(s)
+                up = abs(p[5])
+                was_up = abs(np.array(a[n])[5])
+                if not held and not tips and was_up > np.cos(np.radians(TIPS)) >= up:
+                    tips, touching = True, " and ".join(name(k) for k in by - {"desk"}) or "nothing but the desk"
+                    way = p[3:5] * np.sign(p[5])
+                    out = way @ p[:2] / max(np.hypot(*p[:2]) * np.hypot(*way), 1e-6)
+                    lines.append((s, f"{name(n)} tips over {'away from the arm' if out > .7 else 'towards the arm' if out < -.7 else 'sideways'}. Then it touches {touching}"))
+                    when.append(s)
+                if tips and up < .3:
+                    tips = False
+                if held:
+                    start = p
+                elif not moved and not tips and np.hypot(*(p - start)[:2]) > 6 and up < .9 and by - {"desk"}:
+                    moved = True
+                    lines.append((s, f"{name(n)} is pushed by {' and '.join(name(k) for k in by - {'desk'})}"))
+                    when.append(s)
+        lines.sort()
+        return [f"{s:.1f} s: {what}" for s, what in lines][:30], when
+
+    def half(self, at, n):
+        """How far its middle is over the desk if it rests like that."""
+        long, wide, high = self.bus.named[self.names[n]].size
+        return long / 2 if abs(at[5]) > .9 else min(wide, high) / 2
+
+    def end(self):
+        out, touch = [], self.touched()
+        for n in self.names:
+            p, R = self.pose(n)
+            t = self.known(n)
+            if self.bus.named[self.names[n]].shape == "cup":
+                how = "stands" if R[2, 2] > .95 else "has fallen over"
+            elif {"fixed finger", "moving finger"} <= touch.get(n, set()):
+                a = R[:, 0]
+                how = f"in the jaws, its middle {p[2]:.0f} mm up, " + ("upright, top up" if a[2] > .97 else "upside down" if a[2] < -.97 else f"its top end {np.degrees(np.arcsin(a[2])):.0f} deg above level" if abs(a[2]) > .1 else "level")
+            elif t.get("stands"):
+                how = f"stands{' upside down' if t['top'] == 'down' else ''}, {np.degrees(np.arccos(min(1, abs(R[2, 0])))):.0f} deg off upright" + "".join(f", touching the {k}" for k in touch.get(n, set()) if isinstance(k, str) and k != "desk")
+            elif cup := next((c for c, name in self.names.items() if self.bus.named[name].shape == "cup" and np.hypot(*(p - self.pose(c)[0])[:2]) < 42 and p[2] < 90), None):
+                how = f"is in {self.names[cup]}"
+            elif p[2] < 45:
+                how = f"lies, its top end towards {t['turn']:.0f} deg"
+            else:
+                how = f"is {p[2]:.0f} mm up, on something"
+            x, y = self.listed(p)
+            out.append(f"{self.names[n]}: {how}, at ({x:.0f}, {y:.0f})")
+        return out
+
+    def sheet(self, began, when):
+        """Six moments from the side, straight on, with the desk and each 5 cm as lines: out from the arm's base is to the right."""
+        m, d = self.bus.m, self.bus.d
+        last = self.notes[-1][0] - began
+        times = sorted(when)[-5:] if len(when) > 5 else sorted(when)
+        times = sorted([*times, last, *np.linspace(0, last, 8 - len(times))[1:-1]][:6]) if len(times) < 5 else [*times, last]
+        keep, tiles = d.qpos.copy(), []
+        for s in times[:6]:
+            t, q, *_ = min(self.notes, key=lambda note: abs(note[0] - began - s - .1 * (s < last)))
+            d.qpos[:] = q
+            mujoco.mj_forward(m, d)
+            tiles.append(self.tile(t - began))
+        d.qpos[:] = keep
+        mujoco.mj_forward(m, d)
+        while len(tiles) < 6:
+            tiles.append(np.full_like(tiles[0], 255))
+        return cv2.imencode(".jpg", np.vstack([np.hstack(tiles[:3]), np.hstack(tiles[3:])]), [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
+
+    def tile(self, s, size=(480, 360)):
+        m, d = self.bus.m, self.bus.d
+        if not hasattr(self, "pen"):
+            m.vis.global_.fovy = 2 * np.degrees(np.arctan(TALL / 2 / FROM))
+            self.pen, self.camera = mujoco.Renderer(m, size[1], size[0]), mujoco.MjvCamera()
+        tip = self.bus.tip()
+        out = np.arctan2(tip[1], tip[0])
+        middle = np.hypot(*tip[:2])
+        self.camera.type, self.camera.distance, self.camera.elevation, self.camera.azimuth = mujoco.mjtCamera.mjCAMERA_FREE, FROM, 0, np.degrees(out) + 90
+        self.camera.lookat = (np.r_[tip[:2], 1000 * TALL / 2 - 25] + self.kin.origin) / 1000
+        self.pen.update_scene(d, self.camera, self.robot.bus.glass)
+        im = self.pen.render()[..., ::-1].copy()
+        mm = size[1] / TALL / 1000
+        floor = int(size[1] - 25 * mm)
+        for z in range(0, 201, 50):
+            cv2.line(im, (0, y := int(floor - z * mm)), (size[0], y), (0, 0, 0) if not z else (170, 170, 170), 1)
+            cv2.putText(im, f"{z}", (2, y - 3), 0, .4, (0, 0, 0), 1, cv2.LINE_AA)
+        for r in range(50, 501, 50):
+            if 0 < (x := int(size[0] / 2 + (r - middle) * mm)) < size[0]:
+                cv2.line(im, (x, floor - 5), (x, floor + 5), (0, 0, 0), 1)
+                cv2.putText(im, f"{r}", (x - 12, floor + 20), 0, .4, (0, 0, 0), 1, cv2.LINE_AA)
+        for n, name in self.names.items():
+            p, _ = self.pose(n)
+            along, beside = p[:2] @ [np.cos(out), np.sin(out)], p[:2] @ [-np.sin(out), np.cos(out)]
+            if n < 1000 or n >= 2000:
+                cv2.putText(im, f"{pretend.kind(name).split()[-1]} {n}" + (f", {abs(beside):.0f} to its {'left' if beside > 0 else 'right'}" if abs(beside) > 25 else ""), (int(size[0] / 2 + (along - middle) * mm) - 30, int(floor - p[2] * mm)), 0, .38, (160, 0, 0), 1, cv2.LINE_AA)
+        cv2.putText(im, f"{s:.1f} s, towards {np.degrees(out):.0f} deg", (size[0] - 190, 18), 0, .5, (0, 0, 200), 1, cv2.LINE_AA)
+        return im
+
+    def close(self):
+        self.context.__exit__(None, None, None)
+        self.log.cleanup()
+
+
+def answer(line):
+    began = time.perf_counter()
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            twin = Twin(line)
+            try:
+                words, sheet = twin.run(line["program"])
+            finally:
+                twin.close()
+        return words | dict(sheet=base64.b64encode(sheet).decode(), seconds=round(time.perf_counter() - began, 1))
+    except Exception as no:
+        import traceback
+        return dict(error=repr(no)[:300], where=traceback.format_exc()[-900:])
+
+
+if __name__ == "__main__":
+    print(json.dumps(answer(json.loads(sys.stdin.readline()))), flush=True)

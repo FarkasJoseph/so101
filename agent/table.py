@@ -50,6 +50,7 @@ class Thing:
     turn: float = 0
     z: float = 0  # what it stands on
     shape: str = "box"  # box, rod (lying down), disc, pad, cup (open, thin and clear), keyboard, or chest: it has a drawer, that opens the way it is turned
+    parts: tuple = ()  # instead of a shape: what it is made of along its long side, [(round or square, how wide, how high, how long)] in mm
 
     @property
     def grams(self):
@@ -159,7 +160,17 @@ class Table(Steady, SimBus):
                 self.cup(body, t)
                 continue
             look |= dict(mass=t.grams / 1000, friction=[1, .01, .0005], condim=6, solref=[.004, 1])  # .0005: a pen rolls, but not for ever
-            if t.shape == "rod":
+            if t.parts:
+                ends = np.cumsum([0, *[p[3] for p in t.parts]])
+                for i, (kind, a, b, c) in enumerate(t.parts):
+                    r, at = min(ROUND, a / 5, b / 5) / 1000, [(ends[i] + c / 2 - ends[-1] / 2) / 1000, 0, 0]
+                    own = look | dict(name=t.name if not i else "", mass=look["mass"] * c / ends[-1], pos=at)
+                    if kind == "round":
+                        body.add_geom(type=geom.mjGEOM_CYLINDER, size=[a / 2000, c / 2000, 0], euler=[0, np.pi / 2, 0], **own)
+                    else:
+                        for less in ([0, r, r], [r, 0, 0]):
+                            body.add_geom(type=box, size=np.array([c, a, b]) / 2000 - less, **own | dict(name=own["name"] * (not less[0]), mass=own["mass"] / 2))
+            elif t.shape == "rod":
                 body.add_geom(type=geom.mjGEOM_CYLINDER, size=[high, long, 0], euler=[0, np.pi / 2, 0], **look)
             elif t.shape == "disc":
                 body.add_geom(type=geom.mjGEOM_CYLINDER, size=[long, high, 0], **look)

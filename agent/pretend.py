@@ -110,7 +110,7 @@ class Robot(server.Robot):
 
     def reach(self, *where, **how):
         self.bus.clock.think(PLANS)
-        super().reach(*where, **how)
+        return super().reach(*where, **how)
 
 
 def beside(self, q):
