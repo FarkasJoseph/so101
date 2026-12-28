@@ -135,7 +135,7 @@ class Brain:
         self.heard, self.stopped, self.done, self.over = 0, False, False, False  # when the person has last said something, whether they have stopped the arm and said nothing since, whether all is done, and whether nothing comes after that
         self.port, self.page = port, socket.socket(socket.AF_INET, socket.SOCK_DGRAM)  # of the arm's server, and the way to the arm's page
         self.news, self.valid, self.begun = asyncio.Event(), 0, []  # answers to what was asked before valid count no more. begun: all moves so far
-        self.enough, self.tidying = False, None  # whether the mind itself has the present move broken off, and the notebook's tidying, that nobody waits for
+        self.enough, self.tidying, self.idle = False, None, 1  # whether the mind itself has the present move broken off, the notebook's tidying, that nobody waits for, and after how many s it last looked again with nothing to do
 
     def note(self, what, **more):
         line = dict(at=round(time.time(), 2), t=round(time.time() - self.began, 1), what=what, **more)
@@ -222,9 +222,11 @@ class Brain:
                 if self.stay:  # a new one, with room for the next job, that knows in words what has been so far
                     self.mind = self.wake()
                     await self.ask()
-            elif not self.now and not moves:
-                await asyncio.sleep(1)
-                self.news.set()  # it has nothing to wait for, so it looks again
+            elif not self.now and not moves:  # it waits for the person's answer, say, or for their hand to be gone. So it looks again, less and less often
+                self.idle = min(2 * self.idle, 60)
+                asyncio.get_running_loop().call_later(self.idle, self.news.set)
+            else:
+                self.idle = 1
 
     async def ask(self):
         """Tells the mind all that is new, and what it is like now. Returns its answer, or None."""
