@@ -1,5 +1,5 @@
 def leave_standing(name, o, x, y, low, wide, lean=0, by_hand=False):
-    "Lets go of what stand_up(stay=True) holds upright at (x, y), backs off from it, and looks whether it stands."
+    "Lets go of what stand_up(stay=True) holds upright at (x, y), and backs off from it. Returns whether the camera at the side sees it stand."
     far, way = np.hypot(x, y), np.arctan2(y, x)
     by_itself = by_eye("stand", o) if not (lean or by_hand) else None
     if by_itself:
@@ -21,14 +21,4 @@ def leave_standing(name, o, x, y, low, wide, lean=0, by_hand=False):
             raise blocked
 
     off = leans(o["wide"], o["high"], (x, y, o["long"]))
-    stands = off is not None and abs(off) < 5  # the camera at the side sees that from here, too
-    ahead, across = np.array([np.cos(way), np.sin(way)]), np.array([-np.sin(way), np.cos(way)])
-    for r in () if stands else (min(230, far - 75), min(far - 40, 290)):  # from right above, it wouldn't hide any of the desk
-        reach(r * np.cos(way), r * np.sin(way), 130)
-        off = leans(o["wide"], o["high"], (x, y, o["long"]))
-        seen = [b is False for b in bare([(far + d) * ahead + s * across for d in (-24, -16, 17, 25) for s in (-7, 0, 7)])]  # what covers the desk before its place, and behind it
-        stands = sum(seen[:6]) < 4 and (all(seen[6:]) if off is None else abs(off) < 5)  # one that fell towards the arm lies before its place, and then the side camera may see the next one there
-        if stands:
-            break
-    print(f"the {name} " + ("stands" if stands else "has fallen over, or can't be seen to stand"))
-    return stands
+    return off is not None and abs(off) < 5

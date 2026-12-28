@@ -124,8 +124,7 @@ def close_up(im, eye, tip):
 
 
 def lean(pictures, eye, foot, wide, high, top):
-    """How far something upright leans: its top towards the arm (deg), how sure that is (1: not at all), and how much further out than `foot` it stands (mm). By the edges on its two
-    sides, in pictures by the side camera that show the same. foot: where the middle of its foot should be (x, y mm). wide, high: its size across the way out from the arm and along it.
+    """How far something upright leans: its top towards the arm (deg), and how sure that is (1: not at all). By the edges on its two sides, in pictures by the side camera that show the same. foot: where the middle of its foot should be (x, y mm). wide, high: its size across the way out from the arm and along it.
     top: how high it can be seen (mm)."""
     x, y = foot
     out, tall = np.array([x, y, 0]) / np.hypot(x, y), np.linspace(4, top, 18)[:, None]
@@ -152,8 +151,7 @@ def lean(pictures, eye, foot, wide, high, top):
     best = fits.max((1, 2))
     k = int(best.argmax())
     a, b, c = best[[max(k - 1, 0), k, min(k + 1, len(best) - 1)]]
-    aside = off[np.unravel_index(fits[k].argmax(), fits[k].shape)][0] / np.diff(eye.pixel([base, base + out])[:, 0])[0]
-    return float(degs[k] + (.5 * (a - c) / (a - 2 * b + c) if a - 2 * b + c < 0 else 0)), float(b / max(best[abs(degs - degs[k]) > 5].max(), 1e-6)), float(aside)
+    return float(degs[k] + (.5 * (a - c) / (a - 2 * b + c) if a - 2 * b + c < 0 else 0)), float(b / max(best[abs(degs - degs[k]) > 5].max(), 1e-6))
 
 
 def sheet(pictures, times, near=False):

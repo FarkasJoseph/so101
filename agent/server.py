@@ -1288,8 +1288,8 @@ class Robot:
     def tall(self, x, y):
         return self.names.tall(x, y)
 
-    def survey(self, wrist=True, sure=None):
-        """Puts the list of what lies on the desk right, by the wrist's camera from where it is, or by the one above the desk with the arm out of the way. sure: see Desk.saw()."""
+    def survey(self, wrist=True):
+        """Puts the list of what lies on the desk right, by the wrist's camera from where it is, or by the one above the desk with the arm out of the way."""
         if wrist:
             self.begin("look closely")
             im, eye = self.still(), self.carried()
@@ -1314,7 +1314,7 @@ class Robot:
         if self.hands.holding():  # what it holds is in the picture, too, and doesn't lie there
             x, y = eye.place(eye.pixel(self.hands.grasp(arm.read_arm(self.bus))[0]))
             found = [f for f in found if cv2.pointPolygonTest(cv2.boxPoints(box(f, 5)), (float(x), float(y)), False) < 0]
-        self.desk.saw([f for f in found if OWN < np.hypot(f["x"], f["y"]) < FAR], bare, eye, sure)
+        self.desk.saw([f for f in found if OWN < np.hypot(f["x"], f["y"]) < FAR], bare, eye)
 
     def standing(self):
         """What the hand could knock over, for Hands.knocks()."""
@@ -1342,7 +1342,6 @@ class Robot:
     def leans(self, wide, high, there=None):
         """How far the top of what it holds upright leans towards the arm (deg), by the camera at the side. wide, high: how large that is across the way out from the arm and
         along it (mm). there: (x, y, how tall) of something that stands by itself. None if that can't be told. Without such a camera it says what was wanted."""
-        self.desk.further = None
         if not self.side_eye:
             return None if there else self.desk.held[0]["up"]["lean"]
         x, y, z = there or self.hands.grasp(arm.read_arm(self.bus))[0]
@@ -1360,9 +1359,7 @@ class Robot:
                 pictures.append(self.side.now())
             except OSError:  # it has stopped
                 return None
-        deg, sure, further = eyes.lean(pictures, self.side_eye, (x, y), wide, high, z - 5 if there else z - self.hands.high(x, y) - 10)
-        if sure > 1.3:
-            self.desk.further = further
+        deg, sure = eyes.lean(pictures, self.side_eye, (x, y), wide, high, z - 5 if there else z - self.hands.high(x, y) - 10)
         return deg if sure > (1.3 if there else 1.15) or there and abs(deg) > 8 else None  # on 59 films of dominoes in its jaws that said something about 53, and nine in
         # ten of those were within 3 deg. Of those it had let go it knew 33 of 35 that stood, and took none of 18 that fell for one: where nothing stands it finds edges far from upright
 

@@ -71,7 +71,7 @@ def name(n, what, stands=None):
         named(x, y, what)
         survey()
     if t and stands is not None and n in desk.things and bool(desk.things[n].get("stands")) != stands:
-        desk.told(n, stands, carried())
+        desk.told(n, stands)
 
 
 def hold(n, how="across"):
@@ -167,6 +167,10 @@ def into(n):
     print(f"let go over number {n}")
 
 
+def aimed(x, y):  # where the hand has to think that it is, to be at (x, y) that far out
+    return np.array([x, y]) * (1 - desk.astray() / np.hypot(x, y))
+
+
 def stand(n, x, y, lean=0, careful=False):
     "Takes number n, which lies flat, and stands it up on its end at (x, y), its broad side to the arm. That works 285 to 370 mm out. The hand comes from the arm's side, so what stands there already has to be further out. If the jaws miss it, it looks from nearer and tries that again by itself. lean: how many deg the hand holds its top back towards the arm as it lets go, or away from it if that is below 0: for when it tips over then. careful=True: it ends there, still holding it, so that you can look whether it is upright and clear of the others. Then tilt() or let_go()."
     empty()
@@ -187,7 +191,7 @@ def stand(n, x, y, lean=0, careful=False):
     for more in (0, 3, 6, 9):  # so near to the arm the hand can't be held level: then a bit further out
         at = (x, y) + more * way
         for high in (110, 42):  # can it get there, and also up again? Else it says so before it has taken anything
-            q = hands.pose(at, high, 90 + lean, -90, t["wide"] + 15)
+            q = hands.pose(aimed(*at), high, 90 + lean, -90, t["wide"] + 15)
         if (hangs := hands.kin.pitch(q) + lean) <= 2.2 and all(np.hypot(*(at - other)) > 13 for other in up):
             break
     else:
@@ -211,8 +215,7 @@ def stand(n, x, y, lean=0, careful=False):
             t, = closely(n)
         up = missed = None
         try:
-            aim = 1 - desk.astray() / np.hypot(x, y)
-            up = stand_up(t["name"], t, (x * aim, y * aim), swing=-1, lean=lean, stay=True, over=0 if lean or careful else ABOVE)
+            up = stand_up(t["name"], t, aimed(x, y), swing=-1, lean=lean, stay=True, over=0 if lean or careful else ABOVE)
         except Exception as no:
             if again or hands.held:
                 raise
@@ -289,26 +292,25 @@ def let_go():
 def leave(by_hand=False):  # lets go of what stands there. by_hand: whatever a small model would say to that
     t, = desk.held
     up = t["up"]
-    n, x, y = up["n"], up["x"], up["y"]
+    n, x, y, stands = up["n"], up["x"], up["y"], None
+    far = np.hypot(x, y)
     try:
         stands = leave_standing(**{k: v for k, v in up.items() if k != "n"}, by_hand=by_hand)
     finally:
         if not hands.held:  # so it stands there, until something says otherwise: this may have been broken off
-            desk.held, far = [], 1 + desk.astray() / np.hypot(x, y)
-            desk.things[n] = {k: v for k, v in t.items() if k not in ("rel", "off", "up")} | dict(x=float(x * far), y=float(y * far), turn=bearing(x, y) + 90, stands=True, whole=True, beside=[])
+            desk.held, part = [], 1 + desk.astray() / far
+            desk.things[n] = {k: v for k, v in t.items() if k not in ("rel", "off", "up", "seen", "end", "told")} | dict(x=float(x * part), y=float(y * part), turn=bearing(x, y) + 90, stands=True, whole=True, beside=[], by_hand=float(far))
+    for r in () if stands else (min(230, far - 75), min(far - 40, 290)):  # the camera at the side can't tell: then by the wrist's, and last from right above it
+        reach(*pol(r, bearing(x, y), 130))
+        survey()
+        stands = "seen" in desk.things.get(n, ())
+        if stands or n not in desk.things:
+            break
+    desk.tries.append(dict(move="stand", name=t["name"], far=far, lean=up["lean"], stands=bool(stands)))
+    print(f"the {t['name']} " + ("stands" if stands else "has fallen over, or can't be seen to stand"))
     if not stands:
-        for k in chain(n):
-            desk.things[k].pop("placed", None)
-        del desk.things[n]
-    elif desk.further is not None:  # the camera at the side sees best how far out it stands
-        far = 1 + desk.further / np.hypot(x, y)
-        desk.things[n].update(x=float(x * far), y=float(y * far), placed=True)
-        desk.went.append(desk.further)
-    desk.tries.append(dict(move="stand", name=t["name"], far=np.hypot(x, y), lean=up["lean"], further=desk.further, stands=stands))
-    if not stands or desk.further is None:
-        survey(sure=n)  # the hand is still over there
-    if not stands:
-        fell = [float(np.hypot(o["x"], o["y"]) - np.hypot(x, y)) for o in desk.things.values() if o["name"] == t["name"] and not o.get("stands") and np.hypot(o["x"] - x, o["y"] - y) < 60]
+        desk.things.pop(n, None)
+        fell = [float(np.hypot(o["x"], o["y"]) - far) for o in desk.things.values() if o["name"] == t["name"] and not o.get("stands") and np.hypot(o["x"] - x, o["y"] - y) < 60]
         raise No("it has fallen over there, or can't be seen to stand" + (f". It fell {'away from' if fell[0] > 0 else 'towards'} the arm" if fell and abs(fell[0]) > 12 else ""), helps=lambda: None)
 
 
@@ -361,7 +363,7 @@ def topple(n, toward_arm=True):
     "Pushes over number n, which stands, at its top: towards the arm, or away from it. What stands behind it in a row falls too, like a chain. Looks at the end."
     empty()
     t, falls = numbered(n), chain(n)
-    push_over(t["x"], t["y"], back=toward_arm)
+    push_over(*aimed(t["x"], t["y"]), back=toward_arm)
     for k in falls:  # the look says how they lie
         del desk.things[k]
     see(*pol(max(np.hypot(t["x"], t["y"]) - 40, 200), bearing(t["x"], t["y"]), 0)[:2])

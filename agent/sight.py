@@ -407,7 +407,7 @@ class Sight:
         like, beside = self.album.like(looks), cv2.dilate(np.uint8(self.own), np.ones((9, 9), np.uint8)) > 0
         for i, m in enumerate(outlines):
             line, seen, says = edge(m), self.mapped(m), {}
-            whole = bool(line.min() > 3 and (line.max(0) < np.array(self.eye.size) - 4).all() and beside[line[:, 1], line[:, 0]].mean() < .05)  # else a finger may hide a part of it
+            whole = bool(line.min() > 8 and (line.max(0) < np.array(self.eye.size) - 9).all() and beside[line[:, 1], line[:, 0]].mean() < .05)  # else a finger may hide a part of it
             for name in {*like, *self.spoken} - {ITEM, *ITSELF}:
                 says[name] = np.clip(like[name][i], -6, 6) if name in like else -1
                 if says[name] > -4:  # else nothing helps

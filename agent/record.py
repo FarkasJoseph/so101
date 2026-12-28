@@ -8,7 +8,10 @@ import collections
 import cv2
 import numpy as np
 
+from eyes import level
+
 NEAR = 40  # mm: what a look finds no further from where one lay is that one
+CLEAR = .15  # so much better has one way to rest to fit an outline than the other, to count, and a third of that for what has stood there before
 YELLOW, GREEN = (0, 235, 255), (90, 255, 90)
 
 
@@ -36,13 +39,53 @@ def across(t, x, y):
     return abs(dx * np.cos(a) + dy * np.sin(a)) < t["long"] / 2 + 5 and abs(dy * np.cos(a) - dx * np.sin(a)) < t["wide"] / 2 + 2
 
 
-def foot(f, thing, camera):
-    """Where what stands there really stands, by its outline f as if it were flat: that reaches from its foot to beyond it, away from the camera."""
-    corners = cv2.boxPoints(box(f))
-    a, b = sorted(corners, key=lambda c: np.hypot(*(c - camera[:2])))[:2]
-    middle, way = (a + b) / 2, np.array([thing["x"], thing["y"]]) - camera[:2]
-    x, y = middle + thing["high"] / 2 * way / max(np.hypot(*way), 1)
-    return dict(x=float(x), y=float(y), turn=float(np.degrees(np.arctan2(b[1] - a[1], b[0] - a[0]))))
+def covers(eye, x, y, turn, long, wide, high):
+    """The part of the picture (pixels) that a box covers which rests there."""
+    c, low = cv2.boxPoints(((float(x), float(y)), (float(long), float(wide)), float(turn))), level(eye.desk, x, y)
+    return cv2.convexHull(np.float32(eye.pixel(np.r_[np.c_[c, np.full(4, low)], np.c_[c, np.full(4, low + high)]])))
+
+
+def rests(f, others, eye):
+    """How a thing of that size can rest there, by its outline f: {"flat" or "end": (how well such a box covers just that outline, 0 to 1, x, y, turn)}. What of the box would be on
+    the outlines of others doesn't count: they may hide it."""
+    high, wide, long = sorted(f.get("size") or (f["high"], f["wide"], f["long"]))
+    line, frame = cv2.convexHull(np.float32(f["outline"])), np.float32([(0, 0), (eye.size[0], 0), eye.size, (0, eye.size[1])])
+    others = [(o, cv2.intersectConvexConvex(line, o)[0]) for o in (cv2.convexHull(np.float32(o["outline"])) for o in others if o is not f)]
+    middle, area, out = line.reshape(-1, 2).mean(0), cv2.contourArea(line), {}
+
+    def fit(x, y, turn, box):
+        """Shared by both / covered by either."""
+        shape = cv2.intersectConvexConvex(covers(eye, x, y, turn, *box), frame)[1]
+        if shape is None or len(shape) < 3:
+            return 0
+        both, all_of_it = cv2.intersectConvexConvex(line, shape)[0], cv2.contourArea(shape)
+        hidden = min(sum(max(cv2.intersectConvexConvex(shape, o)[0] - shared, 0) for o, shared in others), all_of_it - both)
+        return both / max(area + all_of_it - both - hidden, 1) - .15 * hidden / max(all_of_it, 1)
+    for way, box in dict(flat=(long, wide, high), end=(wide, high, long)).items():
+        x, y = eye.place(middle, box[2] / 2)
+        ends = [(0, 0)] + [(k * long / 4 * np.cos(a), k * long / 4 * np.sin(a)) for a in np.radians(range(0, 180, 30)) for k in (-1, 1)] * bool(others and way == "flat")  # it may stick out from under another
+        best = max((fit(x + i, y + j, turn, box), x + i, y + j, turn) for i, j in ends for turn in range(-90, 90, 30))
+        for step, deg in ((12, 15), (5, 8), (2, 4), (1, 2)):
+            while (better := max((fit(x + i, y + j, t + k, box), x + i, y + j, t + k) for _, x, y, t in [best] for i, j, k in ((step, 0, 0), (-step, 0, 0), (0, step, 0), (0, -step, 0), (0, 0, deg), (0, 0, -deg))))[0] > best[0] + 1e-4:
+                best = better
+        out[way] = tuple(map(float, best))
+    return out
+
+
+def upright(f):
+    """What changes about a thing that was seen like that if it stands."""
+    high, wide, long = sorted(f.get("size") or (f["high"], f["wide"], f["long"]))
+    x, y, turn = f.get("end") or (f["x"], f["y"], f["turn"] + 90)
+    return dict(x=x, y=y, turn=turn, long=long, wide=wide, high=high, stands=True)
+
+
+def spots(t, camera):
+    """Places on the desk that can't be seen bare from there while it is where it was: its middle, and if it stands some more around its foot and behind it."""
+    at = np.array([t["x"], t["y"]])
+    if not t.get("stands"):
+        return [at]
+    away, a = at - camera[:2], np.radians(t["turn"])
+    return [at + i * t["wide"] / 3 * np.array([np.cos(a), np.sin(a)]) + j * away / max(np.hypot(*away), 40) for i in (-1, 0, 1) for j in (0, 5, 12)]
 
 
 def hides(t, camera):
@@ -55,8 +98,8 @@ class Desk:
     def __init__(self):
         self.things, self.held, self.n = {}, [], 0  # held: what it has in its jaws, as it lay before
         self.near = None  # where the wrist's camera has looked last, and when: (x, y, s)
-        self.further = None  # how much further out than it was thought to be the camera at the side has just seen something stand (mm)
-        self.went = collections.deque(maxlen=8)  # the last of those, of what the hand has set down there
+        self.went = collections.deque(maxlen=8)  # how much further out than the hand thought the last things stand that it has set down (mm), by the first look at them
+        self.stood = set()  # the names of what has stood on the desk
         self.tries = []  # what the moves have measured about themselves since the last answer. It goes in the log, for them to learn from
 
     def astray(self):
@@ -78,9 +121,8 @@ class Desk:
                 if -.7 * r < at @ away / far < far + .8 * r and abs(at[0] * away[1] - at[1] * away[0]) / far < .8 * r:
                     return n
 
-    def saw(self, found, bare, eye, sure=None):
-        """found: what a look shows, as names.all_round() says it. bare(places): whether the desk is bare there, None if that can't be seen. eye: what looked. sure: the number of what
-        stands there, whatever this look says, because others have just shown it from better places."""
+    def saw(self, found, bare, eye):
+        """found: what a look shows, as names.all_round() says it. bare(places): whether the desk is bare there, None if that can't be seen. eye: what looked."""
         cups, was = [f for f in found if f.get("open")], {}  # first, for what lies in them
         for _, n, i in sorted((apart(t, cup), n, i) for n, t in self.things.items() for i, cup in enumerate(cups) if t["name"] == cup["name"]):
             if n not in was.values() and i not in was:
@@ -98,64 +140,62 @@ class Desk:
         for n, seen in inside.items():
             self.things[n]["holds"] = max(self.things[n].get("holds", 0), seen)  # from some places it sees fewer of them
         found = [f for f in found if not f.get("open") and not f.get("in")]
-        up = {n: t for n, t in self.things.items() if t.get("stands")}
-
-        def flat(t, f):
-            """Is that outline as large as this thing is when it lies? What stands can also look as long as that, from the side."""
-            if np.allclose(t.get("told", 1e9), (f["x"], f["y"], f["long"]), atol=10):  # that one stands, as somebody has said
-                return False
-            looks = t["high"] + t["long"] * apart(t, dict(x=eye.at[0], y=eye.at[1])) / max(eye.at[2] - t["long"], 1)
-            return f["whole"] and .8 < f["long"] / t["long"] < 1.15 and .75 < f["wide"] / t["wide"] < 1.2 and abs(f["long"] - looks) > 8
-        feet = sorted((apart(where := foot(f, t, eye.at), t), n, i, where) for n, t in up.items() for i, f in enumerate(found) if f["whole"] and not flat(t, f))
-        taken = {}  # which outline is which of those that stand
-        for far, n, i, where in feet:
-            if far < 25 and n not in taken and i not in taken.values():
-                taken[n] = i
-                if abs((where["turn"] - up[n]["turn"] + 90) % 180 - 90) < 30 and not (up[n].get("placed") and far < 20):  # else that was another edge of it. In a row this look is over 1 cm off
-                    self.things[n] = up[n] | where
-        lost = {n: t for n, t in up.items() if n not in taken}
-        away = [np.array([t["x"], t["y"]]) - eye.at[:2] for t in lost.values()]
-        behind = [(t["x"] + 5 * dx / max(np.hypot(dx, dy), 40), t["y"] + 5 * dy / max(np.hypot(dx, dy), 40)) for t, (dx, dy) in zip(lost.values(), away)]  # what stands hides the desk behind it
-        for (n, t), at, is_bare in zip(lost.items(), behind, bare(behind) if lost else []):
-            if n == sure or t.get("placed") and any(f["name"] == t["name"] and apart(t, f) < 35 and not flat(t, f) for f in found):
-                continue
-            if is_bare or is_bare is False and any(flat(t, f) and across(f, *at) for f in found):
-                del self.things[n], up[n]
-        found = [f for i, f in enumerate(found) if i not in taken.values()]
-        lay = {n: t for n, t in self.things.items() if not t.get("open") and not t.get("stands")}
-        near = sorted((apart(t, f) + 30 * (t["name"] != f["name"]), n, i) for n, t in lay.items() for i, f in enumerate(found))
+        self.stood |= {t["name"] for t in self.things.values() if t.get("stands")}
+        told = [t["told"] for t in self.things.values() if t.get("told") and apart(t, t["told"]) < NEAR]  # somebody has said how that one rests, so the same outline says nothing new
+        found = [f | self.pose(f, found, eye) for f in found if not any(max(abs(t[k] - f[k]) for k in ("x", "y", "long")) < 10 for t in told)]
+        known = {n: t for n, t in self.things.items() if not t.get("open")}
         same = {}
 
         def went(t, f):
             """The only one of its kind that it knew, and it isn't where it lay any more: so it has been moved."""
-            return f["name"] == t["name"] and sum(o["name"] == t["name"] for o in lay.values()) == 1 and bare([(t["x"], t["y"])])[0]
-        for far, n, i in near:
-            if n not in same and i not in same.values() and (far < NEAR or went(lay[n], found[i])):
+            return f["name"] == t["name"] and sum(o["name"] == t["name"] for o in known.values()) == 1 and bare([(t["x"], t["y"])])[0]
+        for _, far, n, i in sorted((bool(t.get("stands")) != bool(f.get("stands")), apart(t, f) + 30 * (t["name"] != f["name"]), n, i)
+                                   for n, t in known.items() for i, f in enumerate(found) if f.get("stands") or not t.get("stands")):
+            if n not in same and i not in same.values() and (far < NEAR or went(known[n], found[i])):
                 same[n] = i
         for n, i in same.items():
-            if found[i]["whole"] or not lay[n]["whole"]:
+            if found[i]["whole"] or not known[n]["whole"]:
+                if known[n].get("by_hand") and found[i].get("stands"):
+                    self.went.append(np.hypot(found[i]["x"], found[i]["y"]) - known[n]["by_hand"])
+                    self.tries.append(dict(move="stands there", name=known[n]["name"], far=known[n]["by_hand"], further=self.went[-1]))
                 self.things[n] = found[i]
+        lost = [(n, t, spot) for n, t in known.items() if n not in same for spot in spots(t, eye.at)]
+        seen = {}
+        for (n, t, _), is_bare in zip(lost, bare([spot for _, _, spot in lost]) if lost else []):
+            seen.setdefault(n, []).append(is_bare)
+        for n, got in seen.items():
+            t = known[n]
+            if all(got) or t.get("stands") and False in got and any(f.get("lies") and across(f, t["x"], t["y"]) for f in found):
+                del self.things[n]
         up = [hides(t, eye.at) for t in self.things.values() if t.get("stands")]
         for i, f in enumerate(found):
             inner = cv2.boxPoints(((f["x"], f["y"]), (f["long"] * .7, f["wide"] * .7), f["turn"]))  # what stands looks as if it lay on the desk there, too
-            if i not in same.values() and sum(any(cv2.pointPolygonTest(h, tuple(map(float, c)), False) >= 0 for h in up) for c in [*inner, inner.mean(0)]) < 4:
-                size = sorted(f.get("size") or ())  # of such a thing, if that is known: seen whole and much shorter than it is long, it can only stand
-                self.add(f if not size or not f["whole"] or f["long"] > .8 * size[2] or f["wide"] > 1.3 * size[1] else self.upright(f, eye))
-        gone = [n for n in lay if n not in same]
-        for n, is_bare in zip(gone, bare([(lay[n]["x"], lay[n]["y"]) for n in gone]) if gone else []):
-            if is_bare:
-                del self.things[n]
+            if i not in same.values() and (f.get("stands") or f.get("lies") or sum(any(cv2.pointPolygonTest(h, tuple(map(float, c)), False) >= 0 for h in up) for c in [*inner, inner.mean(0)]) < 4):
+                self.add(f)
 
-    def upright(self, f, eye):
-        """What stands there, by its outline f as if it were flat."""
-        high, wide, long = sorted(f.get("size") or (f["high"], f["wide"], f["long"]))
-        t = f | dict(long=long, wide=wide, high=high)
-        return t | foot(f, t, eye.at) | dict(stands=True)
+    def pose(self, f, others, eye):
+        """What its outline f says about how a thing rests: that it stands, and where, or that it lies, if that is clear. What isn't told apart lies: hardly anything stands by itself."""
+        ways = rests(f, others, eye)
+        flat, end = ways["flat"][0], ways["end"][0]
+        out = dict(end=ways["end"][1:], seen={k: f[k] for k in ("x", "y", "turn", "long", "wide", "high")})
+        if not f["whole"] or not f.get("size") or abs(end - flat) < CLEAR / (3 if f["name"] in self.stood else 1) or max(end, flat) < .6:
+            return out
+        if end > flat:
+            return out | upright(f | out)
+        seen, known = np.zeros((2, eye.size[1] // 4, eye.size[0] // 4), np.uint8)
+        cv2.fillPoly(seen, [np.int32(f["outline"]) // 4], 1)
+        for t in self.things.values():
+            if t.get("stands"):
+                shape = np.zeros_like(seen)
+                cv2.fillPoly(shape, [np.int32(covers(eye, t["x"], t["y"], t["turn"], t["wide"], t["high"], t["long"])) // 4], 1)
+                known |= shape * ((shape & seen).sum() > .3 * shape.sum())
+        return out | dict(lies=(seen & known).sum() < (flat - CLEAR) * (seen | known).sum())  # else some that stand in a row look like one that lies
 
-    def told(self, n, stands, eye):
+    def told(self, n, stands):
         """Somebody who sees it says whether number n stands."""
         t = self.things[n]
-        self.things[n] = self.upright(t, eye) | dict(told=(t["x"], t["y"], t["long"])) if stands else {k: v for k, v in t.items() if k not in ("stands", "told")} | dict(whole=False)
+        seen = t.get("seen") or {k: t[k] for k in ("x", "y", "turn", "long", "wide", "high")}
+        self.things[n] = (t | upright(t) if stands else {k: v for k, v in (t | seen).items() if k != "stands"}) | dict(told=seen)
 
     def text(self):
         """One line for each, for somebody who has to choose among them."""
