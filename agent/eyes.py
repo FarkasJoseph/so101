@@ -148,6 +148,7 @@ def lean(pictures, eye, foot, parts, held=None):
     end = np.ceil(sides.max((0, 1, 2)) + 24).astype(int)
     off = np.stack(np.meshgrid(np.arange(-16, 17, 2), np.arange(-8, 9, 4), indexing="ij"), -1)  # pixels: it is never quite where it should be
     at = np.float32(sides[:, :, None, None] + off[:, :, None] - corner)  # by lean, side, that, and height
+    least = np.minimum if held is None else lambda near, far: far  # what stands behind it in a row has edges too. With the hand gone nothing hides its own one towards the arm, so that has to be there
     fits = 0
     for im in pictures:
         lab = cv2.cvtColor(np.float32(cv2.GaussianBlur(im[corner[1]:end[1], corner[0]:end[0]], (0, 0), 1.2)) / 255, cv2.COLOR_BGR2LAB)
@@ -157,9 +158,10 @@ def lean(pictures, eye, foot, parts, held=None):
         def side(k, sign):  # there it gets darker, or brighter, all along the edge
             one = np.maximum(sign * seen[:, k, ..., 0], 0) + np.linalg.norm(seen[:, k, ..., 1:], axis=-1) / 2
             return .6 * one.min(-1) + .4 * one.mean(-1)
-        fits = fits + np.maximum(*[side(0, -s) + side(1, s) / 2 for s in (1, -1)])  # it is brighter than what is behind it, or darker
+        fits = fits + np.maximum(*[(near := side(0, -s)) + least(near, side(1, s)) / 2 for s in (1, -1)])  # it is brighter than what is behind it, or darker
         edge = np.linalg.norm(seen, axis=-1)  # or, as clear plastic is, brighter here and darker there. A quarter may be hidden
-        fits = fits + (.3 * np.sort(edge, -1)[..., 1] + .2 * edge.mean(-1)).sum(1)
+        near, far = np.moveaxis(.3 * np.sort(edge, -1)[..., 1] + .2 * edge.mean(-1), 1, 0)
+        fits = fits + near + least(near, far)
     best = fits.max((1, 2))
     k = int(best.argmax())
     a, b, c = best[[max(k - 1, 0), k, min(k + 1, len(best) - 1)]]
