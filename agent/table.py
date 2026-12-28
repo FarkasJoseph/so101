@@ -201,7 +201,7 @@ class Table(Steady, SimBus):
         """Open at its top, and narrower at its foot."""
         rim, foot, high = t.size[0] / 2000, t.size[0] * .31 / 1000, t.size[2] / 1000
         lean, long = np.arctan2(rim - foot, high), np.hypot(rim - foot, high) / 2
-        look = dict(rgba=[*RGB[t.color], .3], group=4, mass=t.grams / 1000 / (sides + 1), friction=[.6, .01, .0005], condim=4, solref=[.004, 1])
+        look = dict(rgba=[*RGB[t.color], .3], group=4, mass=t.grams / 1000 / (sides + 1), friction=[.22, .01, .0005], priority=1, condim=4, solref=[.004, 1])  # so slippery, also for the finger with the coat, that it shoots out as the real one did when the jaws squeezed its sides
         for a in np.arange(sides) * 2 * np.pi / sides:
             r, turn = (rim + foot) / 2, Rotation.from_euler("ZY", [a, lean]).as_quat()
             body.add_geom(name=t.name if not a else "", type=mujoco.mjtGeom.mjGEOM_BOX, pos=[r * np.cos(a), r * np.sin(a), 0], quat=[turn[3], *turn[:3]],

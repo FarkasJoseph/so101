@@ -700,7 +700,7 @@ class Robot:
             world |= {name: self.once_there(f) for name, f in world.items() if inspect.ismethod(f) and name not in here}
             self.ahead = []
             if stay:
-                world |= dict(desk=self.desk, survey=self.once_there(self.survey), named=self.once_there(self.named), carried=self.once_there(self.carried), wake=self.names.wake, hands=self.hands)
+                world |= dict(desk=self.desk, survey=self.once_there(self.survey), named=self.once_there(self.named), carried=self.once_there(self.carried), tips=self.tips, wake=self.names.wake, hands=self.hands)
                 exec(compile((HERE / "acts.py").read_text("utf-8"), "acts.py", "exec"), world)
             for f in self.moves.glob("*.py"):  # after those that it was given, for it may have written one of them anew
                 exec(compile(f.read_text("utf-8"), f.name, "exec"), world)
@@ -1383,6 +1383,8 @@ class Robot:
             self.hands.low = -np.inf  # or fresh() takes the last picture, with the arm in it
             names = self.fresh()
             eye, found, bare = self.eye, names.all_round(self.last, self.eye), lambda places: [bool(names.bare[cell(*p)]) for p in places]
+            for t in filter(lambda t: t.get("tipped"), self.desk.things.values()):
+                self.desk.lies(t, eye, self.last)
             rims = []
             for f in sorted(filter(self.opens, found), key=lambda f: not f["whole"]):  # its rim seems to be further away than its foot, so that says best where it is
                 high, wide, long = sorted(names.size(f["name"]) or ()) or (f["high"], f["wide"], f["wide"])
@@ -1430,6 +1432,18 @@ class Robot:
         im, eye = self.still(), self.carried()
         with self.names.other(im, eye):
             self.names.called(name, eye.pixel([x, y, self.hands.high(x, y) + 6]))
+
+    def tips(self, name, x, y, way):
+        """The brain has seen that an open thing of that name lies there on its side, and where its open end points (deg), or that it stands again (None). Returns its number, and whether its place is measured."""
+        things = self.desk.things
+        same = [n for n, t in things.items() if (t.get("open") or t.get("tipped")) and {*name.split()} & {*(t["name"] or "").split()}]
+        n = min(same, key=lambda n: np.hypot(things[n]["x"] - x, things[n]["y"] - y), default=None)
+        if n is None:
+            high, wide, _ = sorted(self.names.size(name) or (77, 91, 91))
+            n = self.desk.add(dict(name=name, long=wide, wide=wide, high=high, turn=0., open=True, whole=True, sure=1., beside=[]))
+        things[n] |= dict(x=float(x), y=float(y))
+        self.desk.tips(n, way)
+        return n, way is not None and self.desk.lies(things[n], self.eye, self.camera())
 
     def upright(self, o):
         """How high its servos say that the level hand is (mm) as something that it holds upright just stands on the desk: 41.5 mm or half its length, or o["grip"], and some more, because the
@@ -1625,10 +1639,15 @@ class Robot:
             return mm
         self.hands.held or self.cool(grip=True)
         self.hands.run(self.hands.clamp(gently, thin))
+        wall = self.desk.pinches(*self.gripped(self.hands.taken), self.apart or 0)
+        self.hands.thin = self.hands.thin or wall is not None
         held = self.hands.holding()
         self.apart = held.wide if held else 0
         if not held:
             self.say("jaws: there is nothing between them")
+            return 0
+        if wall is not None:
+            self.say(f"jaws: the wall of the {self.desk.things[wall]['name']} should be between them. They can't feel anything that thin")
             return 0
         if self.hands.thin:
             self.say(f"jaws: they read {held.wide:.1f} mm. They can't feel whether they have hold of anything that thin")
@@ -1652,8 +1671,8 @@ class Robot:
     def let_go_of(self, there):
         """What they held is where the hand was then, see gripped(), and so one can say what should be so now."""
         for t in self.desk.leaves(*there) if there else ():
-            cup = next((c for c in self.desk.things.values() if c.get("open") and np.hypot(c["x"] - t["x"], c["y"] - t["y"]) < c["wide"] / 2), None)
-            if not cup and not t.get("stands"):
+            cup = next((c for c in self.desk.things.values() if c is not t and c.get("open") and np.hypot(c["x"] - t["x"], c["y"] - t["y"]) < c["wide"] / 2), None)
+            if not cup and not t.get("stands") and not t.get("open"):
                 continue
             self.expects(f"The {t['name'] or 'thing'} that the hand has just let go of " + (f"is inside the {cup['name']}, not beside it." if cup else "stands by itself, upright, at the red ring."), (t["x"], t["y"]), there[0].tolist())
 

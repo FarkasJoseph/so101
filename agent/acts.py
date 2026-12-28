@@ -65,8 +65,13 @@ def closely(*ns):  # after a look at them from near, unless it has just had one:
     return [desk.things[n] for n in ns]
 
 
-def name(n, what, stands=None):
-    "Tells the arm what number n really is, if the list calls it something else or doesn't know it. For what you see but has no number, n is the place (x, y) of its middle: it gets one then. From then on the arm knows what such a thing looks like. stands=True or False: if it's only wrong about whether that stands on its end."
+def name(n, what, stands=None, tipped=None):
+    "Tells the arm what number n really is, if the list calls it something else or doesn't know it. For what you see but has no number, n is the place (x, y) of its middle: it gets one then. From then on the arm knows what such a thing looks like. stands=True or False: if it's only wrong about whether that stands on its end. tipped: for an open thing like a cup that has fallen over, where its open end points, in deg from straight ahead towards the arm's left, or False once it stands again. Only you can see that."
+    if tipped is not None:
+        x, y = n if isinstance(n, (tuple, list)) else (numbered(n)["x"], numbered(n)["y"])
+        n, measured = tips(what, x, y, None if tipped is False else tipped)
+        t = desk.things[n]
+        return print(f"number {n} {'stands' if tipped is False else 'lies on its side'} now in the list, at ({t['x']:.0f}, {t['y']:.0f})" + (f", its open end towards {t['turn']:.0f}" + (": measured by its edges in the picture from above, to some mm" if measured else ", as you say: its edges couldn't be made out")) * (tipped is not False))
     what, _, how = what.partition(",")  # "domino, stands on its end" is no name: every flat one that looks like it would be called that from then on
     stands = "stands" in how if how and stands is None else stands
     t = None

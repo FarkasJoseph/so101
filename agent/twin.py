@@ -34,6 +34,7 @@ from table import RGB, Thing
 
 pretend.SET = pretend.OFF = 0  # it knows where its cameras are
 pretend.Outlines.look = lambda self, im, eye: None  # it doesn't look, it knows: see survey()
+CUP = np.c_[(0, 0, -1), (0, 1, 0), (1, 0, 0)]  # table.py builds a cup upright: from there to how solid() turns things, with the first column from its foot to its top
 LONGEST = 60  # s of the arm's time
 EVERY = .05  # s of that between two notes of where everything is
 TIPS = 12  # deg off upright: from there on a thing is tipping over
@@ -72,7 +73,9 @@ class Twin:
         for n, t in state["things"].items():
             name = f"{t['name'] or 'thing'} {n}"
             self.names[int(n)] = name
-            if t.get("open"):
+            if t.get("tipped"):
+                things.append(Thing(name, "white", (t["wide"], t["wide"], t["long"]), t["x"], t["y"], shape="cup"))
+            elif t.get("open"):
                 things.append(Thing(name, "white", (t["wide"], t["wide"], t["high"]), t["x"], t["y"], shape="cup"))
                 kinds = [o for o in state["things"].values() if not o.get("open") and o["name"] and o["long"] < .8 * t["wide"]]
                 like = state.get("inside") or max(kinds, key=lambda o: sum(k["name"] == o["name"] for k in kinds), default=dict(name="domino", long=48, wide=25, high=9))
@@ -135,6 +138,8 @@ class Twin:
             r.desk.held = [dict(t) for t in state.get("held", [])]
         self.bus.clock.sleep(.3)
         self.notes, self.last = [], -1
+        for name in table.AROUND:  # in its pictures they would stand in front of what it wants to see
+            m.geom(name).rgba[3] = .12
         self.fingers = {m.geom(k).id: "fixed finger" for k in ("finger_fixed", "finger_fixed_back")} | {m.geom(k).id: "moving finger" for k in ("finger_moving", "finger_moving_back")}
         self.body = {i: n for n, name in self.names.items() for i in [self.bus.at[name]]}
 
@@ -160,6 +165,7 @@ class Twin:
 
     def put(self, name, at, turn):
         m, d, b = self.bus.m, self.bus.d, self.bus.at[name]
+        turn = turn @ CUP if self.bus.named[name].shape == "cup" else turn
         q, v = m.jnt_qposadr[m.body_jntadr[b]], m.jnt_dofadr[m.body_jntadr[b]]
         d.qpos[q:q + 3], d.qpos[q + 3:q + 7], d.qvel[v:v + 6] = (np.array(at, float) + self.kin.origin) / 1000, Rotation.from_matrix(turn).as_quat(scalar_first=True), 0
 
@@ -174,27 +180,37 @@ class Twin:
             self.put(self.names[n], p + R @ at, R @ turn)
         mujoco.mj_forward(m, d)
         hands.run(hands.clamp())
+        hands.thin = any(t.get("tipped") for t in inhand.values())
         m.opt.gravity[:] = gravity
         hands.holding()
 
     # --- what the arm's cameras would tell it, only right ---
 
+    def cup(self, n):
+        return self.bus.named[self.names[n]].shape == "cup"
+
     def pose(self, n):
+        """Where its middle is, and how it is turned: the first column points from its foot to its top."""
         b = self.bus.at[self.names[n]]
-        return self.bus.d.xpos[b] * 1000 - self.kin.origin, self.bus.d.xmat[b].reshape(3, 3)
+        R = self.bus.d.xmat[b].reshape(3, 3)
+        return self.bus.d.xpos[b] * 1000 - self.kin.origin, R @ CUP.T if self.cup(n) else R
 
     def known(self, n):
         """That thing as the list has them."""
         p, R = self.pose(n)
         long, wide, high = self.bus.named[self.names[n]].size
-        x, y = self.listed(p, abs(R[2, 0]) > .9)
+        x, y = self.listed(p, abs(R[2, 0]) > .9 and not self.cup(n))
         t = dict(name=pretend.kind(self.names[n]), x=x, y=y, sure=1., whole=True, size=[long, wide, high], beside=[])
+        if self.cup(n):
+            if R[2, 0] > .9:
+                return t | dict(turn=0., long=long, wide=wide, high=high, open=True, rises=0)
+            if R[2, 0] > -.9:
+                return t | dict(turn=float(np.degrees(np.arctan2(R[1, 0], R[0, 0]))), long=high, wide=wide, high=wide, tipped=True)
+            long, high = high, long
         if n in self.shaped:
             t["parts"] = self.bus.named[self.names[n]].parts
         if abs(R[2, 0]) > .9:
             return t | dict(turn=float(np.degrees(np.arctan2(R[1, 1], R[0, 1]))), long=long, wide=wide, high=high, stands=True, top="up" if R[2, 0] > 0 else "down")
-        if self.bus.named[self.names[n]].shape == "cup":
-            return t | dict(turn=0., long=long, wide=wide, high=high, open=True, rises=0)
         flat, foot = abs(R[2, 2]) > .7, p[2] - np.abs(R[2]) @ (long, wide, high) / 2
         for k in self.names if foot > 4 else ():
             q, Q = self.pose(k)
@@ -226,7 +242,7 @@ class Twin:
     def survey(self, wrist=True):
         r, (now, touch) = self.robot, (self.bus.clock.perf_counter(), self.touched())
         self.bus.clock.think(.5 if wrist else 2.5)
-        cups = {n: self.pose(n)[0] for n in self.names if self.bus.named[self.names[n]].shape == "cup"}
+        cups = {n: p for n in self.names for p, R in [self.pose(n)] if self.cup(n) and R[2, 0] > .9}
         holds = dict.fromkeys(cups, 0)
         for k in [k for k in r.desk.things if k not in self.called.values()]:  # let go of since
             near = min((n for n, name in self.names.items() if self.called[n] not in r.desk.things and pretend.kind(name) == r.desk.things[k]["name"]),
@@ -234,10 +250,8 @@ class Twin:
             if near is not None:
                 self.called[near] = k
         for n, name in self.names.items():
-            if n in cups:
-                x, y = self.listed(self.pose(n)[0])
-                long, _, high = self.bus.named[name].size
-                r.desk.things[self.called[n]] = dict(r.desk.things.get(self.called[n], {}), name=pretend.kind(name), x=x, y=y, turn=0., long=long, wide=long, high=high, open=True, whole=True, sure=1.)
+            if self.cup(n):
+                r.desk.things[self.called[n]] = self.known(n)
                 continue
             p, _ = self.pose(n)
             inside = next((c for c, at in cups.items() if np.hypot(*(p - at)[:2]) < 42 and abs(p[2] - at[2]) < 45), None)
@@ -286,7 +300,7 @@ class Twin:
         return thing | dict(x=near["x"], y=near["y"], turn=thing["turn"] + (near["turn"] - thing["turn"] + 90) % 180 - 90) if np.hypot(near["x"] - thing["x"], near["y"] - thing["y"]) < 18 else thing
 
     def ring(self, x, y, wide=91, high=77):
-        cups = [self.listed(self.pose(n)[0]) for n, name in self.names.items() if self.bus.named[name].shape == "cup"]
+        cups = [self.listed(p) for n in self.names for p, R in [self.pose(n)] if self.cup(n) and R[2, 0] > .9]
         near = min(cups, key=lambda p: np.hypot(p[0] - x, p[1] - y), default=None)
         return None if near is None or np.hypot(near[0] - x, near[1] - y) > 60 else (float(near[0]), float(near[1]))
 
@@ -309,7 +323,7 @@ class Twin:
         self.bus.clock.sleep(.6)  # until all lies still
         self.bus.watch = None
         said, told = [s for s in r.said], self.story(began)
-        return dict(said="\n".join(said)[-3000:], trials=r.trials, story=told[0], ends=self.end(), poses={n: [self.listed(p, abs(R[2, 0]) > .9), R.tolist()] for n in self.names for p, R in [self.pose(n)]}, took=round(self.bus.t - began, 1)), self.sheet(began, told[1])
+        return dict(said="\n".join(said)[-3000:], trials=r.trials, story=told[0], ends=self.end(), poses={n: [self.listed(p, abs(R[2, 0]) > .9 and not self.cup(n)), R.tolist()] for n in self.names for p, R in [self.pose(n)]}, took=round(self.bus.t - began, 1)), self.sheet(began, told[1])
 
     def story(self, began):
         """What happened to each thing, and at which moments that was."""
@@ -340,7 +354,7 @@ class Twin:
                     tips = False
                 if held:
                     start = p
-                elif not moved and not tips and np.hypot(*(p - start)[:2]) > 6 and up < .9 and by - {"desk"}:
+                elif not moved and not tips and np.hypot(*(p - start)[:2]) > 6 and (up < .9 or self.cup(n)) and by - {"desk"}:
                     moved = True
                     lines.append((s, f"{name(n)} is pushed by {' and '.join(name(k) for k in by - {'desk'})}"))
                     when.append(s)
@@ -350,6 +364,8 @@ class Twin:
     def half(self, at, n):
         """How far its middle is over the desk if it rests like that."""
         long, wide, high = self.bus.named[self.names[n]].size
+        if self.cup(n):
+            return high / 2 if abs(at[5]) > .9 else .4 * wide
         return long / 2 if abs(at[5]) > .9 else min(wide, high) / 2
 
     def end(self):
@@ -357,14 +373,16 @@ class Twin:
         for n in self.names:
             p, R = self.pose(n)
             t = self.known(n)
-            if self.bus.named[self.names[n]].shape == "cup":
-                how = "stands" if R[2, 2] > .95 else "has fallen over"
+            if t.get("open") and p[2] < 60:
+                how = "stands"
+            elif t.get("tipped") and not {"fixed finger", "moving finger"} <= touch.get(n, set()):
+                how = f"lies on its side, its open end towards {t['turn']:.0f} deg"
             elif {"fixed finger", "moving finger"} <= touch.get(n, set()):
                 a = R[:, 0]
                 how = f"in the jaws, its middle {p[2]:.0f} mm up, " + ("upright, top up" if a[2] > .97 else "upside down" if a[2] < -.97 else f"its top end {np.degrees(np.arcsin(a[2])):.0f} deg above level" if abs(a[2]) > .1 else "level")
             elif t.get("stands"):
                 how = f"stands{' upside down' if t['top'] == 'down' else ''}, {np.degrees(np.arccos(min(1, abs(R[2, 0])))):.0f} deg off upright" + "".join(f", touching the {k}" for k in touch.get(n, set()) if isinstance(k, str) and k != "desk")
-            elif cup := next((c for c, name in self.names.items() if self.bus.named[name].shape == "cup" and np.hypot(*(p - self.pose(c)[0])[:2]) < 42 and p[2] < 90), None):
+            elif cup := next((c for c in self.names if c != n and self.cup(c) and np.hypot(*(p - self.pose(c)[0])[:2]) < 42 and p[2] < 90), None):
                 how = f"is in {self.names[cup]}"
             elif t.get("on") is not None:
                 how = f"lies on number {t['on']}, {t['foot']:.0f} mm up, its top end towards {t['turn']:.0f} deg"
@@ -372,7 +390,7 @@ class Twin:
                 how = f"lies, its top end towards {t['turn']:.0f} deg"
             else:
                 how = f"is {p[2]:.0f} mm up, on something"
-            x, y = self.listed(p, abs(R[2, 0]) > .9)
+            x, y = self.listed(p, abs(R[2, 0]) > .9 and not self.cup(n))
             out.append(f"{self.names[n]}: {how}, at ({x:.0f}, {y:.0f})")
         return out
 

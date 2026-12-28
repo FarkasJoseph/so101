@@ -9,7 +9,7 @@ import collections
 import cv2
 import numpy as np
 
-from eyes import level
+from eyes import level, settled
 
 OPEN = {"cup", "mug", "glass", "bowl", "jar", "pot", "tin", "tray"}  # what others can lie in
 NEAR = 40  # mm: what a look finds no further from where one lay is that one
@@ -37,7 +37,21 @@ def solid(t):
     """How a thing is turned, as a matrix whose first column points from its foot to its top end and whose third is its high side if it lies, and how far its middle is over the desk."""
     a = np.radians(t["turn"])
     turn, up = np.array([(np.cos(a), -np.sin(a), 0), (np.sin(a), np.cos(a), 0), (0, 0, 1)]), -1 if t.get("top") == "down" else 1
+    if t.get("tipped"):  # it lies on its wall, and that is wider at its open end
+        b = np.arctan2(.19 * t["wide"], t["long"])
+        return turn @ np.array([(np.cos(b), 0, -np.sin(b)), (0, 1, 0), (np.sin(b), 0, np.cos(b))]), wall(t, 0) * np.cos(b)
     return (turn @ np.c_[(0, 0, up), (1, 0, 0), (0, up, 0)], t["long"] / 2) if t.get("stands") else (turn, t["high"] / 2)
+
+
+def wall(t, along):
+    """How far from its middle line the wall of something open like a cup is, so many mm from its middle towards its open end."""
+    return t["wide"] * (.405 + .19 * along / t["long"])
+
+
+def rings(t):
+    """The foot and the rim of something like that which has fallen over, as points around its middle over the desk (mm)."""
+    (turn, up), a = solid(t), np.linspace(0, 2 * np.pi, 24, endpoint=False)
+    return [np.c_[np.full(24, k), wall(t, k) * np.cos(a), wall(t, k) * np.sin(a)] @ turn.T + [0, 0, up] for k in (-t["long"] / 2, t["long"] / 2)]
 
 
 def top(t):
@@ -53,6 +67,8 @@ def raised(f, eye, foot):
 
 def edge(t):
     """Its outline as one sees it from above, (x, y, z) mm: around its top."""
+    if t.get("tipped"):  # around its foot, and then around its rim
+        return np.concatenate([ring[np.r_[:24, 0]] for ring in rings(t)]) + [t["x"], t["y"], 0]
     if t.get("open"):
         a = np.linspace(0, 2 * np.pi, 30)
         return np.c_[t["x"] + t["wide"] / 2 * np.cos(a), t["y"] + t["wide"] / 2 * np.sin(a), np.full(30, t["high"])]
@@ -148,6 +164,20 @@ class Desk:
         self.things[self.n] = thing
         return self.n
 
+    def lies(self, t, eye, im):
+        """Where exactly that lies that is open like a cup and has fallen over, by its edges in a picture from above. The list knows it roughly. Returns whether it could be measured."""
+        (x, y, way), sure = settled(eye, im, (t["x"], t["y"], t["turn"]), lambda way: rings(t | dict(turn=way)))
+        if sure < 1.5 or np.hypot(x - t["x"], y - t["y"]) > 60:
+            return False
+        t.update(x=x, y=y, turn=way)
+        return True
+
+    def tips(self, n, way=None):
+        """Number n is open, like a cup, and has fallen over: its open end points that way (deg). None: it stands again."""
+        t = self.things[n]
+        tall = t["long"] if t.get("tipped") else t["high"]
+        t |= dict(open=True, tipped=False, turn=0., long=t["wide"], high=tall) if way is None else dict(open=False, tipped=True, turn=float(way), long=tall, high=t["wide"], holds=0, shows=[])
+
     def under(self, x, y, but=None):
         """What something lies on that is put down there: (its number, how high that is over the desk). (None, 0): on the desk itself."""
         there = [(top(t), n) for n, t in self.things.items() if t is not but and not t.get("open") and not t.get("inhand") and cv2.pointPolygonTest(cv2.boxPoints(box(t)), (float(x), float(y)), False) >= 0]
@@ -178,7 +208,7 @@ class Desk:
                     near[n] = off, middle, turn
         near = {n: v for n, v in near.items() if v[0] < 3 or v[0] == min(v[0] for v in near.values())}
         shift = np.mean([R.T @ (middle - p) for _, middle, _ in near.values()], axis=0) * [1, 0, 0] if near else 0  # as they close, the fingers bring it in between them
-        if len(near) == 1:  # and turn it until two of its sides lie flat against them: those that are as far apart as the jaws read
+        if len(near) == 1 and not self.things[min(near)].get("tipped"):  # and turn it until two of its sides lie flat against them: those that are as far apart as the jaws read
             (n, (off, middle, turn)), = near.items()
             t = self.things[n]
             sides = {1: t["wide"], 2: t["high"]} if t.get("stands") else {0: t["long"], 1: t["wide"]}
@@ -190,6 +220,19 @@ class Desk:
             self.things[n]["inhand"] = (R.T @ (middle - p) - shift).tolist(), (R.T @ turn).tolist()
             self.things[n].pop("on", None), self.things[n].pop("foot", None)
 
+    def pinches(self, p, R, high, wide):
+        """The same for the wall of something that has fallen over, like a cup: too thin to be felt between the jaws. wide: how far open they were. Returns its number, None if there isn't one."""
+        for n, t in self.things.items():
+            if t.get("tipped"):
+                turn, up = solid(t)
+                middle = np.array([t["x"], t["y"], high + up])
+                came = np.arange(0, wide + 1, 2)  # so far the one finger has come towards the other
+                along, *across = turn.T @ (p + came[:, None] * R[:, 0] - middle).T
+                off = abs(np.hypot(*across) - wall(t, along)) + 99 * (abs(along) > t["long"] / 2 + 8)
+                if off.min() < 8:
+                    t["inhand"] = (R.T @ (middle - p) - [came[off.argmin()], 0, 0]).tolist(), (R.T @ turn).tolist()
+                    return n
+
     def leaves(self, p, R, high):
         """The jaws open there: so that is where it is now, and how it is turned. Returns what they let go of: things as in the list."""
         self.gone = [{k: v for k, v in t.items() if k not in ("rel", "off", "up")} for t in self.held if t.get("inhand")]
@@ -200,6 +243,9 @@ class Desk:
             t.update(x=float(x), y=float(y), beside=[], whole=abs(end[2]) < .35 and z - high < 45)  # else it falls, and nobody knows how
             for k in ("stands", "top", "told", "seen", "end", "by_hand", "near"):
                 t.pop(k, None)
+            if t.get("tipped"):
+                t |= dict(turn=float(np.degrees(np.arctan2(end[1], end[0])))) if end[2] < .87 else dict(open=True, tipped=False, turn=0., long=t["wide"], high=t["long"], whole=True)
+                continue
             if abs(end[2]) > .87 and z - high < t["long"] / 2 + 40:
                 side, part = R @ turn[:, 1], 1 + self.astray() / max(np.hypot(x, y), 100)
                 t.update(stands=True, whole=True, x=float(x * part), y=float(y * part), turn=float(np.degrees(np.arctan2(side[1], side[0]))), **dict(top="down") if end[2] < 0 else {})
@@ -233,6 +279,8 @@ class Desk:
                 del self.things[n]
         for i, cup in enumerate(cups):
             n = was.get(i) or self.add({})
+            if self.things[n].get("tipped"):  # its wall looks like a rim. So that it lies there only the mind can say
+                continue
             self.things[n] = {**self.things[n], **cup, "holds": 0, "shows": []}
         inside = {}
         for f in found:
@@ -255,7 +303,7 @@ class Desk:
         found = [f for f in found if f.get("foot") or not any(apart(f, t) < t["long"] / 2 + 5 and f["long"] * f["wide"] < .8 * t["long"] * t["wide"] for n, t in self.things.items() if n in covered)]  # of those below only a sliver shows, and that says nothing new
         told = [t["told"] for t in self.things.values() if t.get("told") and apart(t, t["told"]) < NEAR]  # somebody has said how that one rests, so the same outline says nothing new
         found = [f if f.get("foot") else f | self.pose(f, found, eye) for f in found if not any(max(abs(t[k] - f[k]) for k in ("x", "y", "long")) < 10 for t in told)]
-        known = {n: t for n, t in self.things.items() if not t.get("open") and not t.get("inhand")}
+        known = {n: t for n, t in self.things.items() if not t.get("open") and not t.get("tipped") and not t.get("inhand")}
         same = {}
 
         def went(t, f):
@@ -329,7 +377,7 @@ class Desk:
         for n, t in sorted(self.things.items()):
             touching = [m for m, o in [*self.things.items()] if m != n and o.get("foot") == t.get("foot") and not {"open", "stands"} & {k for k in ("open", "stands") if o.get(k) or t.get(k)}
                         and cv2.rotatedRectangleIntersection(box(t, 5), box(o, 5))[0]]
-            how = "in the jaws" if t.get("inhand") else f"open, {t['wide']:.0f} wide, {t['high']:.0f} high" + f", in it at least {t['holds']}" * bool(t.get("holds")) + f" (or behind it, as the camera sees it): {', '.join(t.get('shows', []))}" * bool(t.get("shows")) if t.get("open") else "stands on its " + ("top end, upside down" if t.get("top") == "down" else "end") if t.get("stands") else \
+            how = "in the jaws" if t.get("inhand") else f"has fallen over, its open end towards {t['turn']:.0f}, {t['wide']:.0f} wide there, {t['long']:.0f} long" if t.get("tipped") else f"open, {t['wide']:.0f} wide, {t['high']:.0f} high" + f", in it at least {t['holds']}" * bool(t.get("holds")) + f" (or behind it, as the camera sees it): {', '.join(t.get('shows', []))}" * bool(t.get("shows")) if t.get("open") else "stands on its " + ("top end, upside down" if t.get("top") == "down" else "end") if t.get("stands") else \
                 f"lies, {t['long']:.0f} x {t['wide']:.0f}, " + (f"its top end towards {(t['turn'] + 180) % 360 - 180:.0f}" if t.get("parts") else f"turn {(t['turn'] + 90) % 180 - 90:.0f}") + ", touches " * bool(touching) + " and ".join(map(str, touching)) + ", only partly seen" * (not t["whole"])
             how += f", on top of number {t.get('on')}" * (t.get("on") is not None)
             lines.append(f"{n}: {t['name'] or 'something unknown'}{'?' * (t.get('sure', 1) < .8)} at ({t['x']:.0f}, {t['y']:.0f}), {np.hypot(t['x'], t['y']):.0f} out, {how}")

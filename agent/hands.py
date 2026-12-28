@@ -683,7 +683,7 @@ class Hands:
     def grasp(self, q):
         """At q, the middle of what it holds (mm), and how the gripper is turned."""
         tip, R = self.kin.fk(q)[0], self.turn()
-        return tip + (self.held.wide / 2 + FINGER) * R[:, 0], Rotation.from_matrix(R)
+        return tip + ((self.held.wide if self.held else 0) / 2 + FINGER) * R[:, 0], Rotation.from_matrix(R)
 
     def led(self, way, done):
         """Gives way to a person's hands until done(). Returns the move they made: rows of mm and of a rotation vector."""
