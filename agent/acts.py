@@ -99,7 +99,7 @@ SIDES = "same", "over", "flat", "edge", "end", "top", "foot"
 
 
 def put(n, to, up="same", turn=None):
-    "Brings number n to where you want it, resting the way you want it. to: the place (x, y) for its middle, or the number of another thing: on top of that and of what lies there already, or into it if it is open. Something open, like a cup, goes there with all that is in it. up: which side of it is up then: 'same' as now, 'over' for the opposite one, 'flat' or 'edge' for lying on its broad or on its narrow side, 'end' for standing on whichever end, 'top' for standing on its foot, 'foot' for standing upside down. turn: which way its top end points then, in deg from straight ahead towards the arm's left, if that matters (or its other end, unless shape() has said which is which). It works out by itself how to take it, and puts it down in between if one grip won't do. If there is no way it says so before it touches anything, and says what would work."
+    "Brings number n to where you want it, resting the way you want it. to: the place (x, y) for its middle, or the number of another thing: on top of that and of what lies there already, or into it if it is open. Something open, like a cup, goes there with all that is in it. up: which side of it is up then: 'same' as now, 'over' for the opposite one, 'flat' or 'edge' for lying on its broad or on its narrow side, 'end' for standing on whichever end, 'top' for standing on its foot, 'foot' for standing upside down. turn: which way its top end points then, in deg from straight ahead towards the arm's left, if that matters (or its other end, unless shape() has said which is which). It works out by itself how to take it, puts it down in between if one grip won't do, and lays aside what is in the way, three things at most. If there is no way it says so before it touches anything, and says what would work."
     import plan
     if up not in SIDES:
         raise ValueError(f"up is one of {', '.join(SIDES)}, not {up!r}")
@@ -130,7 +130,7 @@ def put(n, to, up="same", turn=None):
         goal = [*{(2, 1) if f[0] else f for f in goal}]
     if on is not None and on in desk.below(n) and now in goal and turn is None:
         return print(f"number {n} lies on number {on} already")
-    failed, helped, misses, most, via, vias, lower = [], 0, 0, 9, None, [], 0
+    failed, helped, pulled, misses, most, via, vias, lower = [], 0, False, 0, 9, None, [], 0
     for tries in range(most):
         if on is not None and numbered(on).get("open"):
             if t.get("stands"):  # hold() is for what lies
@@ -155,14 +155,19 @@ def put(n, to, up="same", turn=None):
                     vias.append(via)
                     print(f"it goes to ({via[0]:.0f}, {via[1]:.0f}) first")
                 continue
+            if no.by is not None and np.hypot(t["x"], t["y"]) > 300 and not pulled:  # rather that than that the others have to move
+                pulled = True
+                with contextlib.suppress(Exception):
+                    pull(n)
+                    no = None
             while no:  # what stands against that may have something in its way itself
-                helped += 1
+                helped += desk.things.get(no.by, {}).get("on") is None  # what lies on it has to go in any case
                 if helped > 3 or not no.helps or tries and not no.by:
                     raise no
                 print(f"{no}")
                 try:
                     no.helps()
-                    no, helped = None, 0
+                    no = None
                 except No as deeper:
                     no = deeper
             t, = closely(n)
@@ -419,7 +424,7 @@ def brushes(rows, corners, held, others):  # what something in the jaws would to
         p, R = held(q)
         X, Y, Z = (p + corners @ R.T).T
         beyond = plan.outside(X, Y).max()
-        most = max(beyond, 0) if most is None else most  # it may lie there already
+        most = max(beyond, 20) if most is None else most  # it may lie there already. And that line is for the hand, which is broader: what it holds may stick out over it a little
         if beyond > most + 2:
             return "what it holds would run into what stands around the desk"
         for k, (ox, oy, foot, a, long, broad, high, is_round) in others.items():
@@ -879,9 +884,11 @@ def pull(n, to=285):
     r, w = np.hypot(t["x"], t["y"]), bearing(t["x"], t["y"])
     half = reaches(t, w)
     far, end = r + half + 12, to + half + 6
+    behind, ahead = (pol(far, w, 0)[:2], (18, 26), w), (pol((r + to) / 2, w, 0)[:2], (abs(r - to) + 2 * half, 2 * reaches(t, w + 90) + 6), w)
     for k, o in desk.things.items():
-        if k != n and cv2.rotatedRectangleIntersection((pol(far, w, 0)[:2], (18, 26), w), ((o["x"], o["y"]), (o["long"], o["wide"]), o["turn"]))[0]:
-            raise No(f"number {k} lies right behind it, where the fingertips have to come down. So that one has to go first", by=k)
+        for where, why in (behind, "right behind it, where the fingertips have to come down"), (ahead, "in its way"):
+            if k != n and cv2.rotatedRectangleIntersection(where, ((o["x"], o["y"]), (o["long"], o["wide"]), o["turn"]))[0]:
+                raise No(f"number {k} lies {why}. So that one has to go first", by=k)
     jaws(0)
     for tilt in range(10, 71, 6):
         try:

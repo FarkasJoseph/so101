@@ -632,7 +632,7 @@ class Robot:
         """All that it takes for true, for twin.py. For another thread, like glance()."""
         heard, met = self.heard["Present_Position"], self.names.met if self.names else {}
         made = lambda t: t | dict(parts=t.get("parts") or met.get(t["name"], {}).get("parts"))
-        small = {k: v for k, v in self.worked_out.items() if len(repr(v)) < 2000}
+        small = {k: v for k, v in self.worked_out.items() if len(repr(v)) < 20000}
         return json.dumps(dict(things={n: made(t) for n, t in [*self.desk.things.items()]}, held=[made(t) for t in self.desk.held], joints=[heard[j] for j in arm.ARM], wide=self.hands.wide if self.hands.held else 40,
                                went=[*self.desk.went], defined=self.defined, known=small), default=lambda v: v.tolist() if hasattr(v, "tolist") else str(v))
 
