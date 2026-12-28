@@ -5,6 +5,39 @@ Five things: labs for the ETH lectures, a DIY mini π1 in sim, a look at viser a
 for that last one, and at 01:44 on the 24th you said go. At 11:21 that day you gave me the arm, to let it play ([F](#plan)), and in
 the evening new things to learn ([G](#plan)). The work was done on branch `night-shift`, and on the 25th it went to `main`.
 
+## 28 December, from noon: it mends itself
+
+You said that I shouldn't fix what goes wrong in a run, the arm's own brain should. So I threw my fixes away and built what lets it do that.
+
+- **After every job it goes through it once more, in the background.** It reads what each move did, picks the move that was to blame, reads that one's code and writes it anew. Old and new are tried on 12 imagined
+  desks, and the new one only stays if it does as well and nothing else that worked in the job gets worse. Then it writes down what was new as a move of its own and practises that on 24 desks. You can give the next order
+  meanwhile, and with that it hears which moves are new.
+- **What it made of the second domino run:** the empty cup had been parked 64 degrees to the right, where nothing gets into it any more. It rewrote that move so that it looks for a place within reach first. And it had dragged a
+  pile along with the domino on top, so it wrote `unstack()`, which worked on 17 of 20 imagined desks. In a rehearsal with simulated cameras a brain that started fresh used it at once, three times out of three.
+- **What it made of the upright wipe:** `wipe_upright()`, 20 of 20 imagined desks, with your words that the whole end should touch the desk and that it should wipe in more lanes.
+- **It also gives up.** Taking the top thing out of a cup worked on 5 of 21 desks, and it threw that away.
+- **Does it get better that way?** Eight domino jobs in a row on simulated desks, once with this and once without, the same desks both times. The first four were no better: 900+, 766, 447 and 900+ s against 577, 530, 585
+  and 900+. The next four all were: 427, 381, 449 and 401 s against 647, 900+, 476 and 490. (A job was stopped at 900 s.) It had written two moves of its own by then, mended `hold()` and `stand()`, and had better rules for a row.
+- **It hears where the time went.** After a job it gets a table of what each move and each wait took, and writes rules like "laying dominoes down first, to take them up again, cost about 15 s each".
+- **What it couldn't do, it practises.** If an order failed because no move does it, it works one out afterwards, on imagined desks.
+
+**A cup that has fallen over.** At noon you told the arm to get creative and stand the cup up, and it failed. Its list only knew standing cups, and in its imagination yours was a solid block. Now the brain can say that something has
+fallen over, the list keeps that, and the imagination has a hollow cup that rolls. In simulation it then found the way by itself in 254 s: roll the cup round with a fingertip, pinch the rim, swing it up. On four other desks,
+with the cup lying differently, it took 90, 57, 183 and 73 s.
+
+- **Where a clear cup lies** the arm now measures by sliding a drawn outline over the picture until the edges match. On two photos from noon that fits exactly. Where the picture cuts the cup off it says that it can't tell.
+- **The imagination was wrong about your cup.** At noon the real one shot out when the jaws squeezed it, and three times the arm noted "though imagining it worked". In the copy the rubbery finger held everything. With the
+  slippery plastic the copy now does what the real cup did.
+- **And it threw things apart.** What overlaps by some mm in the list flew off as soon as the physics began, in 41 of 42 real states of your desk. Now 2 of 554 things move more than 8 mm.
+- **Learnt on one desk isn't learnt.** A cup move that worked on 15 of 16 variations of the desk it was made for did 2 of 6 on mixed ones. So on half of the practice desks the thing now lies anywhere.
+- **An order from the page or the phone now wakes this brain,** and it stays for the next one. Until 13:20 those orders went to the old pair of Haiku and Opus whenever no brain was running. That pair is out of the page now.
+- **Out with the old:** 36 moves from before `put()` that nothing had called since.
+
+**On the real arm that day,** before all of this was in: the first wipe of its life took 172 s. It practised that by itself, and "top down" was then one call, with the first pass over after 41 s. Dominoes: 725 s with all five in the
+first run, after three had fallen and one had landed out of reach. In the second all five stood after 204 s, and then it got stuck on the cup.
+
+**What still fails:** the fallen cup has only been stood up in simulation. The desk camera sent torn pictures for a while, half old and half new, so the arm saw a hand that wasn't there. Those are thrown away now.
+
 ## 28 December: say what shall be true, not how
 
 In simulation only. Your question was whether the skills are too hard-coded. They were: to turn one domino upside down the mind had to work its way around `stand()`, `topple()` and `lay()`.
@@ -15,6 +48,10 @@ In simulation only. Your question was whether the skills are too hard-coded. The
   against everything on the desk before it touches anything, looks again after each step, and plans anew. If it can't, it says what stands against it.
   I tried it on random jobs with dominoes, erasers, boxes, cubes, cans, glue sticks and bottles. In the bare physics copy 134 of 140 ended as wanted. With the simulated cameras and with
   what they recognise it was 50 of 53. Yesterday's moves had no way at all for 34 of 70 such jobs, and did 26.
+- **It knows what lies on what.** The list of the desk was flat, so a stack counted as one domino high and the jaws pressed into it. Now each thing has the number of what it lies on, and `put(3, 2)` lays
+  number 3 on top of number 2. With the simulated cameras a tower of four or five dominoes stood on 11 of 12 desks. Taking the lowest one out from under the others worked on 9 of 16.
+- **It carries the cup with everything in it,** by the far rim. With the simulated cameras that went well 16 times of 18. The cup fell over twice, and it lands about 1 cm further out than asked.
+- **It gets out from between standing things.** The hand now also tries to go straight up and then back over its base. Before, it gave up there and the whole program ended.
 - **It writes moves for itself.** After a job, or on a wish, Opus writes a move down and practises it on 24 imagined desks. "Lay down what stands" went from 0 to 7 to 19 of 22.
 - **Its own numbers count more than the copy's.** The physics copy has things standing 12 mm further out than the level hand thinks. The real arm has measured 8 mm nearer, 21 times. `put()` goes by the arm.
 - **Standing things stay up better.** The jaws centre themselves again before they back off, and the hand passes higher over what stands. In rows 55 of 60 stood, with the code before that 46 of 60.
@@ -23,7 +60,11 @@ In simulation only. Your question was whether the skills are too hard-coded. The
 **What did not work:** two ways to be faster. Without the repeat looks 49 of 60 dominoes stood, and with the arm travelling on while it works out a look 47 of 60, where the code as it is had 55.
 Neither saved time worth having: tidying took 22 to 23 s a piece each time. Both stayed out.
 
-**Not tried on the real arm yet:** all of this.
+**The small trained model stays.** Against the hand-written end of a grip it held 58 of 60 dominoes at a median lean of 1.1 deg and took 17.5 s each. The hand-written way held 45 of 45 at 0.9 deg and took 20.6 s.
+
+**What still fails:** laying a domino on something as small as the end of the eraser. That needs about 5 mm, and two dominoes slid off.
+
+**Tried on the real arm since 11:40 the next day:** see the section on that day.
 
 ## 27 December: one mind for the whole job, a trained reflex, and a hand that hangs askew
 
