@@ -39,7 +39,7 @@ HERE = Path(__file__).parent
 DESKS = 24  # imagined ones for each try of a move
 GOOD = .75  # of them where it has to work, to be kept
 DONE = .35  # the same for what the arm has done already: the copy knows what can be reached, but is often wrong about what holds
-ROUNDS = 6  # so often it is written, at most
+ROUNDS = 6  # so often it is written, and twice as often as long as that makes it better
 TURN = 8035  # a port that only one of these has at a time, so that they come one after the other
 SIZES = .5, 1.5  # times as large as what it was made for
 RULES = """- It works for every thing for which that can work, wherever it is and however large. So it takes places and sizes from numbered(n) and from what the hand feels, and works out heights and openings from them. No number from today's desk stands in it. What has proved itself on the arm stays: the order of things, how the hand gets away, how much room it leaves.
@@ -126,27 +126,40 @@ def moves(folder, counts=lambda file: "", which="*"):
 
 
 def varied(belief, n, rng):
-    """That desk, but with a larger or smaller thing for number n, all of it a bit elsewhere, and what the list says some mm wrong. Every other time that thing is anywhere, and turned any way."""
+    """That desk, but with a larger or smaller thing for number n, and what the list says some mm wrong. The others all move together, so what stands in a row or lies in a heap still does. Every other time number n
+    is anywhere, and turned any way."""
     state, near = copy.deepcopy(belief), rng.random() < .5
-    for k, t in state["things"].items():
+    t = next((t for k, t in state["things"].items() if str(k) == str(n)), None)
+    others = [o for o in state["things"].values() if o is not t]
+    turned, out, way = rng.uniform(-8, 8), rng.uniform(-20, 20), np.arctan2(sum(o["y"] for o in others), sum(o["x"] for o in others))
+
+    def along(o):
+        x, y = o["x"] + out * np.cos(way), o["y"] + out * np.sin(way)
+        a = np.arctan2(y, x) + np.radians(turned)
+        o.update(x=float(np.hypot(x, y) * np.cos(a)), y=float(np.hypot(x, y) * np.sin(a)), turn=o["turn"] + turned)
+    for o in others:
+        along(o)
+    if t and near and (t.get("on") is not None or any(str(o.get("on")) == str(n) for o in others)):  # one of a heap
+        along(t)
+    elif t:
+        long, wide = np.exp(rng.uniform(*np.log(SIZES), 2))
+        deep = wide if abs(t["wide"] - t["high"]) < 3 else np.exp(rng.uniform(*np.log(SIZES)))
+        kind = rng.choice(["as it was", "round", "square"])  # one that has the same shape, a rod, or a box
+        made = t.get("parts") or [("square", t["wide"], t["high"], t["long"])]
+        t.update(long=t["long"] * long, wide=t["wide"] * wide, high=t["high"] * deep)
+        hollow = t.get("open") or t.get("tipped")  # that it stays, and round
+        if kind != "as it was" and not hollow:
+            t["high"] = min(t["wide"], t["wide"] * rng.uniform(.4, 1.2)) if kind == "square" else t["wide"]
+        t["parts"] = None if hollow else [(k, across * wide, high * deep, tall * long) for k, across, high, tall in made] if kind == "as it was" else [(kind, t["wide"], t["high"], t["long"])]
+        t.pop("size", None)
+        if not t.get("stands"):
+            t["turn"] += rng.uniform(-40, 40) if near else rng.uniform(-180, 180)
         a, r = np.arctan2(t["y"], t["x"]), np.hypot(t["x"], t["y"])
-        if str(k) == str(n):
-            a, r = (a + np.radians(rng.uniform(-20, 20)), np.clip(r + rng.uniform(-30, 30), 150, 310)) if near else (np.radians(rng.uniform(-40, 70)), rng.uniform(150, 310))
-            long, wide = np.exp(rng.uniform(*np.log(SIZES), 2))
-            deep = wide if abs(t["wide"] - t["high"]) < 3 else np.exp(rng.uniform(*np.log(SIZES)))
-            kind = rng.choice(["as it was", "round", "square"])  # one that has the same shape, a rod, or a box
-            made = t.get("parts") or [("square", t["wide"], t["high"], t["long"])]
-            t.update(long=t["long"] * long, wide=t["wide"] * wide, high=t["high"] * deep)
-            hollow = t.get("open") or t.get("tipped")  # that it stays, and round
-            if kind != "as it was" and not hollow:
-                t["high"] = min(t["wide"], t["wide"] * rng.uniform(.4, 1.2)) if kind == "square" else t["wide"]
-            t["parts"] = None if hollow else [(k, across * wide, high * deep, tall * long) for k, across, high, tall in made] if kind == "as it was" else [(kind, t["wide"], t["high"], t["long"])]
-            t.pop("size", None)
-            if not t.get("stands"):
-                t["turn"] += rng.uniform(-40, 40) if near else rng.uniform(-180, 180)
-        else:
-            a, r = a + np.radians(rng.uniform(-5, 5)), r + rng.uniform(-15, 15)
-        t.update(x=float(r * np.cos(a)), y=float(r * np.sin(a)))
+        for _ in range(30):  # not on top of another one
+            b, far = (a + np.radians(rng.uniform(-20, 20)), np.clip(r + rng.uniform(-30, 30), 150, 310)) if near else (np.radians(rng.uniform(-40, 70)), rng.uniform(150, 310))
+            t.update(x=float(far * np.cos(b)), y=float(far * np.sin(b)))
+            if all(np.hypot(o["x"] - t["x"], o["y"] - t["y"]) > (max(o["long"], o["wide"]) + max(t["long"], t["wide"])) / 2 + 5 for o in others):
+                break
     return state | dict(off={k: rng.normal(0, 2.5, 3).tolist() for k in state["things"]}, smooth=float(rng.uniform(.6, 1.3)), heavy=float(rng.uniform(.6, 1.8)))
 
 
@@ -234,7 +247,10 @@ def learn(ask, imagine, programs, sources, note=print, wish=""):
     told = "\n".join(f"{i}. {program}\n   The desk then: " + "; ".join(f"{n}: {t['name']}, {'stands' if t.get('stands') else 'open' if t.get('open') else 'lies'} at ({t['x']:.0f}, {t['y']:.0f})" for n, t in belief["things"].items())
                      + (f". In the jaws: {belief['held'][0]['name']}" if belief["held"] else "") for i, (program, belief, *_) in enumerate(programs))
     said, best = answer_in(ask((WISH if wish else WRITE).format(told=told, many=DESKS, wish=wish, own=own and OWN.format(own)), ())) or {}, None
-    for again in range(ROUNDS):
+    better = 0
+    for again in range(2 * ROUNDS):
+        if again >= ROUNDS and again > better + 2:
+            break
         code, at, done = said.get("code") or "", said.get("from"), not wish and said.get("proved", True)
         if not code:
             break
@@ -254,7 +270,7 @@ def learn(ask, imagine, programs, sources, note=print, wish=""):
         idle = sum(r["idle"] for r in seen)
         fits = len(met) >= DESKS / 2 and good >= GOOD * len(met) and not idle
         if len(met) >= DESKS / 2 and not idle and (best is None or good / len(met) > best[1] / best[2]):
-            best = code, good, len(met)
+            best, better = (code, good, len(met)), again
         if fits:
             break
         bad = sorted((r for r in seen if r["ok"] is False and r.get("sheet")), key=lambda r: r["story"][-1:])[::max(1, (len(met) - good) // 3)][:3]
