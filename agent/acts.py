@@ -91,6 +91,8 @@ def hold(n, how="across"):
     except RuntimeError as no:
         if np.hypot(one["x"], one["y"]) > 305:
             raise No(f"{no}. So far out pull({n}) helps: it brings it nearer first", helps=lambda: pull(n))
+        if np.hypot(one["x"], one["y"]) < 130:
+            raise No(f"{no}. So near to the base outwards({several[0]}) helps: it pushes it further out first", helps=lambda: outwards(several[0]))
         beside = {k: apart for k, o in desk.things.items() if k not in several and not o.get("stands") and not o.get("open") and (apart := np.hypot(o["x"] - one["x"], o["y"] - one["y"])) < 70}
         if not beside or "get around" not in str(no):
             raise
@@ -314,18 +316,36 @@ def leave(by_hand=False):  # lets go of what stands there. by_hand: whatever a s
         raise No("it has fallen over there, or can't be seen to stand" + (f". It fell {'away from' if fell[0] > 0 else 'towards'} the arm" if fell and abs(fell[0]) > 12 else ""), helps=lambda: None)
 
 
+def reaches(t, way):  # how far it reaches from its middle, that way (deg)
+    a = np.radians(t["turn"] - way)
+    return t["wide"] / 2 if t.get("open") else abs(t["long"] / 2 * np.cos(a)) + abs(t["wide"] / 2 * np.sin(a))  # a cup is round
+
+
 def nudge(n, dx, dy):
     "Slides number n over the desk by (dx, dy) mm with the closed jaws, to free it from what it touches or to bring it nearer. Nothing may lie on the side that the jaws push from."
     empty()
-    t, far = numbered(n), np.hypot(dx, dy)
-    way, at, a = np.array([dx, dy]) / far, np.array([t["x"], t["y"]]), np.radians(t["turn"])
-    half = min(side / 2 / max(abs(way @ u), 1e-3) for side, u in ((t["long"], (np.cos(a), np.sin(a))), (t["wide"], (-np.sin(a), np.cos(a)))))
-    start, end, low = at - way * (half + 18), at + way * (far - half - 7), min(t["high"] / 2, 8)
+    t, far, way = numbered(n), np.hypot(dx, dy), bearing(dx, dy)
+    at, on, half = np.array([t["x"], t["y"]]), np.array([dx, dy]) / far, reaches(t, way)
+    start, end, low = at - on * (half + 18), at + on * (far - half - 7), min(t["high"], 8)  # the hand hangs some 6 mm lower than that. Any lower it sticks to the desk, and then springs off with the thing
+    if np.hypot(*start) < 90:
+        raise RuntimeError(f"the fingertips would have to come down {np.hypot(*start):.0f} mm from the base, and 90 is the nearest")
+    tall = {k: o for k, o in hands.standing()[0].items() if k != n}
+    for broad, turn in ((40, way + 90), (16, way)):  # with the broad side of the fingertips, or it turns away from them. Only past what lies close beside it with the narrow one
+        hit = [k for k, o in desk.things.items() if k != n and k not in tall and cv2.rotatedRectangleIntersection((((start + end) / 2).tolist(), (far + 23, broad), way), ((o["x"], o["y"]), (o["long"], o["wide"]), o["turn"]))[0]]
+        if not hit:
+            break
+    roll = min((turn - bearing(*start) + 132) % 180 - 132, 46)
+    for p in np.linspace(start, end, 4):  # can it get there, and past what is tall?
+        hit += [k for k, mm in zip(tall, hands.around.near(hands.pose(p, low, 0, roll, 0), 0, tall.values(), None)) if mm < 2]
+    if hit:
+        raise RuntimeError(f"the hand would run into number {hit[0]}")
     jaws(0)
-    reach(*start, 60)
-    stroke([(*start, 60), (*start, low), (*end, low), (*end, 60)], speed=70)
-    t.update(x=float(at[0] + dx), y=float(at[1] + dy), beside=[])
-    desk.near = None  # it may have turned
+    reach(*start, 45, 0, roll)
+    stroke([(*start, 45), (*start, low), (*end, low), (*end, 45)], roll=roll, speed=70)
+    t.update(x=float(at[0] + dx), y=float(at[1] + dy), whole=False)  # about there, and it may have turned. So any look says it better
+    for o in desk.things.values():
+        o["beside"] = []
+    desk.near = None
 
 
 def pull(n, to=285):
@@ -333,8 +353,7 @@ def pull(n, to=285):
     empty()
     t, = closely(n)
     r, w = np.hypot(t["x"], t["y"]), bearing(t["x"], t["y"])
-    a = np.radians(t["turn"] - w)
-    half = abs(t["long"] / 2 * np.cos(a)) + abs(t["wide"] / 2 * np.sin(a))
+    half = reaches(t, w)
     far, end = r + half + 12, to + half + 6
     jaws(0)
     for tilt in range(10, 71, 6):
@@ -349,6 +368,18 @@ def pull(n, to=285):
     stroke([pol(q, w, z) for q, z in ((far, 12), (far, 4), (end, 4), (end, 45))], tilt=tilt, speed=40)
     t.update(x=float(to * np.cos(np.radians(w))), y=float(to * np.sin(np.radians(w))), beside=[])
     see(t["x"], t["y"])
+
+
+def outwards(n, to=180):  # pull()'s counterpart, for what lies so near to the base that the hand can't come down on it: pushes it as straight outwards as the fingertips get behind it
+    t, = closely(n)
+    r, w = np.hypot(t["x"], t["y"]), bearing(t["x"], t["y"])
+    for off in sorted(range(-90, 91, 15), key=lambda off: (abs(off), abs(w + off))):
+        a = np.radians(off)
+        try:
+            return nudge(n, *pol(np.sqrt(to ** 2 - (r * np.sin(a)) ** 2) - r * np.cos(a), w + off, 0)[:2])
+        except Exception as no:
+            why = no
+    raise RuntimeError(f"the fingertips don't get behind it: {why}")
 
 
 def chain(n):  # the numbers of all that falls over with that one: what stands within its reach, and within theirs
@@ -382,9 +413,23 @@ def pour(n, x, y):
 
 
 def aside(n):
-    "Takes number n, which is in the way, to a free place nearer to the arm."
+    "Takes number n, which is in the way, to a free place nearer to the arm. If something lies so close beside it that the jaws don't get around it either, it slides it along that until they do."
     t = numbered(n)
-    hold(n)
+    try:
+        hold(n)
+    except No as no:
+        if not no.by:
+            raise
+        t, o = numbered(n), numbered(no.by)
+        off = lambda way: (t["x"] - o["x"], t["y"] - o["y"]) @ np.array(pol(1, way, 0)[:2])  # how far its middle is from the other's, that way
+        both = lambda way: reaches(t, way) + reaches(o, way)
+        side = max((t["turn"], t["turn"] + 90), key=lambda way: both(way) - abs(off(way)))  # the one along which they lie
+        for way in sorted((side, side + 180), key=off, reverse=True):
+            try:
+                return nudge(n, *pol(both(way) + 20 - off(way), way, 0)[:2])
+            except Exception as why:
+                print(why)
+        raise
     lay(*free(t["x"], t["y"], bearing(t["x"], t["y"])), t["turn"])
 
 
@@ -405,7 +450,7 @@ def until(which, step, tries=3):
     from hands import Left
     place = lambda n: np.array([desk.things[n]["x"], desk.things[n]["y"]])
     there = lambda n, places: any(np.hypot(*(place(n) - p)) < 15 for p in places)  # a look may give it another number
-    least, idle, first, last = len(which()), 0, [], []
+    least, idle, first, last, stuck = len(which()), 0, [], [], set()
     while now := which():
         if hands.enough:  # something else is wanted by now
             raise Left
@@ -418,8 +463,9 @@ def until(which, step, tries=3):
                 raise
             print(f"until: {no}")
             by, helps = getattr(no, "by", None), getattr(no, "helps", None)
-            if helped := by in which():
+            if helped := by in which() and by not in {n, *stuck}:  # else they are in each other's way
                 first.append(place(by))
+                stuck.add(n)
             else:
                 try:
                     aside(by) if by else helps() if helps else see(*at)
@@ -433,7 +479,7 @@ def until(which, step, tries=3):
                 last.append(at)
         left = len(which())
         if left < least:
-            least, idle, first, last = left, 0, [], []
+            least, idle, first, last, stuck = left, 0, [], [], set()
         else:
             idle += .5 if helped else 1  # what helps may take a step of its own
         print(f"until: {left} still to do")
