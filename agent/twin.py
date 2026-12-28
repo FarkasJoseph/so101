@@ -92,6 +92,7 @@ class Twin:
         self.eye = eyes.Eye(table.calibrated()[0], [0, 0, 0], r.eye.size)  # the camera above the desk as it really stands in the copy. r.eye is what the arm makes of it, see there()
         self.kin.lo[0], self.kin.hi[0], self.kin.lo[4], self.kin.hi[4] = -110, 65, -135, 50
         self.truth = {n: t for n, t in state["things"].items()}
+        self.shaped = {int(n) for n, t in state["things"].items() if t.get("parts")} | {2000 + k for k, t in enumerate(state.get("held", [])) if t.get("parts")}  # somebody has said what they are made of
         self.called = {n: n for n in self.names}  # by which number the list has it now: what the arm lets go of gets a new one
         r.known = self.true
         r.survey, r.leans, r.ring, r.closer, r.outlines, r.outline = self.survey, self.leans, self.ring, self.closer, self.outlines, lambda name, at=None, wrist=False: self.outlines(name, at=at)[0]
@@ -185,7 +186,7 @@ class Twin:
         long, wide, high = self.bus.named[self.names[n]].size
         x, y = self.listed(p, abs(R[2, 0]) > .9)
         t = dict(name=pretend.kind(self.names[n]), x=x, y=y, sure=1., whole=True, size=[long, wide, high], beside=[])
-        if self.bus.named[self.names[n]].parts:
+        if n in self.shaped:
             t["parts"] = self.bus.named[self.names[n]].parts
         if abs(R[2, 0]) > .9:
             return t | dict(turn=float(np.degrees(np.arctan2(R[1, 1], R[0, 1]))), long=long, wide=wide, high=high, stands=True, top="up" if R[2, 0] > 0 else "down")

@@ -5,6 +5,26 @@ Five things: labs for the ETH lectures, a DIY mini π1 in sim, a look at viser a
 for that last one, and at 01:44 on the 24th you said go. At 11:21 that day you gave me the arm, to let it play ([F](#plan)), and in
 the evening new things to learn ([G](#plan)). The work was done on branch `night-shift`, and on the 25th it went to `main`.
 
+## 28 December: say what shall be true, not how
+
+In simulation only. Your question was whether the skills are too hard-coded. They were: to turn one domino upside down the mind had to work its way around `stand()`, `topple()` and `lay()`.
+
+**What is new**
+
+- **One move for all of that, `put(thing, place, which side up)`.** It searches the way itself: grips, places in between, pushing over, a detour if no way leads straight there. It checks the whole way
+  against everything on the desk before it touches anything, looks again after each step, and plans anew. If it can't, it says what stands against it.
+  I tried it on random jobs with dominoes, erasers, boxes, cubes, cans, glue sticks and bottles. In the bare physics copy 134 of 140 ended as wanted. With the simulated cameras and with
+  what they recognise it was 50 of 53. Yesterday's moves had no way at all for 34 of 70 such jobs, and did 26.
+- **It writes moves for itself.** After a job, or on a wish, Opus writes a move down and practises it on 24 imagined desks. "Lay down what stands" went from 0 to 7 to 19 of 22.
+- **Its own numbers count more than the copy's.** The physics copy has things standing 12 mm further out than the level hand thinks. The real arm has measured 8 mm nearer, 21 times. `put()` goes by the arm.
+- **Standing things stay up better.** The jaws centre themselves again before they back off, and the hand passes higher over what stands. In rows 55 of 60 stood, with the code before that 46 of 60.
+- **`reach()` keeps the tilt that it is asked for** while the jaws hold something. It used to add the tilt of the grip, and Opus had to find that out by trying.
+
+**What did not work:** two ways to be faster. Without the repeat looks 49 of 60 dominoes stood, and with the arm travelling on while it works out a look 47 of 60, where the code as it is had 55.
+Neither saved time worth having: tidying took 22 to 23 s a piece each time. Both stayed out.
+
+**Not tried on the real arm yet:** all of this.
+
 ## 27 December: one mind for the whole job, a trained reflex, and a hand that hangs askew
 
 Until 03:00 on the real arm, after that in simulation only.

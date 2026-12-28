@@ -97,10 +97,14 @@ SIDES = "same", "over", "flat", "edge", "end", "top", "foot"
 
 
 def put(n, to, up="same", turn=None):
-    "Brings number n to where you want it, resting the way you want it. to: the place (x, y) for its middle, or the number of another thing: on top of that, or into it if it is open. up: which side of it is up then: 'same' as now, 'over' for the opposite one, 'flat' or 'edge' for lying on its broad or on its narrow side, 'end' for standing on whichever end, 'top' for standing on its foot, 'foot' for standing upside down. turn: which way its top end points then, in deg from straight ahead towards the arm's left, if that matters. It works out by itself how to take it, and puts it down in between if one grip won't do. If there is no way it says so before it touches anything, and says what would work."
+    "Brings number n to where you want it, resting the way you want it. to: the place (x, y) for its middle, or the number of another thing: on top of that, or into it if it is open. up: which side of it is up then: 'same' as now, 'over' for the opposite one, 'flat' or 'edge' for lying on its broad or on its narrow side, 'end' for standing on whichever end, 'top' for standing on its foot, 'foot' for standing upside down. turn: which way its top end points then, in deg from straight ahead towards the arm's left, if that matters (or its other end, unless shape() has said which is which). It works out by itself how to take it, and puts it down in between if one grip won't do. If there is no way it says so before it touches anything, and says what would work."
     import plan
     if up not in SIDES:
         raise ValueError(f"up is one of {', '.join(SIDES)}, not {up!r}")
+    if hands.holding() and desk.held and n not in desk.things:  # it has that in its jaws already. Planned is only from the desk
+        x, y, _ = hands.tip()
+        lay(*free(x, y, bearing(x, y)))
+        desk.things[n] = desk.things.pop(max(desk.things))
     empty()
     on = None if isinstance(to, (tuple, list)) else to
     t, = closely(n)
@@ -123,7 +127,7 @@ def put(n, to, up="same", turn=None):
             return into(on)
         x, y = via or ((numbered(on)["x"], numbered(on)["y"]) if on is not None else to)
         floor = 0 if on is None or via else numbered(on)["long" if numbered(on).get("stands") else "high"]
-        if tries and now in goal and np.hypot(t["x"] - x, t["y"] - y) < (25 if rod and now[0] else 12) and (via or turn is None or now[0] == 0 or abs((t["turn"] - turn + 180) % 360 - 180) < 15):
+        if tries and now in goal and np.hypot(t["x"] - x, t["y"] - y) < (25 if rod and now[0] else 12) and (via or turn is None or now[0] == 0 or abs((t["turn"] - turn + 180) % 360 - 180) < 15 or not t.get("parts") and abs((t["turn"] - turn) % 360 - 180) < 15):
             if not via:
                 return print(f"number {n} is there now")
             via = None
@@ -245,7 +249,7 @@ def way_to(n, t, size, now, goal, to, turn, rod, floor, failed, vias=()):  # the
     spots = [tuple(map(float, p)) for near in (True, False) for p in [p for p in free if (np.hypot(*p) < 270) == near][:5]]
     def falls(x, y, fx, fy):  # is it free where it would come down?
         return plan.outside(1.5 * fx - .5 * x, 1.5 * fy - .5 * y) < -10 and alone((1.5 * fx - .5 * x, 1.5 * fy - .5 * y)) > 22 and all(alone(p) > 14 + min(half) for p in ((x, y), ((x + fx) / 2, (y + fy) / 2), (1.5 * x - .5 * fx, 1.5 * y - .5 * fy)))
-    search = lambda fits=room, **k: plan.ways(size, now, t["turn"], at, goal, k.pop("to", to), k.pop("heading", turn), spots=spots, round_=rod, floor=floor, fits=fits, falls=falls, astray=desk.astray(), **k)
+    search = lambda fits=room, **k: plan.ways(size, now, t["turn"], at, goal, k.pop("to", to), k.pop("heading", turn), spots=spots, round_=rod, floor=floor, fits=fits, falls=falls, astray=desk.astray(), either=not t.get("parts"), **k)
     why, bad, tight = None, {5: [], -1: []}, {5: [], -1: []}
     same = lambda p, q: p.tilt == q.tilt and abs(p.roll - q.roll) < 20 and np.hypot(p.x - q.x, p.y - q.y) < 7 and abs(p.z - q.z) < 8
     to_hand = lambda p, face: p and p._replace(**dict(zip("xy", aimed(p.x, p.y, p.tilt, face[0] > 0))), z=max(p.z, 3))
@@ -293,7 +297,7 @@ def way_to(n, t, size, now, goal, to, turn, rod, floor, failed, vias=()):  # the
         if time.perf_counter() - began > 3:
             break
         if way := next(search(to=p, heading=None), None):
-            if next(plan.ways(size, way[-1].face, way[-1].turn, p, goal, to, turn, round_=rod, floor=floor, fits=room, astray=desk.astray(), most=1), None):
+            if next(plan.ways(size, way[-1].face, way[-1].turn, p, goal, to, turn, round_=rod, floor=floor, fits=room, astray=desk.astray(), either=not t.get("parts"), most=1), None):
                 raise No("it can't be brought there in one go", via=p)
             would.append(f"at ({p[0]:.0f}, {p[1]:.0f})")
             break
