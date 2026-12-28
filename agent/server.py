@@ -1374,6 +1374,9 @@ class Robot:
                 f |= dict(zip(("long", "wide", "high"), sorted(made["size"], reverse=True)), parts=made["parts"])
         went = [*self.desk.went]
         self.desk.saw([f | dict(near=wrist) for f in found if OWN < np.hypot(f["x"], f["y"]) < FAR], bare, eye)
+        for t in self.desk.things.values():
+            if t.get("stands") and not t.get("open") and t["high"] > 15 and (at := self.stands_at(t)):
+                t |= dict(x=at[0], y=at[1])
         if went != [*self.desk.went]:
             self.save_eye()
 
@@ -1432,6 +1435,23 @@ class Robot:
         deg, sure = eyes.lean(pictures, self.side_eye, (x, y), parts, None if there else z - self.hands.high(x, y))
         return deg if sure > (1.3 if there else 1.15) or there and abs(deg) > 8 else None  # on 59 films of dominoes in its jaws that said something about 53, and nine in
         # ten of those were within 3 deg. Of those it had let go it knew 33 of 35 that stood, and took none of 18 that fell for one: where nothing stands it finds edges far from upright
+
+    def stands_at(self, t):
+        """Where something thick that stands really is, by its outline in both cameras that stay where they are, or None. The wrist's had a bottle 11 mm nearer than it was: that made the
+        fingertips close beside its middle, and it slipped out and fell."""
+        views, parts = [], (t.get("parts") or [("square", t["wide"], t["high"], t["long"])])[::-1 if t.get("top") == "down" else 1]
+        for eye, now in ((self.eye, self.camera), (self.side_eye, self.side and self.side.now)):
+            if not eye or not now:
+                return None
+            line, hides = eyes.outline(eye, t["x"], t["y"], parts)[0], self.shape.shape(eye, [self.hands.at()], self.hands.held)
+            if ((line < 6) | (line > np.array(eye.size) - 7)).any(1).mean() > .3 or (cv2.remap(hides, np.float32(line * hides.shape[1] / eye.size[0])[:, None], None, cv2.INTER_NEAREST) > 0).mean() > .2:
+                return None  # too much of it is outside the picture, or the arm is in front of it
+            try:
+                views.append((eye, now()))
+            except OSError:  # that camera has stopped
+                return None
+        at, sure = eyes.place(views, (t["x"], t["y"]), parts)
+        return at.tolist() if sure > 1.25 else None
 
     def away(self, c):
         """Is the hand out of the way of what it has let go of? Only then one sees what has come of that, and as it leaves it may still drag it along."""

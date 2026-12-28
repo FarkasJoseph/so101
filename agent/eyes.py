@@ -168,6 +168,52 @@ def lean(pictures, eye, foot, parts, held=None):
     return float(degs[k] + (.5 * (a - c) / (a - 2 * b + c) if a - 2 * b + c < 0 else 0)), float(b / max(best[abs(degs - degs[k]) > 5].max(), 1e-6))
 
 
+def outline(eye, x, y, parts):
+    """Around something upright at (x, y) in that camera's picture: its pixels, and which way is inwards there. parts: as for lean()."""
+    out = np.array([x, y]) / np.hypot(x, y)
+    beside, z, hulls = np.array([-out[1], out[0]]), level(eye.desk, x, y), []
+    turns, corners = np.linspace(0, 2 * np.pi, 24, endpoint=False), np.array([(-1, -1), (-1, 1), (1, -1), (1, 1)])
+    for kind, wide, high, long in parts:
+        foot = (x, y) + (np.c_[np.cos(turns), np.sin(turns)] * wide / 2 if kind == "round" else corners @ [out * high / 2, beside * wide / 2])
+        hulls.append(cv2.convexHull(np.float32(eye.pixel(np.r_[np.c_[foot, np.full(len(foot), z)], np.c_[foot, np.full(len(foot), z + long)]])))[:, 0])
+        z += long
+    corner = np.floor(np.concatenate(hulls).min(0)) - 4
+    whole = np.zeros(np.ceil(np.concatenate(hulls).max(0) + 5 - corner).astype(int)[::-1], np.uint8)
+    for hull in hulls:
+        cv2.fillConvexPoly(whole, np.int32(np.round((hull - corner) * 8)), 255, cv2.LINE_8, 3)
+    line = max(cv2.findContours(whole, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=len)[:, 0]
+    soft = np.float32(cv2.GaussianBlur(whole, (0, 0), 2))
+    inwards = np.dstack([cv2.Sobel(soft, cv2.CV_32F, 1, 0), cv2.Sobel(soft, cv2.CV_32F, 0, 1)])[line[:, 1], line[:, 0]]
+    return line + corner, inwards / np.maximum(np.linalg.norm(inwards, axis=1, keepdims=True), 1e-6)
+
+
+def place(views, near, parts):
+    """Where something upright stands (x, y), and how much better its outline fits the edges in all views there than 1 cm beside it. views: [(eye, picture)]. It is looked for up to 3 cm around near."""
+    known = []
+    for eye, im in views:
+        line = outline(eye, *near, parts)[0]
+        a, b = np.maximum(line.min(0) - 110, 0).astype(int), np.minimum(line.max(0) + 110, eye.size).astype(int)
+        lab = cv2.cvtColor(np.float32(cv2.GaussianBlur(im[a[1]:b[1], a[0]:b[0]], (0, 0), 1.5)) / 255, cv2.COLOR_BGR2LAB) * np.float32([1, 1.2, 1.2])
+        known.append((eye, a, [np.clip(cv2.Sobel(lab, cv2.CV_32F, *way, ksize=3) / 8, -6, 6) for way in ((1, 0), (0, 1))]))
+
+    def fits(at):
+        sure = 0
+        for eye, corner, steps in known:
+            line, inwards = outline(eye, *at, parts)
+            inside = ((line > 3) & (line < np.array(eye.size) - 4)).all(1)
+            if inside.mean() < .3:
+                return 0
+            line, inwards = line[inside], inwards[inside]
+            across, down = [cv2.remap(step, np.float32(line - corner)[:, None], None, cv2.INTER_LINEAR)[:, 0] for step in steps]
+            edge = np.linalg.norm(across * inwards[:, :1] + down * inwards[:, 1:], axis=1)
+            sure += np.sort([part.mean() for part in np.array_split(edge, 16)])[4:].mean()  # a quarter of it may be hidden, or as bright as what is behind it
+        return sure
+    at, best = np.array(near, float), 0
+    for step, reach in ((6, 24), (3, 3), (1.5, 1.5), (.8, .8)):
+        best, at = max(((fits(p), p) for p in at + np.stack(np.meshgrid(*[np.arange(-reach, reach + .1, step)] * 2), -1).reshape(-1, 2)), key=lambda found: found[0])
+    return at, best / max(fits(at + 10 * np.array([np.cos(a), np.sin(a)])) for a in np.linspace(0, 2 * np.pi, 8, endpoint=False))
+
+
 def sheet(pictures, times, near=False):
     """Six pictures by the same camera on one sheet, in time from left to right, three in a row, each with its time (s). near: only the part around what moves at first."""
     h, w = pictures[0].shape[:2]
