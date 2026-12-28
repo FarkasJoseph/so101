@@ -18,6 +18,7 @@ from transformers import AutoModel, AutoModelForDepthEstimation, AutoProcessor
 
 from eyes import REACH, changes, level
 from hands import Refused, along
+from record import OPEN
 
 SAM, DEPTH = "vil-uob/sam3-litetext-s0", "depth-anything/Depth-Anything-V2-Small-hf"
 SURE, HARDLY = .5, .2  # of 1: how sure it has to be of a thing that was asked for, and of one that is only in the way
@@ -370,15 +371,21 @@ class Sight:
         few = [name for name in sorted(self.words_used) if len(self.album.of.get(name, ())) < 3]  # there SAM 3's idea of the word helps, but each four of them take .2 s
         if self.single is None or any(name not in self.spoken for name in few):
             self.spoken = {name: got for some in batched([ITEM, *ITSELF, *few], 4) for name, got in zip(some, self.fits_in(some))}
+            before = self.lie
             self.single = self.named(self.apart())
+            for cup in [o for o in self.single if o["name"] and not OPEN.isdisjoint(o["name"].split())]:  # what one sees through it, or in it, is a thing too, if it knows that one
+                now, self.lie = self.lie, before
+                inside = [o for o in self.named(self.apart(cup["outline"])) if o["name"] and o["sure"] > SURE and not kin(o["name"], cup["name"])]
+                self.single, self.lie = self.single + inside, now + inside
         return self.single
 
-    def apart(self):
-        """The outlines in the picture of all that lies there, each thing on its own: neither the arm, nor a part of a thing, nor several at once."""
+    def apart(self, within=None):
+        """The outlines in the picture of all that lies there, each thing on its own: neither the arm, nor a part of a thing, nor several at once. within: only what is in that outline."""
         self.own = own = np.any([np.zeros(self.eye.size[::-1], bool), *[m > 0 for s, m in self.spoken[ITSELF[0]] if s > SURE]], 0)
         found = [(s, m) for s, m in self.spoken[ITEM] if s > ITEMS] + [(s, m) for name, got in self.spoken.items() if name not in (ITEM, *ITSELF) for s, m in got if s > SURE]
         found = sorted([(s, m) for s, m in found if 200 < m.sum() < m.size / 8 and (m & own).sum() < .5 * m.sum()
-                        and np.hypot(*self.eye.place(np.argwhere(m).mean(0)[::-1], HIGH)) < 2 * REACH], key=lambda t: -t[0])
+                        and np.hypot(*self.eye.place(np.argwhere(m).mean(0)[::-1], HIGH)) < 2 * REACH
+                        and (within is None or (m & within).sum() > .75 * m.sum() and m.sum() < .5 * within.sum())], key=lambda t: -t[0])
         if not found:
             return []
         flat = np.float32([m[::4, ::4].ravel() for _, m in found])

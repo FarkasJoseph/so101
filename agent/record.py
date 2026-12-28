@@ -11,6 +11,7 @@ import numpy as np
 
 from eyes import level
 
+OPEN = {"cup", "mug", "glass", "bowl", "jar", "pot", "tin", "tray"}  # what others can lie in
 NEAR = 40  # mm: what a look finds no further from where one lay is that one
 CLEAR = .25  # so much better has one way to rest to fit an outline than the other, to count: nothing stands up by itself. Where something is known to stand a fifth of that will do
 YELLOW, GREEN = (0, 235, 255), (90, 255, 90)
@@ -193,17 +194,18 @@ class Desk:
             if n not in was.values() and i not in was:
                 was[i] = n
         for n, t in [*self.things.items()]:
-            if t.get("open") and n not in was.values() and any(t["name"] == cup["name"] for cup in cups) and bare([(t["x"], t["y"])])[0]:
+            if t.get("open") and n not in was.values() and any(t["name"] == cup["name"] for cup in cups) and (bare([(t["x"], t["y"])])[0] or any(apart(t, cup) < cup["wide"] / 2 for cup in cups)):
                 del self.things[n]
         for i, cup in enumerate(cups):
             n = was.get(i) or self.add({})
-            self.things[n] = {**self.things[n], **cup, "holds": 0}
+            self.things[n] = {**self.things[n], **cup, "holds": 0, "shows": []}
         inside = {}
         for f in found:
             if not f.get("open") and (n := self.inside(f, eye)):
-                inside[n], f["in"] = inside.get(n, 0) + 1, n
+                inside[n], f["in"] = [*inside.get(n, []), f["name"] or "something"], n
         for n, seen in inside.items():
-            self.things[n]["holds"] = max(self.things[n].get("holds", 0), seen)  # from some places it sees fewer of them
+            self.things[n]["holds"] = max(self.things[n].get("holds", 0), len(seen))  # from some places it sees fewer of them
+            self.things[n]["shows"] = max(self.things[n].get("shows", []), seen, key=len)
         found = [f for f in found if not f.get("open") and not f.get("in")]
         told = [t["told"] for t in self.things.values() if t.get("told") and apart(t, t["told"]) < NEAR]  # somebody has said how that one rests, so the same outline says nothing new
         found = [f | self.pose(f, found, eye) for f in found if not any(max(abs(t[k] - f[k]) for k in ("x", "y", "long")) < 10 for t in told)]
@@ -279,7 +281,7 @@ class Desk:
         for n, t in sorted(self.things.items()):
             touching = [m for m, o in [*self.things.items()] if m != n and not {"open", "stands"} & {k for k in ("open", "stands") if o.get(k) or t.get(k)}
                         and cv2.rotatedRectangleIntersection(box(t, 5), box(o, 5))[0]]
-            how = "in the jaws" if t.get("inhand") else f"open, {t['wide']:.0f} wide, {t['high']:.0f} high" + f", in it at least {t['holds']}" * bool(t.get("holds")) if t.get("open") else "stands on its " + ("top end, upside down" if t.get("top") == "down" else "end") if t.get("stands") else \
+            how = "in the jaws" if t.get("inhand") else f"open, {t['wide']:.0f} wide, {t['high']:.0f} high" + f", in it at least {t['holds']}" * bool(t.get("holds")) + f" (or behind it, as the camera sees it): {', '.join(t.get('shows', []))}" * bool(t.get("shows")) if t.get("open") else "stands on its " + ("top end, upside down" if t.get("top") == "down" else "end") if t.get("stands") else \
                 f"lies, {t['long']:.0f} x {t['wide']:.0f}, " + (f"its top end towards {(t['turn'] + 180) % 360 - 180:.0f}" if t.get("parts") else f"turn {(t['turn'] + 90) % 180 - 90:.0f}") + ", touches " * bool(touching) + " and ".join(map(str, touching)) + ", only partly seen" * (not t["whole"])
             lines.append(f"{n}: {t['name'] or 'something unknown'}{'?' * (t.get('sure', 1) < .8)} at ({t['x']:.0f}, {t['y']:.0f}), {np.hypot(t['x'], t['y']):.0f} out, {how}")
         return "\n".join(lines) or "nothing that it knows of"

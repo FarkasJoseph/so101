@@ -46,7 +46,7 @@ import arm  # noqa: E402
 import eyes  # noqa: E402
 import grain  # noqa: E402
 import skills.gripper  # noqa: E402
-from record import Desk, box  # noqa: E402
+from record import OPEN, Desk, box  # noqa: E402
 from hands import FINGER, OVER, PARK, SPEED, WIDEST, Bumped, Hands, Left, Refused, Stopped, alongside, turned  # noqa: E402
 from kinematics import Kinematics  # noqa: E402
 from sim_arm import SimClock  # noqa: E402
@@ -64,7 +64,6 @@ GIVE = 215, 160, 170, 45  # x, y and z in mm, and the tilt in deg: where it hold
 DARK = 25  # of 255: how bright a picture has to be, on average
 IDLE = 20  # s that the arm stays out over the desk with nothing to do
 TALL = 18  # mm: the desk's camera is right about where lower things are, so there a second look from the wrist doesn't help
-OPEN = {"cup", "mug", "glass", "bowl", "jar", "pot", "tin", "tray"}  # what others can lie in
 BEHIND = .07  # s: how old the wrist's newest picture is as it comes in
 CLEAR = 15  # mm over where the fingers close: until there it minds the desk
 ABOUT = """You have a small robot arm on a desk, and a camera that looks at it. Say where things are in pixels of the camera's picture,
@@ -1354,12 +1353,16 @@ class Robot:
             self.hands.low = -np.inf  # or fresh() takes the last picture, with the arm in it
             names = self.fresh()
             eye, found, bare = self.eye, names.all_round(self.last, self.eye), lambda places: [bool(names.bare[cell(*p)]) for p in places]
-            for f in filter(self.opens, found):  # its rim seems to be further away than its foot, so that says best where it is
+            rims = []
+            for f in sorted(filter(self.opens, found), key=lambda f: not f["whole"]):  # its rim seems to be further away than its foot, so that says best where it is
                 high, wide, long = sorted(names.size(f["name"]) or ()) or (f["high"], f["wide"], f["wide"])
                 if long - wide > wide - high:  # its two sides that are alike are the short ones: a tall glass
                     high, wide, long = long, high, wide
                 was = next((t for t in self.desk.things.values() if t.get("open") and t["name"] == f["name"] and np.hypot(t["x"] - f["x"], t["y"] - f["y"]) < 50), f)
                 at = self.ring(was["x"], was["y"], wide, high)
+                if at and any(np.hypot(at[0] - x, at[1] - y) < wide / 2 for x, y in rims):  # that is another one's, so this isn't one: a bottle at the edge of the picture was taken for a cup
+                    at = None
+                rims += [at] if at else []
                 f |= dict(x=at[0] if at else f["x"], y=at[1] if at else f["y"], long=long, wide=wide, high=high, open=True, rim=bool(at))
             rims, known = {f["name"] for f in found if f.get("rim")}, {t["name"] for t in self.desk.things.values() if t.get("open")}
             found = [f for f in found if not f.get("open") or f["rim"] or f["name"] not in rims and (f["whole"] or f["name"] not in known)]  # with the arm in front of the cup, the arm's own foot was taken for one
