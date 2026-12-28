@@ -723,6 +723,10 @@ class Hands:
             raise Refused(f"{why} on the way there")
         return [*way]
 
+    def sags(self, x, y):
+        """How much lower than its servos say the free hand hangs there (mm): they hold, but the arm bends. The desk holds it up, so that only matters over something else."""
+        return .04 * np.hypot(x, y)
+
     def reach(self, rows):
         """Through them in one go, and still at the last."""
         yield from self.go(rows)

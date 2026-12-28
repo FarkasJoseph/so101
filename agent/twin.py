@@ -116,7 +116,7 @@ class Twin:
             if not t.get("open") and not t.get("inhand"):
                 x, y, more = state.get("off", {}).get(n, (0, 0, 0))
                 turn, up = solid(t | dict(turn=t["turn"] + more))
-                self.put(self.names[int(n)], [*self.there(t["x"] + x, t["y"] + y, t.get("stands")), up + .3], turn)
+                self.put(self.names[int(n)], [*self.there(t["x"] + x, t["y"] + y, t.get("stands")), t.get("foot", 0) + up + .3], turn)
         q = np.array(state["joints"], float)
         inhand = {2000 + k: t for k, t in enumerate(state.get("held", [])) if t.get("inhand")} | {int(n): t for n, t in state["things"].items() if t.get("inhand")}
         d.qpos[self.bus.j[:5]], d.qpos[self.bus.j[5]] = np.radians(q + self.bus.true), (state["wide"] + 8 * bool(inhand) - 14.5) / 73
@@ -192,7 +192,11 @@ class Twin:
             return t | dict(turn=float(np.degrees(np.arctan2(R[1, 1], R[0, 1]))), long=long, wide=wide, high=high, stands=True, top="up" if R[2, 0] > 0 else "down")
         if self.bus.named[self.names[n]].shape == "cup":
             return t | dict(turn=0., long=long, wide=wide, high=high, open=True, rises=0)
-        flat = abs(R[2, 2]) > .7
+        flat, foot = abs(R[2, 2]) > .7, p[2] - np.abs(R[2]) @ (long, wide, high) / 2
+        for k in self.names if foot > 4 else ():
+            q, Q = self.pose(k)
+            if k != n and abs(q[2] + np.abs(Q[2]) @ self.bus.named[self.names[k]].size / 2 - foot) < 4 and np.hypot(*(q - p)[:2]) < 40:
+                t |= dict(on=self.called.get(k, k), foot=float(foot))
         return t | dict(turn=float(np.degrees(np.arctan2(R[1, 0], R[0, 0]))), long=long, wide=wide if flat else high, high=high if flat else wide)
 
     def true(self):
@@ -345,6 +349,8 @@ class Twin:
                 how = f"stands{' upside down' if t['top'] == 'down' else ''}, {np.degrees(np.arccos(min(1, abs(R[2, 0])))):.0f} deg off upright" + "".join(f", touching the {k}" for k in touch.get(n, set()) if isinstance(k, str) and k != "desk")
             elif cup := next((c for c, name in self.names.items() if self.bus.named[name].shape == "cup" and np.hypot(*(p - self.pose(c)[0])[:2]) < 42 and p[2] < 90), None):
                 how = f"is in {self.names[cup]}"
+            elif t.get("on") is not None:
+                how = f"lies on number {t['on']}, {t['foot']:.0f} mm up, its top end towards {t['turn']:.0f} deg"
             elif p[2] < 45:
                 how = f"lies, its top end towards {t['turn']:.0f} deg"
             else:

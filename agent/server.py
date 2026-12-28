@@ -47,7 +47,7 @@ import eyes  # noqa: E402
 import grain  # noqa: E402
 import learn  # noqa: E402
 import skills.gripper  # noqa: E402
-from record import OPEN, Desk, box  # noqa: E402
+from record import OPEN, Desk, box, raised  # noqa: E402
 from hands import FINGER, OVER, PARK, SPEED, WIDEST, Bumped, Hands, Left, Refused, Stopped, alongside, turned  # noqa: E402
 from kinematics import Kinematics  # noqa: E402
 from sim_arm import SimClock  # noqa: E402
@@ -1342,7 +1342,7 @@ class Robot:
         and that shows more the further away it is. Unchanged if it isn't all in the picture."""
         self.begin("look closely")
         im, eye = self.still(), self.carried()
-        near = [f for f in self.names.all_round(im, eye) if f["whole"] and np.hypot(f["x"] - thing["x"], f["y"] - thing["y"]) < 18 and abs(f["long"] - thing["long"]) + abs(f["wide"] - thing["wide"]) < 10]
+        near = [f for f in (raised(f, eye, thing.get("foot", 0)) for f in self.names.all_round(im, eye)) if f["whole"] and np.hypot(f["x"] - thing["x"], f["y"] - thing["y"]) < 18 and abs(f["long"] - thing["long"]) + abs(f["wide"] - thing["wide"]) < 10]
         if not near:
             return thing
         f = min(near, key=lambda f: np.hypot(f["x"] - thing["x"], f["y"] - thing["y"]))
@@ -1401,7 +1401,7 @@ class Robot:
     def standing(self):
         """What the hand could knock over, for Hands.knocks()."""
         size = lambda t: (t["wide"], t["wide"], t["high"], True) if t.get("open") else (t["wide"], t["high"], t["long"], False)
-        things = {n: (t["x"], t["y"], self.hands.high(t["x"], t["y"]), t["turn"], *size(t)) for n, t in [*self.desk.things.items()] if t.get("open") or t.get("stands")}
+        things = {n: (t["x"], t["y"], self.hands.high(t["x"], t["y"]) + t.get("foot", 0), t["turn"], *size(t)) for n, t in [*self.desk.things.items()] if t.get("open") or t.get("stands")}
         if not self.desk.held or not self.hands.held:
             return things, None
         t = self.desk.held[0]

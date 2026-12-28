@@ -4,7 +4,7 @@ plain words if that didn't work. None decides what comes next. server.py runs th
 
 import contextlib
 
-from record import Known
+from record import Known, top
 
 LEANS = 3.5  # deg: what leans more than that as the jaws open often falls over. Under 4 deg 3 of 33 dominoes did on film, from 4 to 7 deg 8 of 18, and beyond that all 8
 ABOVE = 16  # mm over the desk: from there the small model sets a thing down by its eyes. The real hand hangs lower than its servos say, so by them alone it presses the thing on the desk, and that springs as the jaws open
@@ -16,6 +16,8 @@ class No(RuntimeError):
     def __init__(self, why, by=None, helps=None, via=None):
         super().__init__(why)
         self.by, self.helps, self.via = by, helps, via
+
+HELD = "rel", "off", "up", "inhand", "on", "foot"  # what is only true of a thing while the jaws have it, or before they took it
 
 
 def numbered(n):
@@ -126,7 +128,9 @@ def put(n, to, up="same", turn=None):
         raise ValueError("something round has no other side to lie on")
     if rod:
         goal = [*{(2, 1) if f[0] else f for f in goal}]
-    failed, helped, misses, most, via, vias = [], 0, 0, 9, None, []
+    if on is not None and on in desk.below(n) and now in goal and turn is None:
+        return print(f"number {n} lies on number {on} already")
+    failed, helped, misses, most, via, vias, lower = [], 0, 0, 9, None, [], 0
     for tries in range(most):
         if on is not None and numbered(on).get("open"):
             if t.get("stands"):  # hold() is for what lies
@@ -134,8 +138,9 @@ def put(n, to, up="same", turn=None):
             else:
                 hold(n)
             return into(on)
+        on = max((k for k in desk.things if k != n and on in desk.below(k)), key=lambda k: len(desk.below(k)), default=on)  # on top of what lies on that already
         x, y = via or ((numbered(on)["x"], numbered(on)["y"]) if on is not None else to)
-        floor = 0 if on is None or via else numbered(on)["long" if numbered(on).get("stands") else "high"]
+        floor = 0 if on is None or via else top(numbered(on))
         if tries and now in goal and np.hypot(t["x"] - x, t["y"] - y) < (25 if rod and now[0] else 12) and (via or turn is None or now[0] == 0 or abs((t["turn"] - turn + 180) % 360 - 180) < 15 or not t.get("parts") and abs((t["turn"] - turn) % 360 - 180) < 15):
             if not via:
                 return print(f"number {n} is there now")
@@ -157,7 +162,7 @@ def put(n, to, up="same", turn=None):
                 print(f"{no}")
                 try:
                     no.helps()
-                    no = None
+                    no, helped = None, 0
                 except No as deeper:
                     no = deeper
             t, = closely(n)
@@ -171,7 +176,7 @@ def put(n, to, up="same", turn=None):
         failed.append(s.take)
         done, was = False, now
         try:
-            taken(n, t, s)
+            taken(n, t, s, lower)
             now = None
             now = left(n, s, size, rod)
             done = True
@@ -183,6 +188,9 @@ def put(n, to, up="same", turn=None):
             if tries == most - 1 or len(failed) > 10 or hands.holding():
                 raise
             misses = misses + 1 if "the jaws missed" in str(no) else 0
+            if misses and t.get("foot"):  # over the desk nobody knows to the mm how low the hand hangs: once more the same, only lower
+                failed.remove(s.take)
+                lower += 2
             if misses == 3:
                 raise No(f"the jaws have closed on nothing three times where the list has number {n}, at ({t['x']:.0f}, {t['y']:.0f}). So it isn't quite there. See in the pictures where it is, and correct the list", helps=lambda: None)
             print(f"put: {no}")
@@ -263,7 +271,9 @@ def way_to(n, t, size, now, goal, to, turn, rod, floor, failed, vias=()):  # the
     import time
     import plan
     from hands import Refused
-    others = {k: (o["x"], o["y"], hands.high(o["x"], o["y"]), o["turn"] + 90 * bool(o.get("stands")), *((o["high"], o["wide"], o["long"]) if o.get("stands") else (o["long"], o["wide"], o["high"])), bool(o.get("open"))) for k, o in desk.things.items() if k != n and not o.get("inhand")}
+    if above := next((k for k, o in desk.things.items() if o.get("on") == n), None):
+        raise No(f"number {above} lies on number {n}", by=above, helps=lambda: aside(above, to))
+    others = {k: (o["x"], o["y"], hands.high(o["x"], o["y"]) + o.get("foot", 0), o["turn"] + 90 * bool(o.get("stands")), *((o["high"], o["wide"], o["long"]) if o.get("stands") else (o["long"], o["wide"], o["high"])), bool(o.get("open"))) for k, o in desk.things.items() if k != n and not o.get("inhand")}
     at, blocked = (t["x"], t["y"]), []
 
     def gap(p, o):  # from that place to the edge of what rests there
@@ -276,7 +286,7 @@ def way_to(n, t, size, now, goal, to, turn, rod, floor, failed, vias=()):  # the
             for side in (-1, 1):
                 tip = np.array([x, y]) + side * (wide / 2 + 11) * c - back * out
                 for k, o in others.items():
-                    if z + back * np.cos(np.radians(tilt)) < o[6] and gap(tip, o) < 9:
+                    if z + back * np.cos(np.radians(tilt)) < top(desk.things[k]) and gap(tip, o) < 9:
                         blocked.append(k)
                         return False
         return True
@@ -289,7 +299,7 @@ def way_to(n, t, size, now, goal, to, turn, rod, floor, failed, vias=()):  # the
     spots = [tuple(map(float, p)) for near in (True, False) for p in [p for p in free if (np.hypot(*p) < 270) == near][:5]]
     def falls(x, y, fx, fy):  # is it free where it would come down?
         return plan.outside(1.5 * fx - .5 * x, 1.5 * fy - .5 * y) < -10 and alone((1.5 * fx - .5 * x, 1.5 * fy - .5 * y)) > 22 and all(alone(p) > 14 + min(half) for p in ((x, y), ((x + fx) / 2, (y + fy) / 2), (1.5 * x - .5 * fx, 1.5 * y - .5 * fy)))
-    search = lambda fits=room, **k: plan.ways(size, now, t["turn"], at, goal, k.pop("to", to), k.pop("heading", turn), spots=spots, round_=rod, floor=floor, fits=fits, falls=falls, astray=desk.astray(), either=not t.get("parts"), **k)
+    search = lambda fits=room, **k: plan.ways(size, now, t["turn"], at, goal, k.pop("to", to), k.pop("heading", turn), spots=spots, round_=rod, floor=floor, rough=t.get("foot", 0), fits=fits, falls=falls, astray=desk.astray(), either=not t.get("parts"), **k)
     why, bad, tight = None, {5: [], -1: []}, {5: [], -1: []}
     same = lambda p, q: p.tilt == q.tilt and abs(p.roll - q.roll) < 20 and np.hypot(p.x - q.x, p.y - q.y) < 7 and abs(p.z - q.z) < 8
     to_hand = lambda p, face: p and p._replace(**dict(zip("xy", aimed(p.x, p.y, p.tilt, face[0] > 0))), z=max(p.z, 3))
@@ -313,7 +323,7 @@ def way_to(n, t, size, now, goal, to, turn, rod, floor, failed, vias=()):  # the
             face, place, way = now, at, t["turn"]
             for i, s in enumerate(steps):
                 if s.take:
-                    steps[i] = possible(s, others, size, face, *place, way, apart)
+                    steps[i] = possible(s, others, size, face, *place, way, apart, t.get("foot", 0) * (i == 0))
                 face, place, way = s.face, (s.x, s.y), s.turn
             return steps
         except Refused as no:
@@ -322,6 +332,7 @@ def way_to(n, t, size, now, goal, to, turn, rod, floor, failed, vias=()):  # the
                 blocked.append(by)
             if (where := getattr(no, "at", None)) and i == 0:
                 {"take": bad, "put": tight}[where][apart].append(getattr(steps[0], where))
+    blocked = [k for k in blocked if k not in desk.below(n) and not (floor and gap(to, others[k]) < min(half))]  # what it lies on can't go first, nor what it shall lie on
     if blocked and (why is None or getattr(why, "by", None)):
         k = max({*blocked}, key=blocked.count)
         raise No(f"{why if why and why.by == k else f'the fingers do not get around number {n}'}. So number {k} has to go first", by=k, helps=None if desk.things[k].get("open") else lambda: aside(k, to))
@@ -344,7 +355,7 @@ def way_to(n, t, size, now, goal, to, turn, rod, floor, failed, vias=()):  # the
     raise No(f"it can't be brought there like that{f': {why}' if why else ''}" + (f". It would work {' or '.join(would)}" if would else ""))
 
 
-def possible(s, others, size, face, x, y, turn, room):  # that step as the arm can do it with what rests like that there, and with what else is there, that many mm from the hand. Raises Refused if it can't. Nothing moves
+def possible(s, others, size, face, x, y, turn, room, foot):  # that step as the arm can do it with what rests like that there, and with what else is there, that many mm from the hand. Raises Refused if it can't. Nothing moves
     import plan
     from hands import FINGER, Refused
     here = {k: o for k, o in others.items() if np.hypot(o[0] - s.take.x, o[1] - s.take.y) < 160}
@@ -365,7 +376,7 @@ def possible(s, others, size, face, x, y, turn, room):  # that step as the arm c
         if s.take.tilt < 20 and hands.hangs((s.take.x, s.take.y), s.take.tilt, s.take.roll, s.wide) > 2 * half[face[0]] - 5:
             raise Refused("there the moving finger would close over it, not on it")
         p, R = held(q)
-        corners = (np.array(np.meshgrid(*[(-h, h) for h in half])).reshape(3, -1).T @ plan.rest(face, turn).T + (*aimed(x, y, s.take.tilt, face[0] > 0), hands.high(x, y) + half[face[0]]) - p) @ R  # as the hand has them then
+        corners = (np.array(np.meshgrid(*[(-h, h) for h in half])).reshape(3, -1).T @ plan.rest(face, turn).T + (*aimed(x, y, s.take.tilt, face[0] > 0), hands.high(x, y) + foot + half[face[0]]) - p) @ R  # as the hand has them then
         lift = next(q for q in (hands.posed((s.take.x, s.take.y), s.take.z + up, s.take.tilt, s.take.roll, s.wide) for up in (90, 70, 50)) if q is not None)
         hands.path(q, lift)
     except (Refused, StopIteration) as no:
@@ -423,22 +434,22 @@ def over_it(p):  # how high the hand comes to a place where it puts something do
     return (110, p.z + 60, p.z + 45, p.z + 30, p.z + 20) if p.tilt > 60 else (p.z + 50, p.z + 30, p.z + 20)
 
 
-def taken(n, t, s):  # takes it like that step says, and lifts it
+def taken(n, t, s, deeper=0):  # takes it like that step says, and lifts it. deeper: mm, if it lies on something
     p, a = s.take, fingers(s.take)
     room = 10 if s.wide < 45 else 7
     wide = min(s.wide + 2 * room, 68)
     jaws(wide)
-    at, thin = np.array([p.x, p.y]), t["high"] < 12 and not t.get("stands")
+    at, thin = np.array([p.x, p.y]), t["high"] < 12 and not t.get("stands") and not t.get("foot")
     if p.tilt < 20:  # from above
-        reach(*at, max(40, p.z + 40 if t.get("stands") else 40), p.tilt, p.roll)
+        reach(*at, max(40, p.z + 40) if t.get("stands") or t.get("foot") else 40, p.tilt, p.roll)
         if not t.get("stands"):
             near = closer(t)
-            at = at + (near["x"] - t["x"], near["y"] - t["y"])
-            reach(*at, 40, p.tilt, p.roll)
+            at = at + (near["x"] - t["x"], near["y"] - t["y"]) + (6 * np.array(pol(1, bearing(*at) + p.roll, 0)[:2]) if t.get("foot") else 0)  # the finger that stays still right beside it, or the other one shoves it that far, and what is under it too
+            reach(*at, 40 + t.get("foot", 0), p.tilt, p.roll)
         if thin:  # until it feels the desk: closed a few mm higher, the jaws squeeze a flat thing out from between them
             sink(0, p.tilt)
         else:
-            feel(*at, p.z, p.tilt, p.roll)
+            feel(*at, p.z + (hands.sags(*at) - deeper) * bool(t.get("foot")), p.tilt, p.roll)
     else:
         for back in (55, 40, 28, None):  # in line with the fingers, or from right above it
             try:
@@ -507,23 +518,25 @@ def left(n, s, size, rod):  # puts down what it holds like that step says. Retur
             why = no
     else:
         raise why
-    feel(p.x, p.y, p.z + (0 if s.face[0] == 0 else 2), p.tilt, p.roll)
+    on, foot = desk.under(s.x, s.y)
+    high = p.z if on is None else p.z + hands.sags(p.x, p.y)
+    feel(p.x, p.y, high + (0 if s.face[0] == 0 else 2), p.tilt, p.roll)
     if not hands.holding():
         desk.held = []
         raise RuntimeError("it has lost it on the way")
     jaws(min(s.wide + 12, 68))
-    if s.face[0] != min(range(3), key=lambda k: size[k]):  # it may tip over. Only one finger opens, so first the middle between them goes over it again: that takes the other one off sideways
-        reach(p.x, p.y, p.z, p.tilt, p.roll)
+    if on is not None or s.face[0] != min(range(3), key=lambda k: size[k]):  # it may slide off, or tip over. Only one finger opens, so first the middle between them goes over it again: that takes the other one off sideways
+        reach(p.x, p.y, high, p.tilt, p.roll)
     for back, up in ((50, 0), (30, 0), (0, 50)):
         try:
-            q = np.array([p.x, p.y, p.z]) - back * a
+            q = np.array([p.x, p.y, high]) - back * a
             reach(q[0], q[1], q[2] + up, p.tilt, p.roll)
             break
         except Exception:
             if up:
                 raise
     o, desk.held = (desk.gone or [t])[0], []
-    o = {k: v for k, v in o.items() if k not in ("rel", "off", "up", "inhand")} | dict(x=s.x, y=s.y, turn=s.turn, beside=[], whole=True)
+    o = {k: v for k, v in o.items() if k not in HELD} | dict(x=s.x, y=s.y, turn=s.turn, beside=[], whole=True) | (dict(on=on, foot=foot) if on is not None else {})
     if s.face[0]:
         o |= dict(long=size[0], wide=size[3 - s.face[0]], high=size[s.face[0]])
         o.pop("stands", None), o.pop("top", None)
@@ -538,6 +551,16 @@ def hold(n, how="across"):
     several = [*n] if isinstance(n, (list, tuple)) else [n]
     empty()
     things = closely(*several)
+    if len(things) == 1 and things[0].get("foot"):  # off the top of something, where nothing stops the hand at the right height
+        import plan
+        for deeper in (0, 2, 4):
+            t, = closely(several[0])
+            try:
+                taken(several[0], t, way_to(several[0], t, (t["long"], t["wide"], t["high"]), (2, 1), plan.FACES[:4], free(t["x"], t["y"], bearing(t["x"], t["y"])), None, False, 0, [])[0], deeper)
+                return print(f"holds number {several[0]}")
+            except RuntimeError as no:
+                if "missed" not in str(no) or deeper == 4:
+                    raise
     if things[0].get("stands"):  # from above, by the two narrow sides of its foot
         things, how = [things[0] | dict(long=things[0]["wide"], wide=things[0]["high"], high=things[0]["long"], stands=False)], "ends"
     (x, y), (a, b), turn = cv2.minAreaRect(np.concatenate([cv2.boxPoints(((t["x"], t["y"]), (t["long"], t["wide"]), t["turn"])) for t in things]).astype(np.float32))
@@ -585,17 +608,21 @@ def lay(x, y, turn=0):
         roll = min((turn - rel - bearing(*at) + 132) % 180 - 132, 46)
         way = np.radians(bearing(*at) + roll)
         at = (x, y) - placed(a, b)
-    reach(*at, 70, 0, roll)
-    feel(*at, 5, 0, roll)
+    on, foot = desk.under(x, y)
+    down = 5 if on is None else foot + hands.sags(*at)
+    reach(*at, foot + 70, 0, roll)
+    feel(*at, down, 0, roll)
     if not hands.holding():
         desk.held = []
         raise RuntimeError("it has lost it on the way")
     jaws(min(wide + 12, 66))
-    reach(*at, 90, 0, roll)
+    if on is not None:  # only one finger opens, and the other one would drag it along
+        reach(*at, down, 0, roll)
+    reach(*at, foot + 90, 0, roll)
     now = []
     for t in desk.held:
         tx, ty = map(float, at + placed(*t["off"]))
-        now.append(desk.add({k: v for k, v in t.items() if k not in ("rel", "off", "up", "inhand")} | dict(x=tx, y=ty, turn=float(np.degrees(way) + t["rel"]), beside=[])))
+        now.append(desk.add({k: v for k, v in t.items() if k not in HELD} | dict(x=tx, y=ty, turn=float(np.degrees(way) + t["rel"]), beside=[]) | (dict(on=on, foot=foot) if on is not None else {})))
     desk.held = []
     print("let go of it" + f". It lies there as number {' and '.join(map(str, now))} now" * bool(now))
 
@@ -697,7 +724,7 @@ def stand(n, x, y, lean=0, careful=False):
     out = np.array(pol(1, bearing(t["x"], t["y"]), 0)[:2])
     a = np.radians(t["turn"])
     grip = np.hypot(t["x"], t["y"]) + max(0, 41.5 - t["long"] / 2) * abs(out @ (np.cos(a), np.sin(a)))  # how far out the hand will take it, near its outer end
-    if by_cup or hands.slant(grip * out, (x, y), t["wide"]) > 2:  # or from there it would stand askew, and fall. So first it goes elsewhere
+    if by_cup or t.get("foot") or hands.slant(grip * out, (x, y), t["wide"]) > 2:  # or from there it would stand askew, and fall. So first it goes elsewhere
         hold(n)
     for again in (False, True):
         if hands.held:
@@ -919,7 +946,7 @@ def aside(n, keep=None):
     try:
         hold(n)
     except No as no:
-        if not no.by:
+        if not no.by or numbered(no.by).get("on") == n:
             raise
         t, o = numbered(n), numbered(no.by)
         off = lambda way: (t["x"] - o["x"], t["y"] - o["y"]) @ np.array(pol(1, way, 0)[:2])  # how far its middle is from the other's, that way
