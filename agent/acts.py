@@ -74,6 +74,18 @@ def name(n, what, stands=None):
         desk.told(n, stands)
 
 
+def shape(n, parts, top=None):
+    "Says what number n is made of, for what you imagine: its parts along it from its foot to its top, like [('round', 34, 84), ('round', 28, 21)] for a bottle and its cap: round or square, how wide, and how long, in mm. Without that it is one square block. top: where its top end points, in deg if it lies, or 'down' if it stands on its head. The arm keeps track of that from then on."
+    t = numbered(n)
+    t["parts"] = [(kind, wide, (more or [wide])[0], long) for kind, wide, *more, long in parts]
+    t["long"], t["wide"], t["high"] = sum(p[3] for p in t["parts"]), max(p[1] for p in t["parts"]), max(p[2] for p in t["parts"])
+    if top in ("up", "down"):
+        t["top"] = top
+    elif top is not None:
+        t["turn"] = top
+    shaped(t["name"], t["parts"])
+
+
 def hold(n, how="across"):
     "Takes number n off the desk and lifts it. how: 'across' its narrow side, or by its 'ends', which works when something lies along its side. hold([3, 4]) takes two that lie side by side at once."
     several = [*n] if isinstance(n, (list, tuple)) else [n]
@@ -136,7 +148,7 @@ def lay(x, y, turn=0):
     now = []
     for t in desk.held:
         tx, ty = map(float, at + placed(*t["off"]))
-        now.append(desk.add({k: v for k, v in t.items() if k not in ("rel", "off", "up")} | dict(x=tx, y=ty, turn=float(np.degrees(way) + t["rel"]), beside=[])))
+        now.append(desk.add({k: v for k, v in t.items() if k not in ("rel", "off", "up", "inhand")} | dict(x=tx, y=ty, turn=float(np.degrees(way) + t["rel"]), beside=[])))
     desk.held = []
     print("let go of it" + f". It lies there as number {' and '.join(map(str, now))} now" * bool(now))
 
@@ -258,6 +270,8 @@ def plumb():  # sets what it holds upright on the desk straight, by the camera a
         off = None if deg is None else deg - want
         desk.tries.append(dict(move="tilt", name=desk.held[0]["name"], far=np.hypot(up["x"], up["y"]), wanted=want, leans=deg))
         if off is None or abs(off) < 2.5 or abs(off) > was - 1:  # that far out the hand can't always tilt any further
+            if was < 90 and off is not None and abs(off) >= LEANS and sees(f"The {desk.held[0]['name']} between the fingertips stands upright on the desk, its edges along the thin plumb lines."):
+                return None  # tilting it hasn't changed what that camera says, so it looks at something else
             return off
         print(f"by the side camera its top leans {side(deg)}")
         was = abs(off)
@@ -284,8 +298,8 @@ def let_go():
     t = desk.held[0] if desk.held else {}
     if not t.get("up"):
         jaws(min(hands.width() + 12, 66))
-        desk.held = []
-        return print("let go of it")
+        desk.held, now = [], [desk.add(o) for o in desk.gone]
+        return print("let go of it" + "".join(f". It {'stands' if desk.things[n].get('stands') else 'lies'} there as number {n} now, unless it has fallen" for n in now))
     if hands.tip()[2] > t["up"]["low"] + 25:
         raise RuntimeError("it holds that in the air by now, and it would fall: lay() it down")
     leave(by_hand=True)
@@ -301,7 +315,7 @@ def leave(by_hand=False):  # lets go of what stands there. by_hand: whatever a s
     finally:
         if not hands.held:  # so it stands there, until something says otherwise: this may have been broken off
             desk.held, part = [], 1 + desk.astray() / far
-            desk.things[n] = {k: v for k, v in t.items() if k not in ("rel", "off", "up", "seen", "end", "told")} | dict(x=float(x * part), y=float(y * part), turn=bearing(x, y) + 90, stands=True, whole=True, beside=[], by_hand=float(far))
+            desk.things[n] = {k: v for k, v in t.items() if k not in ("rel", "off", "up", "inhand", "seen", "end", "told")} | dict(x=float(x * part), y=float(y * part), turn=bearing(x, y) + 90, stands=True, whole=True, beside=[], by_hand=float(far))
     for r in () if stands else (min(230, far - 75), min(far - 40, 290)):  # the camera at the side can't tell: then by the wrist's, and last from right above it
         reach(*pol(r, bearing(x, y), 130))
         survey()
@@ -435,7 +449,7 @@ def aside(n):
 
 def those(name, standing=False):
     "The numbers of all things of that name, or with that word in it, that lie on the desk, by the list as it is at that moment, the nearest to the arm first. standing=True: of those that stand on their end."
-    return sorted((k for k, t in desk.things.items() if name in (t["name"], *(t["name"] or "").split()) and bool(t.get("stands")) == standing), key=lambda k: np.hypot(desk.things[k]["x"], desk.things[k]["y"]))
+    return sorted((k for k, t in desk.things.items() if name in (t["name"], *(t["name"] or "").split()) and bool(t.get("stands")) == standing and not t.get("inhand")), key=lambda k: np.hypot(desk.things[k]["x"], desk.things[k]["y"]))
 
 
 def nearer(n, mm):

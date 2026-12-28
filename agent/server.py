@@ -404,6 +404,7 @@ class Robot:
             else:
                 from policy import Policy
                 self.small = Policy(args.policy, self.hands, self.camera, self.wrist)
+        self.claims, self.answers = deque(maxlen=20), {}  # what the moves want to know from brain.py's quick eyes, and what those have said: {number: (is it so, in words)}
         self.orders, self.stopped_at, self.glanced = [], 0, 0  # what somebody has said to it, and when. When they have stopped it last, and when brain.py has last looked
         self.desk, self.heard, self.seer = Desk(), overhear(bus), copy.copy(kin)  # for brain.py: what lies there, and the arm's angles and maths for another thread
         self.desk.went.extend(saved.get("went", []))
@@ -615,7 +616,23 @@ class Robot:
         self.played = began, time.monotonic()
         if not self.hands.held:  # it may have lost that on the way, or put it back after a bump
             self.desk.held = []
+            for t in self.desk.things.values():
+                if t.pop("inhand", None):
+                    t["whole"] = False
         return self.answer("act", program)
+
+    def belief(self):
+        """All that it takes for true, for twin.py. For another thread, like glance()."""
+        heard, met = self.heard["Present_Position"], self.names.met if self.names else {}
+        made = lambda t: t | dict(parts=t.get("parts") or met.get(t["name"], {}).get("parts"))
+        small = {k: v for k, v in self.worked_out.items() if len(repr(v)) < 2000}
+        return json.dumps(dict(things={n: made(t) for n, t in [*self.desk.things.items()]}, held=[made(t) for t in self.desk.held], joints=[heard[j] for j in arm.ARM], wide=self.hands.wide if self.hands.held else 40,
+                               went=[*self.desk.went], defined=self.defined, known=small), default=lambda v: v.tolist() if hasattr(v, "tolist") else str(v))
+
+    def shaped(self, name, parts):
+        """Keeps what a thing of that name is made of, for other days too."""
+        self.names.met.setdefault(name, dict(note="")).update(parts=parts, size=[sum(p[3] for p in parts), max(p[1] for p in parts), max(p[2] for p in parts)])
+        save(self.things, self.names.met)
 
     def safely(self, job, first=""):
         """Folds the arm out of the camera's way and does the job. If that can't be, or is ended early, says why. After a stop,
@@ -660,8 +677,8 @@ class Robot:
         if self.names:
             world |= dict(move=self.move, job=self.job, take=self.take, put=self.put, find=self.find, lies=self.lies, room=self.room, practice=self.practice, code=self.code, change=self.change, keep=self.keep, about=self.about, called=self.called, back=self.back, moved=self.moved,
                           changed=self.news, give=self.give, outline=self.outline, outlines=self.outlines, closer=self.closer, by_eye=self.by_eye, learnt=self.learnt, leans=self.leans, upright=self.upright, bare=self.bare, reach=self.reach, feel=self.feel, stroke=self.stroke, twist=self.twist, sink=self.sink,
-                          jaws=self.jaws, hangs=self.hands.hangs, snap=self.snap, stow=self.stow, tall=self.tall, ring=self.ring)
-            here = "reach", "hangs", "print", "mm", "pixel", "tall", "code", "change", "keep", "about", "upright"  # these don't mind where the arm is
+                          jaws=self.jaws, hangs=self.hands.hangs, snap=self.snap, stow=self.stow, tall=self.tall, ring=self.ring, shaped=self.shaped, expects=self.expects, sees=self.sees)
+            here = "reach", "hangs", "print", "mm", "pixel", "tall", "code", "change", "keep", "about", "upright", "shaped", "expects"  # these don't mind where the arm is
             world |= {name: self.once_there(f) for name, f in world.items() if inspect.ismethod(f) and name not in here}
             self.ahead = []
             for f in self.moves.glob("*.py"):
@@ -1315,6 +1332,9 @@ class Robot:
         if self.hands.holding():  # what it holds is in the picture, too, and doesn't lie there
             x, y = eye.place(eye.pixel(self.hands.grasp(arm.read_arm(self.bus))[0]))
             found = [f for f in found if cv2.pointPolygonTest(cv2.boxPoints(box(f, 5)), (float(x), float(y)), False) < 0]
+        for f in found:
+            if (made := self.names.met.get(f["name"], {})).get("parts") and f["whole"]:  # somebody has said what such a thing is like, and knows that better than a look
+                f |= dict(zip(("long", "wide", "high"), sorted(made["size"], reverse=True)), parts=made["parts"])
         went = [*self.desk.went]
         self.desk.saw([f for f in found if OWN < np.hypot(f["x"], f["y"]) < FAR], bare, eye)
         if went != [*self.desk.went]:
@@ -1371,7 +1391,7 @@ class Robot:
     def glance(self, pictures=True):
         """What it believes and does, and the newest pictures with that drawn on them. For another thread: it asks neither the servos nor the arm's own maths."""
         when, self.glanced = self.taken(), time.time()
-        said = dict(orders=self.orders, stopped=self.halted, desk=self.desk.text(), learnt=self.notebook(), holds=(" and ".join((t["name"] or "something") + ", upright on the desk" * bool(t.get("up")) for t in self.desk.held) or "something") * bool(self.hands.held), said=[*self.said])
+        said = dict(orders=self.orders, stopped=self.halted, desk=self.desk.text(), learnt=self.notebook(), holds=(" and ".join((t["name"] or "something") + ", upright on the desk" * bool(t.get("up")) for t in self.desk.held) or "something") * bool(self.hands.held), said=[*self.said], claims=[*self.claims])
         if not pictures:
             return [json.dumps(said)]
         q, self.seer.offsets = min([*self.past], key=lambda p: abs(p[0] - when))[1], self.hands.kin.offsets
@@ -1472,10 +1492,12 @@ class Robot:
     def jaws(self, mm, gently=False, thin=False):
         self.begin("open the jaws" if mm else "close the jaws")
         if mm:
+            there = None
             if self.hands.holding():  # any less wouldn't let go of it
-                mm = max(mm, min(self.hands.width() + 6, WIDEST))
+                mm, there = max(mm, min(self.hands.width() + 6, WIDEST)), self.gripped()
             self.hands.run(self.hands.jaw(mm))
             self.hands.held = None
+            self.let_go_of(there)
             return mm
         self.hands.held or self.cool(grip=True)
         self.hands.run(self.hands.clamp(gently, thin))
@@ -1485,6 +1507,7 @@ class Robot:
         if self.hands.thin:
             self.say(f"jaws: they read {held.wide:.1f} mm. They can't feel whether they have hold of anything that thin")
             return 0
+        self.closed_on()
         x, y, z = self.hands.grasp(arm.read_arm(self.bus))[0]
         what, so_far = "something", ""
         if name := self.names.by_hand(x, y, held.turn, held.wide, z - self.hands.high(x, y)):
@@ -1493,6 +1516,58 @@ class Robot:
             what, so_far = f"the {name} where it is", f". It has held {sum(grips)} of {len(grips)} times so far"
         self.say(f"jaws: holding {what} about {held.wide:.0f} mm wide{so_far}")
         return round(held.wide)
+
+    def closed_on(self):
+        """What lay between the jaws goes where the hand goes from now on."""
+        self.desk.takes(*self.gripped(self.hands.taken), self.hands.held.wide)
+        if taken := [t["name"] for t in self.desk.things.values() if t.get("inhand") and t["name"]]:
+            self.expects(f"The hand has the {' and the '.join(taken)} between its two fingertips.")
+
+    def let_go_of(self, there):
+        """What they held is where the hand was then, see gripped(), and so one can say what should be so now."""
+        for t in self.desk.leaves(*there) if there else ():
+            cup = next((c for c in self.desk.things.values() if c.get("open") and np.hypot(c["x"] - t["x"], c["y"] - t["y"]) < c["wide"] / 2), None)
+            if not cup and not t.get("stands"):
+                continue
+            self.expects(f"The {t['name'] or 'thing'} that the hand has just let go of " + (f"is inside the {cup['name']}, not beside it." if cup else "stands by itself, upright, at the red ring."), (t["x"], t["y"]))
+
+    def expects(self, claim, at=None):
+        """Has brain.py's quick eyes look whether that is so in a moment, while the arm goes on. If it isn't, the brain hears of it at once."""
+        self.claims.append(dict(n=(self.claims[-1]["n"] if self.claims else 0) + 1, when=time.time(), claim=claim, at=at, waits=False))
+
+    def sees(self, claim, at=None):
+        """Whether that is so in the pictures from now, by the same eyes. The arm waits for the answer. None if nobody can say."""
+        self.arrive()
+        self.expects(claim, at)
+        self.claims[-1]["waits"], until = True, time.monotonic() + 6
+        while (n := self.claims[-1]["n"]) not in self.answers and time.monotonic() < until and time.time() - self.glanced < 3:
+            self.wait(.05)
+        ok, words = self.answers.get(n, (None, "nobody has answered"))
+        self.say(f"sees: {words}")
+        return ok
+
+    def sights(self, at=None):
+        """The newest picture of each camera as it is, for those eyes, and the fingertips from near. at: a place on the desk, with a red ring around it."""
+        when = self.taken()
+        self.seer.offsets = self.hands.kin.offsets
+        tip = self.seer.fk(min([*self.past], key=lambda p: abs(p[0] - when))[1])[0].copy()
+        wrist = eyes.carried(self.sits, tip, self.seer.d.xmat[self.seer.gripper].reshape(3, 3).copy(), self.eye.desk)
+        out = {}
+        for what, im, eye in zip(("above", "wrist", "side"), self.shots(), (self.eye, wrist, self.side_eye)):
+            if im is None:
+                continue
+            if what == "side" and eye:
+                out["close"] = eyes.close_up(im, eye, tip)
+            if at and eye and (np.r_[at, 0] - eye.at) @ eye.R[:, 2] > 30:
+                im, a = im.copy(), np.linspace(0, 2 * np.pi, 24)
+                cv2.polylines(im, [np.int32(np.clip(eye.pixel(np.c_[at[0] + 24 * np.cos(a), at[1] + 24 * np.sin(a), 0 * a + self.hands.high(*at)]), -4000, 4000))], True, (0, 0, 255), 2)
+            out[what] = cv2.resize(im, (768, 432), interpolation=cv2.INTER_AREA)
+        return [json.dumps([k for k, im in out.items() if im is not None]), *[jpeg(im, 80) for im in out.values() if im is not None]]
+
+    def gripped(self, q=None):
+        """Where the middle between the closed jaws is (mm), how the gripper is turned, and how high the desk is there. q: at those joint angles, like hands.taken."""
+        p, turn = self.hands.grasp(arm.read_arm(self.bus) if q is None else q)
+        return p, turn.as_matrix(), self.hands.high(*p[:2])
 
     def feel(self, x, y, z, tilt=0, roll=-90):
         self.aim("feel its way there", self.pixel(x, y, z))
@@ -1674,13 +1749,18 @@ class Robot:
         if skill != "stand":
             self.cool(grip=True)
         self.begin("set it down by reflex" if skill == "stand" else "grip it by reflex")
+        there = self.gripped() if self.hands.holding() else None
         while bool(self.hands.holding()) == (skill == "stand"):
             try:
                 self.hands.run(alongside(self.small.do(skill, self.say, [thing[side] for side in self.small.sizes]), self.mind(None, None, -np.inf)))
                 break
             except Upset as why:  # it goes on from there
                 self.upset(why)
-        return round(self.hands.width()) if self.hands.holding() else 0
+        if self.hands.holding():
+            there or self.closed_on()
+            return round(self.hands.width())
+        self.let_go_of(there)
+        return 0
 
     def miss(self, a, b, to=None):
         self.aim("miss", a, b)
@@ -1735,6 +1815,21 @@ def serve(robot, pool):
         async def glance(pictures: bool = True):
             """For brain.py, at any time, also while a program runs: what the arm believes and does, and the newest pictures with that drawn on them."""
             return robot.glance(pictures)
+
+        @mcp.tool()
+        async def belief():
+            """For brain.py, at any time: all that the arm takes for true, for twin.py to make a copy of the desk."""
+            return robot.belief()
+
+        @mcp.tool()
+        async def sights(at: list[float] | None = None):
+            """For brain.py's quick eyes, at any time: what they are, and the newest pictures as they are."""
+            return robot.sights(at)
+
+        @mcp.tool()
+        async def answer(n: int, ok: bool | None, words: str):
+            """For brain.py's quick eyes: whether claim number n is so."""
+            robot.answers[n] = ok, words
 
         @mcp.tool()
         async def replay():
