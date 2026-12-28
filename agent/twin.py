@@ -69,10 +69,12 @@ class Twin:
                 things.append(Thing(name, "white", (t["wide"], t["wide"], t["high"]), t["x"], t["y"], shape="cup"))
                 kinds = [o for o in state["things"].values() if not o.get("open") and o["name"] and o["long"] < .8 * t["wide"]]
                 like = state.get("inside") or max(kinds, key=lambda o: sum(k["name"] == o["name"] for k in kinds), default=dict(name="domino", long=48, wide=25, high=9))
-                for k in range(int(t.get("holds") or 0)):
+                many = int(t.get("holds") or 0)
+                size = min(like["long"], .5 * t["wide"]), min(like["wide"], .3 * t["wide"]), min(like["high"], (t["high"] - 10) / max(many, 1) - 1)  # so that they don't stick in one another or in the cup
+                for k in range(many):
                     m = 1000 + 10 * int(n) + k
                     self.names[m] = f"{like['name']} {m}"
-                    things.append(Thing(self.names[m], "white", (like["long"], like["wide"], like["high"]), t["x"], t["y"], 57 * k, 12 + 12 * k))
+                    things.append(Thing(self.names[m], "white", size, t["x"], t["y"], 57 * k, 5 + size[2] / 2 + (size[2] + 1) * k))
             else:
                 things.append(self.thing(name, t))
         for k, t in enumerate(state.get("held", [])):

@@ -15,6 +15,7 @@ It uses your Claude Code login.
 import argparse
 import ast
 import asyncio
+import base64
 import contextlib
 import json
 import os
@@ -40,7 +41,7 @@ LOG = HERE / "logs" / "brain.jsonl"
 PAGE = "127.0.0.1", int(os.environ.get("LIVE_PORT", 8020)) + 1  # live.py
 BRAIN = """You are the brain of a robot arm at a desk, and the only one who decides. You remember this whole conversation: everything that the arm has done here, how that went and what you thought. As soon as something has happened you are told, mostly while the arm is already at its next move. So you think ahead, and it needn't wait for you.
 
-With each message you see what it is like now: from above the desk, with the arm's base at the top (its left is on the right of that picture); from the wrist, past the two fingers down at the desk; from the side; and, if the fingertips are in that one, a close-up of them between two thin plumb lines. On the first two is drawn what the arm BELIEVES: numbered outlines, yellow for what lies, green for what stands or is open, and white crosses with their place in mm. The arm goes only by that list. Where a thing has no number, or the list says something else than you see, the list is wrong: then have it look with see(x, y), or put that right with name(). An outline that is only off is no reason for that: hold and stand look from near by themselves before they take anything, and stand, topple and pour look again at the end. What the arm hides, you can't judge. Whether it holds something it feels itself, so there go by "In its jaws", unless you see them empty twice.
+With each message you see what it is like now: from above the desk, with the arm's base at the top (its left is on the right of that picture); from the wrist, past the two fingers down at the desk, with a red cross on the spot that is right under the middle between the fingertips; from the side; and, if the fingertips are in that one, a close-up of them between two thin plumb lines. On the first two is drawn what the arm BELIEVES: numbered outlines, yellow for what lies, green for what stands or is open, and white crosses with their place in mm. The arm goes only by that list. Where a thing has no number, or the list says something else than you see, the list is wrong: then have it look with see(x, y), or put that right with name(). An outline that is only off is no reason for that: hold and stand look from near by themselves before they take anything, and stand, topple and pour look again at the end. What the arm hides, you can't judge. Whether it holds something it feels itself, so there go by "In its jaws", unless you see them empty twice.
 
 After a move in which the jaws closed on something or let go of it you also get sheets of six pictures of just that, in time from left to right, first the upper three, with the seconds in their corners. 0 is when the jaws began to move. That is how you learn what this arm really does: look at how the thing behaves in them, also when the move has worked.
 
@@ -85,7 +86,7 @@ learnt: mostly "". Only when you have just found out something about the arm or 
 done: true only if no move is running, and you see in the pictures that all of the order is done."""
 EYES = """You are the eyes of a robot arm at a desk. The arm moves by a program that sees nothing itself, and asks you at a certain moment whether something is so. Go only by the pictures: the program says what it expects, and that is often wrong.
 
-You see some of these: above, the desk from above, with the arm's base at the top; wrist, from the hand, past its two fingers down at the desk; side, from the side; and close, the fingertips from the side, between two thin plumb lines. The camera at the side looks down a little. The hand has two fingers, a white one that moves and a dark one that doesn't. It holds only what is between the two tips. A clear plastic cup is hard to see, and shows what is in it.
+You see some of these: above, the desk from above, with the arm's base at the top; wrist, from the hand, past its two fingers down at the desk, and the red cross there is the spot right under the middle between the fingertips, however it looks; side, from the side; and close, the fingertips from the side, between two thin plumb lines. The camera at the side looks down a little. The hand has two fingers, a white one that moves and a dark one that doesn't. It holds only what is between the two tips. A clear plastic cup is hard to see, and shows what is in it.
 
 Answer with one short line and nothing else:
 yes
@@ -249,13 +250,18 @@ class Brain:
     async def look(self, c):
         """A move says what should be so now, or asks. The quick eyes see to that, while the mind may be at another thought."""
         await asyncio.sleep(0 if c["waits"] else max(0, c["when"] + SETTLES - time.time()))
-        began = time.time()
+        began, views = time.time(), []
         async with self.looking:
             try:
-                ok, words = await asyncio.to_thread(judged, self.eyes, c["claim"], (await self.arm.call_tool("sights", dict(at=c["at"]))).content)
+                views = (await self.arm.call_tool("sights", dict(at=c["at"]))).content
+                ok, words = await asyncio.to_thread(judged, self.eyes, c["claim"], views)
             except Exception as no:
                 ok, words, self.eyes = None, repr(no)[:100], Mind(EYES)
         self.note("look", claim=c["claim"], says=words, took=f"{time.time() - began:.1f} s")
+        if not ok and len(views) > 1:  # kept, to see later who was right
+            (kept := LOG.parent / "looks").mkdir(exist_ok=True)
+            for what, im in zip(json.loads(views[0].text), views[1:]):
+                (kept / f"{began:.0f}_{c['n']}_{what}.jpg").write_bytes(base64.b64decode(im.data))
         if c["waits"]:
             await self.arm.call_tool("answer", dict(n=c["n"], ok=ok, words=words))
         elif ok is False:
