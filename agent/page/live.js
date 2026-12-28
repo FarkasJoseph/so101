@@ -339,15 +339,21 @@ function thought(b) {
   fill($("#said"), b.heard, ([at, words]) => bar(at, undefined, { textContent: `“${words}”` }));
   fill($("#thoughts"), b.thoughts, ({ began, ended, sees, why, ok, wrote }) => bar(began, ended, { className: !ended ? "now" : ok ? "" : "no", textContent: wrote && "✎", title: lines(ended && `thought for ${secs(ended - began)}`, sees, why, wrote && `into the notebook: ${wrote}`) }));
   fill($("#did"), b.moves, move => bar(move.began, move.ended, { className: move.how || "now", title: all(move) }, make("span", { textContent: move.does })));
-  fill($("#looks"), b.eyes, ([began, ended, title]) => bar(began, ended, { title }));
+  const { dreams = [], checks = [] } = b, open = dreams.filter(dream => !dream.ended);  // a live.py from before that has none
+  fill($("#looks"), [...b.eyes, ...checks.map(check => [check.began, check.ended, all(check), check.how])], ([began, ended, title, className = ""]) => bar(began, ended, { title, className }));
   fill($("#reflex"), b.reflex, ([began, ended, title]) => bar(began, ended, { title }));
   fill($("#then"), b.next, ([textContent]) => make("li", { textContent }));
-  fill($("#past"), b.moves.filter(move => move.ended && (move.note || !move.program.startsWith("see("))).reverse(), move => make("li", { className: move.how, title: all(move) }, move.does, ...move.note ? [make("small", { textContent: move.note })] : []));
+  put($("#dreamt span"), open.length ? `the brain imagines ${open.length} program${open.length > 1 ? "s" : ""}` : "the brain imagined");
+  lasting(open[0]?.began ?? Math.max(0, ...dreams.map(dream => dream.ended)), 0, $("#dreamt time")).className = open.length ? "now" : "ago";
+  fill($("#dreams"), dreams.slice(-4), dream => make("li", { className: dream.how, title: all(dream) }, make("b", { textContent: dream.which }), dream.ended ? dream.note : make("i", { textContent: dream.does })));
+  const past = [...checks.slice(-4), ...b.moves.filter(move => move.ended && (move.note || !move.program.startsWith("see(")))].reverse().sort((one, other) => other.ended - one.ended);
+  fill($("#past"), past, move => make("li", { className: move.how, title: all(move) }, move.does, ...move.note ? [make("small", { textContent: move.note })] : []));
 }
 function mind({ now, status: [which, , todo], state }) {
   if (!brain) return;
   const { works, done, over, moves, thoughts, next, instead, latest, sees, ok, why, began, ended } = brain, move = moves.at(-1), before = moves.at(-2), runs = move && !move.ended && (!over || state?.busy);
-  const thought = thoughts.at(-1), thinks = thought && !thought.ended, t = which !== "off" && (runs || thinks) ? now : Math.min(now, latest + 5);  // the strip stands still while nobody does anything
+  const dreams = brain.dreams?.some(dream => !dream.ended);
+  const thought = thoughts.at(-1), thinks = thought && !thought.ended, t = which !== "off" && (runs || thinks || dreams) ? now : Math.min(now, latest + 5);  // the strip stands still while nobody does anything
   for (const ol of ROWS) ol.style.transform = `translateX(${(zero - t) * SECOND}cqw)`;
   const [does, because, kind] = /off|lost|bumped/.test(which) ? [which === "bumped" ? "Stopped" : "Offline", todo || "The arm's server isn't running", "no"]
     : which === "stopped" ? ["Stopped", "Nothing moves until you say something", "no"]
@@ -356,7 +362,7 @@ function mind({ now, status: [which, , todo], state }) {
     : done ? ["Done", `${moves.filter(move => move.began >= began).length} moves in ${secs(ended - began)}`, "yes"]
     : over ? ["Ended", "brain.py isn't running any more", ""]
     : !works ? ["Waits for you", "Hold F8 and say what it should do, or write it below", ""]
-    : move?.how === "failed" ? [`✕ ${move.does}`, `That didn't work: ${move.note}`, "no"] : ["Waits", "The brain is choosing the next move", ""];
+    : move?.how === "failed" ? [`✕ ${move.does}`, `That didn't work: ${move.note}`, "no"] : ["Waits", dreams ? "First the brain imagines how that would go" : "The brain is choosing the next move", ""];
   put($("#does"), does), $("#does").className = kind, put($("#why"), because);
   put($("#else"), kind === "now" && instead.length ? `if that fails: ${small(instead.join(", then "))}` : "");
   const hand = kind === "now" && brain.reflex.at(-1)?.[1] === null;

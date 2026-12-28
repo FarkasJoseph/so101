@@ -292,9 +292,21 @@ def reason(came):
         return "that is out of its reach"
     if re.match("(?!Runtime)[A-Z][a-z]+Error", last):
         return "a slip in the program"
-    last = re.sub(r"""^(RuntimeError\(["'])?(\w+: )?""", "", last).replace("what lies at", "it at")
+    last = re.sub(r"""^(\w+\(["'])?(\w+: )?""", "", last).replace("what lies at", "it at")
     last = re.sub(r" at \([^)]*\), so near", " so near", last)
     return re.split(r"\. | at \(|: lay\(|, (?:so|or|and)\b|[\"']\)", last)[0]
+
+
+def verdict(came):
+    """How a program went in brain.py's imagination, as (a line, whether that is bad): what went wrong there last, or else what has become of the thing that it moved last."""
+    lines = [re.sub(r"^([\d.]+ s|It said): ", "", line) for line in came.split(" / ")]
+    if wrong := [line for line in lines if re.search(r"slips out|ran into|ended there|^Line \d+: ", line)]:
+        return reason(wrong[-1]), True
+    moved = re.findall(r"[\d.]+ s: (?:the jaws have |they have let go of )?(.*?\d)\b", came)
+    if not moved:
+        return "nothing has moved" if came.startswith("At the end:") else "it couldn't imagine that", False
+    end = re.search(rf" / {re.escape(moved[-1])}: ([^,/]*)", came)  # a long one is cut off before that
+    return re.sub(r" [12]\d{3}\b", "", f"{moved[-1]} {end[1] if end else 'has moved'}" + ", after it tipped over" * ("tips over" in came)), False  # those numbers are only the copy's own
 
 
 def gist(got):
@@ -544,9 +556,10 @@ class Story:
         present move fails, as (move, why)."""
         what, at = e["what"], e["at"]
         if what == "begin" or not self.brain:
-            self.brain = dict(works=False, done=False, began=0, ended=0, sees="", ok=True, why="", heard=[], thoughts=[], moves=[], eyes=[], reflex=[])
+            self.brain = dict(works=False, done=False, began=0, ended=0, sees="", ok=True, why="", heard=[], thoughts=[], moves=[], eyes=[], reflex=[], dreams=[], checks=[])
         b = self.brain
-        b |= dict(over=what == "end", latest=at, next=[[self.does(move), move] for move, _ in then], instead=[self.does(move) for move, _ in instead], why=self.worded(then[0][1]) if then else b["why"])
+        b |= dict(over=what == "end", latest=at, next=[[self.does(move), move] for move, _ in then], instead=[self.does(move) for move, _ in instead], why=self.worded(then[0][1]) if then else b["why"],
+                  dreams=[d for d in b["dreams"] if at - (d["ended"] or at) < 60])
         thought, move = (b["thoughts"] or [{}])[-1], (b["moves"] or [{}])[-1]
         if what in ("asked", "think", "lost", "end") and not thought.get("ended"):
             thought["ended"] = at
@@ -577,11 +590,26 @@ class Story:
             how, _, came = e["came"].partition(": ")
             how = "worked" if how == "worked" else "stopped" if "Somebody stopped" in came else "failed" if how == "FAILED" else "broken"
             move |= dict(ended=at, came=came, how=how, note=dict(worked="", stopped="somebody stopped it").get(how, move.get("note") or reason(came)))
+        elif what == "idea":
+            if e["which"] == "A":  # a new round: what came of the last one is out of date
+                b["dreams"] = [d for d in b["dreams"] if not d["ended"]]
+            b["dreams"].append(dict(which=e["which"], does=plain(e["program"].replace(" / ", "\n"), {}, self.called), program=e["program"], began=at, ended=None, how="", note="", came=""))
+        elif what == "dream":
+            dream = next((d for d in b["dreams"] if not d["ended"] and e["which"] == f"program {d['which']}"), None)
+            if not dream:  # there was no idea before it: that is what the arm has just begun. Of those only the newest counts
+                dream = dict(which="its own move:", program="")
+                b["dreams"] = [*[d for d in b["dreams"] if d["which"] != dream["which"]], dream]
+            note, bad = verdict(e["came"])
+            dream |= dict(ended=at, note=note, how="no" if bad else "", came=e["came"])
+        elif what == "look":  # the quick eyes, as if that was a move
+            how, note = dict(yes=("worked", ""), no=("failed", e["says"]), hidden=("unsure", "no picture shows that")).get(re.match(r"\w*", e["says"])[0].lower(), ("unsure", "they couldn't look"))
+            claim = re.sub(" that the hand has just let go of|, at the red ring", "", e["claim"])
+            b["checks"] = [*b["checks"][-39:], dict(does=claim, program=e["claim"], why=f"The quick eyes: {e['says']}", began=at - float(e["took"].split()[0]), ended=at, how=f"{how} eyes", note=note, came="")]
         elif what == "halt":
             b |= dict(works=False, why="")
             self.add("state", "somebody stopped it")
         elif what == "end" or e.get("done"):
-            b |= dict(works=False, done=b["done"] or e.get("done", False), ended=b["ended"] if b["done"] else at)
+            b |= dict(works=False, done=b["done"] or e.get("done", False), ended=b["ended"] if b["done"] else at, dreams=[])
         self.thoughts = json.dumps(dict(brain=b))
 
     def helped(self, s):

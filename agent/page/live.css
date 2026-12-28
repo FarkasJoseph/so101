@@ -165,7 +165,7 @@ body:not(.brain) :is(#strip, #mind, #past), .brain :is(#layers, #how) { display:
 .brain aside { grid-template-columns: min(66% - 16px, (100dvh - 480px) * 8 / 9 - 16px) 0 minmax(0, 1fr); }  /* the pictures leave 430 px for the words */
 #mind { grid-row: 4; align-self: stretch; padding: 4px; overflow: hidden auto; }
 #mind h2 { display: flex; gap: 14px; align-items: baseline; min-height: 26px; white-space: nowrap; font-size: 15px; font-weight: 400; color: var(--dim); }
-#mind p + h2 { margin-top: 2.4dvh; }
+#mind :is(p, #dreamt) + h2, #dreamt { margin-top: 2.4dvh; }
 #mind h2 time { margin-left: auto; font-size: 17px; }
 #mind p { overflow-wrap: anywhere; }
 #mind :is(p:empty, h2:has(+ :is(p, ol):empty)) { display: none; }
@@ -183,10 +183,19 @@ body:not(.brain) :is(#strip, #mind, #past), .brain :is(#layers, #how) { display:
 :is(#mind .no, #last) { color: var(--no); }
 #mind #last.reflex { color: #b795f0; }
 #next s { margin-left: 14px; color: var(--dim); animation: gone 5s forwards; }  /* it has changed its mind */
+#dreamt:has(ol:empty) { display: none; }
+#dreamt:has(~ #next:not(:empty)) { float: right; width: 48%; margin-left: 16px; }  /* beside the plan, or in its place */
+#dreamt .ago::after { content: " ago"; }
+#dreams li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; line-height: 21px; }
+#dreams b { display: inline-block; min-width: 18px; margin-right: 4px; font-weight: 400; color: var(--mid); }
+#dreams i { font-style: normal; color: var(--dim); }
 @keyframes gone { 60% { opacity: 1; } to { opacity: 0; } }
 #past { grid-area: 1 / 3 / 3 / 4; align-self: stretch; contain: size; overflow: auto; mask: linear-gradient(#000 calc(100% - 40px), transparent); line-height: 1.35; color: var(--mid); }
 #past li { display: grid; grid-template-columns: 22px minmax(0, 1fr); padding: 4px 0; }
 #past small { grid-column: 2; font-size: 14px; color: var(--no); }
+#past .eyes { font-size: 14px; color: #6fa8cf; }  /* what the quick eyes have checked */
+#past .unsure::before { content: "?"; }
+#past .unsure small { color: var(--dim); }
 #low[hidden] ~ #mind { grid-row: 1; }  /* a simulated arm has only the camera above the desk */
 #low[hidden] ~ #past { grid-area: 4 / 1 / 5 / 4; }
 :is(#past, #did) .worked::before { content: "✓"; color: var(--go); }
@@ -227,6 +236,7 @@ body:not(.brain) :is(#strip, #mind, #past), .brain :is(#layers, #how) { display:
 #reflex { top: 101px; }
 :is(#looks, #reflex) li { height: 10px; border-radius: 4px; background: #6fa8cf; }
 #reflex li { background: #b795f0; }
+#looks .failed { background: var(--no); }
 #did li { container-type: inline-size; display: flex; }
 #did li::before { margin-left: 8px; }
 #did span, #then li { padding: 0 8px; }
@@ -279,7 +289,7 @@ body:not(.brain) :is(#strip, #mind, #past), .brain :is(#layers, #how) { display:
   #low { position: absolute; top: 8px; right: 8px; width: 30vw; box-shadow: 0 0 0 2px var(--back); }
   #low:has(i:not(:empty)), #side { display: none; }
   #twin { position: absolute; }
-  #layers, #map, #how, #more, #strip, #past, #mind :is(h2, #next, #else) { display: none; }
+  #layers, #map, #how, #more, #strip, #past, #mind :is(h2, #next, #else, #dreamt) { display: none; }
   #mind { padding: 0 10px; }
   #mind #sees { min-height: 0; }
   main { order: 1; }  /* below what the brain is at */
