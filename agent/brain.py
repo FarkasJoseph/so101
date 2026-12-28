@@ -34,6 +34,8 @@ from pathlib import Path
 
 from mcp.client import Client
 
+import learn
+
 HERE = Path(__file__).parent
 EVERY = 5  # s: while a move takes longer than that and nothing else happens, it has another look at it
 SETTLES = .9  # s after the jaws have moved, until one sees what has come of it
@@ -152,7 +154,7 @@ class Imagination:
 
     def another(self):
         self.waiting.put(subprocess.Popen([sys.executable, str(HERE / "twin.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
-                                          env=os.environ | dict(CUDA_VISIBLE_DEVICES="", PYTHONUTF8="1"), creationflags=getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)))
+                                          env=os.environ | dict(CUDA_VISIBLE_DEVICES="", PYTHONUTF8="1", OPENBLAS_NUM_THREADS="1"), creationflags=getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)))
 
     def run(self, belief, program):
         """What would come of that program: {story, ends, said, sheet} or {error}."""
@@ -190,8 +192,8 @@ def moves_in(said):
 
 
 class Brain:
-    def __init__(self, arm, wake, stay=False, aloud=None, port=8013):
-        """wake(): a new Mind."""
+    def __init__(self, arm, wake, stay=False, aloud=None, port=8013, grown=None):
+        """wake(): a new Mind. grown: if a list, it makes moves of what it has worked out, once a job is over, and puts them in there for the next Mind: see learn.py."""
         self.arm, self.wake, self.mind, self.stay, self.aloud, self.began = arm, wake, wake(), stay, aloud, time.time()
         self.imagination, self.dreams, self.dreamt = Imagination(), set(), set()  # what it is imagining right now, and all programs that it has imagined
         self.story, self.told, self.sheets = [], 0, []  # all that has happened, in words, how much of that the mind has been told, and the pictures of what it hasn't
@@ -199,6 +201,7 @@ class Brain:
         self.heard, self.stopped, self.done, self.over = 0, False, False, False  # when the person has last said something, whether they have stopped the arm and said nothing since, whether all is done, and whether nothing comes after that
         self.eyes, self.looking, self.looked = Mind(EYES), asyncio.Lock(), 0  # quick ones, that only see, one question at a time, and the last claim that they have been asked about
         self.port, self.page = port, socket.socket(socket.AF_INET, socket.SOCK_DGRAM)  # of the arm's server, and the way to the arm's page
+        self.grown, self.programs = grown, []  # the moves of this job, each with what the arm believed when it began
         self.news, self.valid, self.begun = asyncio.Event(), 0, []  # answers to what was asked before valid count no more. begun: all moves so far
         self.spoke, self.echo = (0, ""), 0  # when it has last said what, and when the microphone has last caught that
         self.enough, self.tidying, self.idle = False, None, 1  # whether the mind itself has the present move broken off, the notebook's tidying, that nobody waits for, and after how many s it last looked again with nothing to do
@@ -325,7 +328,8 @@ class Brain:
                 self.enough = True
                 await self.arm.call_tool("enough", {})
             if self.done:
-                self.tidying = asyncio.create_task(self.tidy(self.mind))
+                self.tidying = asyncio.create_task(self.tidy(self.mind, self.programs))
+                self.programs = []
                 if self.stay:  # a new one, with room for the next job, that knows in words what has been so far
                     self.mind = self.wake()
                     await self.ask()
@@ -382,14 +386,18 @@ class Brain:
             self.tell("(That was no JSON.)")
         return said
 
-    async def tidy(self, mind):
-        """After the job it goes through its notebook once more."""
+    async def tidy(self, mind, programs):
+        """After the job it goes through its notebook once more, and practises what is worth it for as long as nobody wants anything."""
         try:
             notes = (await self.arm.call_tool("learnt", dict(write=[], strike=[]))).content[0].text
             said = answer_in(await asyncio.to_thread(mind.ask, TIDY.format(notes or "(nothing yet)")))
             if said and (said["write"] or said["strike"]):
                 await self.arm.call_tool("learnt", dict(write=said["write"], strike=said["strike"]))
                 self.note("notes", strike=f"strikes {said['strike']}", write="".join(f"\n        + {line}" for line in said["write"]))
+            if self.grown is not None and any("reach(" in program or "jaws(" in program for program, _ in programs) and (
+                    move := await asyncio.to_thread(learn.learn, mind.ask, self.imagination.run, programs, lambda line: self.note("grow", line=line), lambda: not self.done or bool(self.now))):
+                self.grown.append(words := (await self.arm.call_tool("practised", dict(code=move[0], worked=move[1], desks=move[2]))).content[0].text)
+                self.tell(f"(While nobody wanted anything you have worked out a move, and practised it in your imagination. From now on you have it: {words})")
         except Exception as no:
             self.note("lost", why=repr(no)[:200])
         mind.end()
@@ -403,6 +411,7 @@ class Brain:
             return self.tell(f"{move} isn't Python: {no}")
         self.now, self.since, self.enough = move, time.time(), False
         self.begun.append(move)
+        self.programs.append((move, json.loads((await self.arm.call_tool("belief", {})).content[0].text)))
         self.note("move", move=move.replace("\n", " / "), why=why)
         self.tell(f"The arm begins {move}")
         if move not in self.dreamt and len(move) > 60 and any(small in move for small in ("reach(", "jaws(", "stroke(")):  # one of its own: the copy is faster than the arm, so it may still help
@@ -461,14 +470,16 @@ async def main():
     ap.add_argument("--port", type=int, default=8013)
     ap.add_argument("--model", default="opus")
     ap.add_argument("--effort", default="low", help="how long it thinks: low, medium or high")
+    ap.add_argument("--learn", action="store_true", help="after a job, make moves of what it has worked out in it, and practise them in the copy of the desk")
     ap.add_argument("--most", type=float, default=900, help="s after which it ends in any case, unless it stays")
     args = ap.parse_args()
     async with Client(f"http://127.0.0.1:{args.port}/mcp", read_timeout_seconds=600) as arm:
         moves = (await arm.call_tool("moves", {})).content[0].text
         notes = (await arm.call_tool("learnt", dict(write=[], strike=[]))).content[0].text
-        system = BRAIN.replace("MOVES", moves).replace("KNOWN", args.known).replace("NOTEBOOK", notes or "(still empty)")
+        grown = []
+        system = lambda: BRAIN.replace("MOVES", "\n".join([moves, *grown])).replace("KNOWN", args.known).replace("NOTEBOOK", notes or "(still empty)")
         LOG.parent.mkdir(exist_ok=True)
-        brain = Brain(arm, lambda: Mind(system, args.model, args.effort), args.stay, voice() if args.aloud else None, args.port)
+        brain = Brain(arm, lambda: Mind(system(), args.model, args.effort), args.stay, voice() if args.aloud else None, args.port, grown if args.learn else None)
         if args.order:
             await arm.call_tool("order", dict(words=args.order))  # that also ends an old stop
         await brain.go(args.most)

@@ -60,7 +60,8 @@ pretend.calibrate = calibrated
 
 class Twin:
     def __init__(self, state):
-        """state: what the server's belief() says. inside: what the cup holds, if that is something else than most of the desk's things."""
+        """state: what the server's belief() says. inside: what the cup holds, if that is something else than most of the desk's things. For learn.py also off: by how much the list
+        is wrong about each thing (mm, mm, deg), smooth and heavy: how rough and how heavy all of it is, 1 for the usual, and skill: {name: source} of a move that is to be tried."""
         self.names, things = {}, []
         for n, t in state["things"].items():
             name = f"{t['name'] or 'thing'} {n}"
@@ -87,13 +88,25 @@ class Twin:
         self.eye = eyes.Eye(table.calibrated()[0], [0, 0, 0], r.eye.size)  # the camera above the desk as it really stands in the copy. r.eye is what the arm makes of it, see there()
         self.kin.lo[0], self.kin.hi[0], self.kin.lo[4], self.kin.hi[4] = -110, 65, -135, 50
         self.truth = {n: t for n, t in state["things"].items()}
+        self.called = {n: n for n in self.names}  # by which number the list has it now: what the arm lets go of gets a new one
+        r.known = self.true
         r.survey, r.leans, r.ring, r.closer, r.outlines, r.outline = self.survey, self.leans, self.ring, self.closer, self.outlines, lambda name, at=None, wrist=False: self.outlines(name, at=at)[0]
         r.named, r.learnt, r.tall, r.notebook = lambda *a: None, lambda *a: False, lambda *a: 0, lambda *a, **k: ""
         r.shaped, r.expects, r.sees = lambda *a: None, lambda *a: None, lambda *a: r.say("sees: in your imagination that always says yes") or True
         r.names.wake, r.names.by_hand = lambda: None, lambda *a: None
         r.desk.went.extend(state.get("went", []))
         r.defined, r.worked_out = dict(state.get("defined", {})), dict(state.get("known", {}))
+        for name, code in state.get("skill", {}).items():
+            (r.moves / f"{name}.py").write_text(code, "utf-8")
         m, d = self.bus.m, self.bus.d
+        for name in self.names.values():
+            for g in np.flatnonzero(m.geom_bodyid == self.bus.at[name]):
+                m.geom_friction[g, 0] *= state.get("smooth", 1)
+            m.body_mass[self.bus.at[name]] *= state.get("heavy", 1)
+            m.body_inertia[self.bus.at[name]] *= state.get("heavy", 1)
+        q = d.qpos.copy()
+        mujoco.mj_setConst(m, d)
+        d.qpos[:] = q
         for n, t in state["things"].items():
             if not t.get("open") and not t.get("inhand"):
                 turn, up = solid(t)
@@ -170,6 +183,15 @@ class Twin:
         flat = abs(R[2, 2]) > .7
         return t | dict(turn=float(np.degrees(np.arctan2(R[1, 0], R[0, 0]))), long=long, wide=wide if flat else high, high=high if flat else wide)
 
+    def true(self):
+        """How all of it really is, once it lies still, by the numbers that the list has now and those from the beginning. For Robot.kept()."""
+        self.bus.clock.sleep(.5)
+        touch, out = self.touched(), {}
+        for n in self.names:
+            t = self.known(n) | dict(held={"fixed finger", "moving finger"} <= touch.get(n, set()))
+            out |= {n: t, self.called[n]: t} | ({"held": t} if t["held"] else {})
+        return out
+
     def touched(self):
         """{number: what touches it: the fingers, the arm, or another number}"""
         d, m, out = self.bus.d, self.bus.m, {}
@@ -187,22 +209,27 @@ class Twin:
         self.bus.clock.think(.5 if wrist else 2.5)
         cups = {n: self.pose(n)[0] for n in self.names if self.bus.named[self.names[n]].shape == "cup"}
         holds = dict.fromkeys(cups, 0)
+        for k in [k for k in r.desk.things if k not in self.called.values()]:  # let go of since
+            near = min((n for n, name in self.names.items() if self.called[n] not in r.desk.things and pretend.kind(name) == r.desk.things[k]["name"]),
+                       key=lambda n: np.hypot(*np.subtract(self.listed(self.pose(n)[0]), (r.desk.things[k]["x"], r.desk.things[k]["y"]))), default=None)
+            if near is not None:
+                self.called[near] = k
         for n, name in self.names.items():
             if n in cups:
                 x, y = self.listed(self.pose(n)[0])
                 long, _, high = self.bus.named[name].size
-                r.desk.things[n] = dict(r.desk.things.get(n, {}), name=pretend.kind(name), x=x, y=y, turn=0., long=long, wide=long, high=high, open=True, whole=True, sure=1.)
+                r.desk.things[self.called[n]] = dict(r.desk.things.get(self.called[n], {}), name=pretend.kind(name), x=x, y=y, turn=0., long=long, wide=long, high=high, open=True, whole=True, sure=1.)
                 continue
             p, _ = self.pose(n)
             inside = next((c for c, at in cups.items() if np.hypot(*(p - at)[:2]) < 42 and abs(p[2] - at[2]) < 45), None)
             if inside is not None:
                 holds[inside] += 1
             if inside is not None or {"fixed finger", "moving finger"} <= touch.get(n, set()) and r.hands.held or np.hypot(*p[:2]) > 450:
-                r.desk.things.pop(n, None)
+                r.desk.things.pop(self.called[n], None)
             else:
-                r.desk.things[n] = self.known(n)
+                r.desk.things[self.called[n]] = self.known(n)
         for c, k in holds.items():
-            r.desk.things[c]["holds"] = k
+            r.desk.things[self.called[c]]["holds"] = k
 
     def leans(self, wide, high, there=None):
         touch = self.touched()
@@ -247,7 +274,7 @@ class Twin:
         self.bus.clock.sleep(.6)  # until all lies still
         self.bus.watch = None
         said, told = [s for s in r.said], self.story(began)
-        return dict(said="\n".join(said)[-3000:], story=told[0], ends=self.end(), took=round(self.bus.t - began, 1)), self.sheet(began, told[1])
+        return dict(said="\n".join(said)[-3000:], trials=r.trials, story=told[0], ends=self.end(), took=round(self.bus.t - began, 1)), self.sheet(began, told[1])
 
     def story(self, began):
         """What happened to each thing, and at which moments that was."""

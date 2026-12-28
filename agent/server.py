@@ -45,6 +45,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE.parent / "labs"), str(HERE.parent / "
 import arm  # noqa: E402
 import eyes  # noqa: E402
 import grain  # noqa: E402
+import learn  # noqa: E402
 import skills.gripper  # noqa: E402
 from record import OPEN, Desk, box  # noqa: E402
 from hands import FINGER, OVER, PARK, SPEED, WIDEST, Bumped, Hands, Left, Refused, Stopped, alongside, turned  # noqa: E402
@@ -429,6 +430,7 @@ class Robot:
             self.names, self.looks, self.shape = Names(self.hands, bus if self.sim else None), ThreadPoolExecutor(1), Arm(kin)
         self.log = Path(args.log or HERE / "logs" / time.strftime("%Y-%m-%d_%H%M%S"))
         self.log.mkdir(parents=True, exist_ok=True)
+        self.trials = []  # of all kept moves that have run: (its name, whether it has done what it gives, whether that was so before)
         self.typist, self.program, self.defined, self.worked_out = None, "", {}, {}  # defined: what the programs so far have, as source. worked_out: their numbers and lists
         self.steps, self.facts = [[time.time(), "", []]], []  # for the live page: [since when, what it does, what it said about that], and [what it sees to, is it so]. None: nobody has looked
         self.then, self.wanted = "", False  # what it does next, and whether somebody waits for it to end its watching
@@ -1251,18 +1253,31 @@ class Robot:
                 return self.say(f"practice: it can handle the {name} now. It has held {sum(held)} of {len(held)} times")
         raise Refused(f"practice: it can't handle the {name} yet, it has held {sum(held)} of {len(held)} times")
 
+    def known(self):
+        """All that it takes for true about the things right now, by number, and what the jaws hold as "held"."""
+        held = {"held": self.desk.held[0] | dict(stands=bool(self.desk.held[0].get("up")))} if self.desk.held else {}
+        return {n: dict(t) for n, t in [*self.desk.things.items()]} | held
+
     def kept(self, skill):
-        """A move from an earlier program. For the live page it is a fact once it is through. Nobody has checked that, unless it looks at the desk at its end."""
+        """A move from an earlier program. For the live page it is a fact once it is through. Whether that is so it checks itself if the move says what it gives: see learn.py."""
+        needs, gives = learn.promises(skill.__doc__)
+
         @functools.wraps(skill)
         def run(*args, **kwargs):
-            facts, went = self.facts, False
+            facts, went, before = self.facts, False, self.known() if gives else {}
+            (given := inspect.signature(skill).bind(*args, **kwargs)).apply_defaults()
+            if needs and not learn.so(needs, given.arguments, before, before):
+                raise Refused(f"{skill.__name__}() isn't for that. It needs {needs}")
             try:
                 got = skill(*args, **kwargs)
                 went = got is not False
+                if gives and not (went := learn.so(gives, given.arguments, self.known(), before, got)):
+                    self.say(f"{skill.__name__}() should have given {gives}, and by the list that isn't so")
             except (Stopped, Left, ConnectionError):  # that says nothing about the move
                 went = None
                 raise
             finally:
+                self.trials.append((skill.__name__, went, bool(gives) and learn.so(gives, given.arguments, before, before)))
                 if went is not None and not self.sim:
                     tried(self.moves / f"{skill.__name__}.py", went)
             named = ", ".join(a for a in args if isinstance(a, str))
@@ -1940,11 +1955,21 @@ def serve(robot, pool):
             """For brain.py: adds lines to its notebook, and strikes those with these numbers."""
             return robot.notebook(write, strike)
 
+        @mcp.tool(name="practised")
+        async def grown(code: str, worked: int, desks: int):
+            """For brain.py: keeps a move that it has written and tried on imagined desks. Returns how it is offered from now on."""
+            file = robot.moves / f"{ast.parse(code).body[-1].name}.py"
+            store(file, code)
+            counts = file.parent.with_name("practised.json")
+            save(counts, (json.loads(counts.read_text("utf-8")) if counts.exists() else {}) | {file.stem: dict(worked=worked, desks=desks, date=time.strftime("%Y-%m-%d"), source=zlib.crc32(file.read_text("utf-8").encode()))})
+            return learn.moves(robot.moves, practised, file.stem)
+
         @mcp.tool()
         async def moves():
             """For brain.py: the short moves that act() has."""
-            return "\n".join(f"{f.name}({ast.unparse(f.args)}): {ast.get_docstring(f)}" for f in ast.parse((HERE / "acts.py").read_text("utf-8")).body
-                             if isinstance(f, ast.FunctionDef) and ast.get_docstring(f))
+            built_in = "\n".join(f"{f.name}({ast.unparse(f.args)}): {ast.get_docstring(f)}" for f in ast.parse((HERE / "acts.py").read_text("utf-8")).body
+                                 if isinstance(f, ast.FunctionDef) and ast.get_docstring(f))
+            return built_in + (f"\nAnd these you have worked out yourself on other days, and practised in your imagination:\n{own}" if (own := learn.moves(robot.moves, practised)) else "")
 
         @mcp.tool()
         async def order(words: str, at: float = 0):

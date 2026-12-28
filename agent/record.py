@@ -17,6 +17,12 @@ CLEAR = .25  # so much better has one way to rest to fit an outline than the oth
 YELLOW, GREEN = (0, 235, 255), (90, 255, 90)
 
 
+class Known(dict):
+    """A thing as the list has it. What that doesn't say is None."""
+    def __missing__(self, what):
+        return None
+
+
 def apart(a, b):
     return float(np.hypot(a["x"] - b["x"], a["y"] - b["y"]))
 
