@@ -171,6 +171,7 @@ class Hands:
         self.held, self.wide = None, 0  # or a Held, and how wide the last thing was that it held (mm)
         self.opening = False  # the jaws may still have hold of something thin then, like the rim of a cup
         self.thin = False  # they have shut on that. They can't feel it, so only the program knows
+        self.told = 0  # deg: the tilt that a program has asked for last
         self.trail, self.taken = deque(maxlen=12), None  # its readings of the last second, and those when the jaws shut
         self.home = PARK  # where park() goes
         self.low = -np.inf  # mm: how far down the tip has been since the last clear look at the desk
@@ -584,7 +585,7 @@ class Hands:
         if not self.grip.closed or wide < LEAST and not self.thin:
             self.held = None
         elif not self.held:
-            self.held, self.wide = Held(wide, self.jaws(read_arm(self.bus)), True, 0, max(0, 90 - self.kin.pitch(self.taken))), wide
+            self.held, self.wide = Held(wide, self.jaws(read_arm(self.bus)), True, 0, max(0, 90 - self.kin.pitch(self.taken) - self.told)), wide
         return self.held
 
     # --- the skills ---

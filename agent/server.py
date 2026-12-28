@@ -1571,7 +1571,7 @@ class Robot:
 
     def reach(self, x, y, z, tilt=0, roll=-90):
         self.aim(f"go to {z / 10:.0f} cm over the desk" + ", with the gripper level" * (tilt > 60), self.pixel(x, y, z))
-        wide = max(0, self.hands.width())
+        wide, self.hands.told = max(0, self.hands.width()), tilt
         q = self.hands.pose((x, y), z, self.hands.tilted((x, y), tilt, roll, wide), roll, wide)
         self.ahead += self.hands.path(self.ahead[-1] if self.ahead else self.hands.here(), q)
         if z < OVER - 20:  # down there it has to be just so. Higher up it needn't stop, if the program goes on from there
@@ -1684,12 +1684,13 @@ class Robot:
 
     def feel(self, x, y, z, tilt=0, roll=-90):
         self.aim("feel its way there", self.pixel(x, y, z))
+        self.hands.told = tilt
         left = self.hands.run(self.hands.feel(self.hands.pose((x, y), z, tilt, roll, max(0, self.hands.width()))))
         self.say(f"feel: something stopped it {left:.0f} mm before that" if left else "feel: nothing was in its way")
         return round(left)
 
     def stroke(self, points, tilt=0, roll=-90, speed=40):
-        points = np.array(points, float)
+        points, self.hands.told = np.array(points, float), tilt
         far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(points, axis=0), axis=1))]
         points = np.array([np.interp(np.unique(np.r_[far, np.arange(0, far[-1], 10)]), far, v) for v in points.T]).T  # a cm apart at most, or it wouldn't go straight
         self.aim("go through there", *[self.pixel(*p) for p in points[::3]])
