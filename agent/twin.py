@@ -119,8 +119,12 @@ class Twin:
         mujoco.mj_setConst(m, d)
         d.qpos[:] = q
         for n, t in state["things"].items():
-            if not t.get("open") and not t.get("inhand"):
-                x, y, more = state.get("off", {}).get(n, (0, 0, 0))
+            x, y, more = state.get("off", {}).get(n, (0, 0, 0))
+            if t.get("open") and not t.get("inhand"):  # with all that is in it
+                for k in {int(n), *range(1000 + 10 * int(n), 1010 + 10 * int(n))} & {*self.names}:
+                    q = m.jnt_qposadr[m.body_jntadr[self.bus.at[self.names[k]]]]
+                    d.qpos[q:q + 2] += (self.there(t["x"] + x, t["y"] + y) - (t["x"], t["y"])) / 1000
+            elif not t.get("inhand"):
                 turn, up = solid(t | dict(turn=t["turn"] + more))
                 self.put(self.names[int(n)], [*self.there(t["x"] + x, t["y"] + y, t.get("stands")), t.get("foot", 0) + up + .3], turn)
         q = np.array(state["joints"], float)
@@ -136,12 +140,27 @@ class Twin:
         if inhand:
             self.grip(inhand, state["wide"])
             r.desk.held = [dict(t) for t in state.get("held", [])]
-        self.bus.clock.sleep(.3)
+        self.settle()
         self.notes, self.last = [], -1
         for name in table.AROUND:  # in its pictures they would stand in front of what it wants to see
             m.geom(name).rgba[3] = .12
         self.fingers = {m.geom(k).id: "fixed finger" for k in ("finger_fixed", "finger_fixed_back")} | {m.geom(k).id: "moving finger" for k in ("finger_moving", "finger_moving_back")}
         self.body = {i: n for n, name in self.names.items() for i in [self.bus.at[name]]}
+
+    def settle(self):
+        """The list is some mm wrong, so things overlap in it, and physics would throw them apart. Here they only slip out of each other. What would be inside of something that stands around the desk lies on that or
+        leans on it: it stays there, and nothing feels it."""
+        m, d = self.bus.m, self.bus.d
+        around, mine = [m.geom(name).id for name in table.AROUND], [self.bus.at[name] for name in self.names.values()]
+        for pair in d.contact.geom:
+            if {*pair} & {*around}:
+                for b in {*m.geom_bodyid[pair]} & {*mine}:
+                    m.geom_contype[m.geom_bodyid == b] = m.geom_conaffinity[m.geom_bodyid == b] = 0
+                    d.xfrc_applied[b, 2] = m.body_mass[b] * 9.81
+        free = np.concatenate([np.arange(6) + m.jnt_dofadr[m.body_jntadr[b]] for b in mine] or [[]]).astype(int)
+        for _ in range(75):
+            self.bus.clock.sleep(.004)
+            d.qvel[free] = 0
 
     def there(self, x, y, stands=False):
         """Where a place of the list really is. The arm hangs and is a little askew, and its cameras have learnt places from its own hand: so the list is off in the same way as the hand that
