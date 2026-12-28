@@ -97,7 +97,7 @@ SIDES = "same", "over", "flat", "edge", "end", "top", "foot"
 
 
 def put(n, to, up="same", turn=None):
-    "Brings number n to where you want it, resting the way you want it. to: the place (x, y) for its middle, or the number of another thing: on top of that, or into it if it is open. up: which side of it is up then: 'same' as now, 'over' for the opposite one, 'flat' or 'edge' for lying on its broad or on its narrow side, 'end' for standing on whichever end, 'top' for standing on its foot, 'foot' for standing upside down. turn: which way its top end points then, in deg from straight ahead towards the arm's left, if that matters (or its other end, unless shape() has said which is which). It works out by itself how to take it, and puts it down in between if one grip won't do. If there is no way it says so before it touches anything, and says what would work."
+    "Brings number n to where you want it, resting the way you want it. to: the place (x, y) for its middle, or the number of another thing: on top of that and of what lies there already, or into it if it is open. Something open, like a cup, goes there with all that is in it. up: which side of it is up then: 'same' as now, 'over' for the opposite one, 'flat' or 'edge' for lying on its broad or on its narrow side, 'end' for standing on whichever end, 'top' for standing on its foot, 'foot' for standing upside down. turn: which way its top end points then, in deg from straight ahead towards the arm's left, if that matters (or its other end, unless shape() has said which is which). It works out by itself how to take it, and puts it down in between if one grip won't do. If there is no way it says so before it touches anything, and says what would work."
     import plan
     if up not in SIDES:
         raise ValueError(f"up is one of {', '.join(SIDES)}, not {up!r}")
@@ -109,7 +109,16 @@ def put(n, to, up="same", turn=None):
     on = None if isinstance(to, (tuple, list)) else to
     t, = closely(n)
     if t.get("open"):
-        raise RuntimeError("that is open: pour() empties it, and nothing else moves it yet")
+        if on is not None or up != "same":
+            raise RuntimeError("what is open can only be brought to a place on the desk, upright, with all that is in it. pour() empties it")
+        for tries in range(4):
+            try:
+                return carried(n, to)
+            except No as no:
+                if tries == 3 or no.by is None:
+                    raise
+                print(no)
+                no.helps()
     size, now = (t["long"], t["wide"], t["high"]), (0, -1 if t.get("top") == "down" else 1) if t.get("stands") else (2, 1)
     rod, thin = bool(t.get("parts")) and all(p[0] == "round" for p in t["parts"]), sorted(range(3), key=lambda k: size[k])
     goal = {"same": [now], "over": [(now[0], -now[1])], "top": [(0, 1)], "foot": [(0, -1)], "end": [(0, 1), (0, -1)], "flat": [(thin[0], 1), (thin[0], -1)], "edge": [(thin[1], 1), (thin[1], -1)]}[up]
@@ -185,6 +194,37 @@ def put(n, to, up="same", turn=None):
             now = (0, 1) if t.get("stands") else fallen(let, t, s, size)
         t["turn"] = t["turn"] + 180 * (abs((t["turn"] - s.turn + 180) % 360 - 180) > 90)  # a look can't tell its two ends apart
     raise No(f"number {n} still isn't there after {tries + 1} grips", helps=lambda: None)
+
+
+def carried(n, to):  # an open thing goes by its far rim, with all that is in it
+    from hands import Refused
+    t, (x, y) = numbered(n), map(float, to)
+    half, high, off = t["wide"] / 2, t["high"], lambda k: (desk.things[k]["x"] - x, desk.things[k]["y"] - y)
+    if by := next((k for k, o in desk.things.items() if k != n and o.get("on") is None and np.hypot(*off(k)) < half + reaches(o, bearing(*off(k))) + 6), None):
+        raise No(f"number {by} is in the way there", by=by, helps=lambda: aside(by, to))
+    by_rim = lambda at: (np.hypot(*at) + half - 4, bearing(*at))
+    try:
+        hands.pose(pol(*by_rim(to), 0)[:2], high + 45, 0, 0, 0)
+    except Refused:
+        raise No(f"its far rim would be {by_rim(to)[0]:.0f} mm out then, and the hand has to get around that") from None
+    at = rim(t)[0] or (t["x"], t["y"])
+    if np.hypot(*at) > 268:  # its far rim is out of reach
+        at = pull_cup(*at, 250, high, t["wide"])
+        t |= dict(x=at[0], y=at[1])
+        at = rim(t)[0] or at
+    low = hold_far_rim(at, t["wide"], high)
+    (r, b), a = by_rim(to), bearing(*at)
+    stroke([pol(245, w, high + 45) for w in np.linspace(a, b, max(2, int(abs(b - a) / 8)))], roll=0, speed=140)  # a full cup slipped out when it swung round fast
+    reach(*pol(r, b, high + 45), roll=0)
+    feel(*pol(r, b, low), roll=0)
+    jaws(22)
+    reach(*pol(r, b, high + 50), roll=0)
+    t |= dict(x=x, y=y)
+    if at := rim(t)[0]:
+        t |= dict(x=at[0], y=at[1])
+    if not at or np.hypot(at[0] - x, at[1] - y) > 35:  # it swings a little on its rim, so it doesn't come down to the mm
+        raise No(f"number {n} isn't where it was set down" + (f", but at ({at[0]:.0f}, {at[1]:.0f})" if at else ""), helps=lambda: None)
+    print(f"number {n} stands at ({at[0]:.0f}, {at[1]:.0f}) now")
 
 
 def found(n, was):  # number n again, after a look at where it was let go of. If it isn't the same any more it has got another number
