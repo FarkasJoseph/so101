@@ -256,13 +256,15 @@ class Desk:
         ways = rests(f, others, eye)
         flat, end = ways["flat"][0], ways["end"][0]
         out = dict(end=ways["end"][1:], seen={k: f[k] for k in ("x", "y", "turn", "long", "wide", "high")})
-        if not f["whole"]:
+        expected = any(t.get("stands") and np.hypot(t["x"] - out["end"][0], t["y"] - out["end"][1]) < NEAR for t in self.things.values())
+        if not f["whole"] and not (expected and f.get("size") and max(end, flat) > .8 and abs(end - flat) > CLEAR):  # else it can be told all the same whether what shall stand there does
             return out
+        out["whole"] = True
         if not f.get("size"):
             return out | erect(f, eye)
         if max(end, flat) < .6:  # like neither, so something hides a part of it
             return out | dict(whole=False)
-        if abs(end - flat) < CLEAR / (5 if any(t.get("stands") and np.hypot(t["x"] - out["end"][0], t["y"] - out["end"][1]) < NEAR for t in self.things.values()) else 1):
+        if abs(end - flat) < CLEAR / (5 if expected else 1):
             return out
         if end > flat:
             return out | upright(f | out)

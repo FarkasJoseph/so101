@@ -638,6 +638,7 @@ def stand(n, x, y, lean=0, careful=False):
     lying = {k: (o["x"], o["y"], hands.high(o["x"], o["y"]), o["turn"], o["long"], o["wide"], o["high"], False) for k, o in desk.things.items() if k != n and not o.get("stands") and not o.get("open")}
     if under := [k for k, near in zip(lying, hands.around.near(q, t["wide"] + 15, lying.values(), None)) if near < -2]:  # what it only brushes far behind doesn't hold its foot off the desk
         raise No(f"the level hand would come down on number {under[0]} there: that has to go elsewhere first", by=under[0])
+    swing = way_in(*aimed(x, y), lean, t["wide"])
     by_cup = any(o.get("open") and np.hypot(o["x"] - t["x"], o["y"] - t["y"]) < o["wide"] / 2 + 50 for o in desk.things.values())  # a finger would come down on its rim
     out = np.array(pol(1, bearing(t["x"], t["y"]), 0)[:2])
     a = np.radians(t["turn"])
@@ -651,7 +652,7 @@ def stand(n, x, y, lean=0, careful=False):
             t, = closely(n)
         up = missed = None
         try:
-            up = stand_up(t["name"], t, aimed(x, y), swing=-1, lean=lean, stay=True, over=0 if lean or careful else ABOVE)
+            up = stand_up(t["name"], t, aimed(x, y), swing=swing, lean=lean, stay=True, over=0 if lean or careful else ABOVE)
         except Exception as no:
             if again or hands.held:
                 raise
@@ -734,7 +735,7 @@ def leave(by_hand=False):  # lets go of what stands there. by_hand: whatever a s
         wait(0)
         (x, y, z), _ = hands.grasp(hands.at())
         up |= dict(x=x, y=y, low=z - hands.high(x, y))
-    n, x, y, stands = up["n"], up["x"], up["y"], None
+    n, x, y, stands, lay = up["n"], up["x"], up["y"], None, {*desk.things}
     far = np.hypot(x, y)
     try:
         stands = leave_standing(**{k: v for k, v in up.items() if k != "n"}, by_hand=by_hand)
@@ -748,6 +749,8 @@ def leave(by_hand=False):  # lets go of what stands there. by_hand: whatever a s
         stands = "seen" in desk.things.get(n, ())
         if stands or n not in desk.things:
             break
+    if not stands and n in desk.things and not any(o["name"] == t["name"] and not o.get("stands") and k not in lay and np.hypot(o["x"] - x, o["y"] - y) < 80 for k, o in desk.things.items()):
+        stands = True  # the desk isn't bare there, and none lies about: it only isn't known for what it is
     desk.tries.append(dict(move="stand", name=t["name"], far=far, lean=up["lean"], stands=bool(stands)))
     print(f"the {t['name']} " + ("stands" if stands else "has fallen over, or can't be seen to stand"))
     if not stands:
@@ -837,7 +840,8 @@ def topple(n, toward_arm=True):
     "Pushes over number n, which stands, at its top: towards the arm, or away from it. What stands behind it in a row falls too, like a chain. Looks at the end."
     empty()
     t, falls = numbered(n), chain(n)
-    push_over(*aimed(t["x"], t["y"]), back=toward_arm)
+    thick = t["high"]  # what is pushed low, or not far enough, only slides
+    push_over(*aimed(t["x"], t["y"], 40), high=max(40, .85 * t["long"]), back=toward_arm, on=max(14, .6 * thick + 6), beside=max(24, thick / 2 + 14), over=max(110, t["long"] + 15))
     for k in falls:  # the look says how they lie
         del desk.things[k]
     see(*pol(max(np.hypot(t["x"], t["y"]) - 40, 200), bearing(t["x"], t["y"]), 0)[:2])

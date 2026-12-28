@@ -23,6 +23,7 @@ def leave_standing(name, o, x, y, low, wide, lean=0, by_hand=False):
     back = max(far - 14, 275) / far
     for near, tilt in () if thick or by_itself is not None else ((back, 90 + lean), (1, 90 + lean), (back, 90)):  # straight back first, or the fingertips brush what stands behind it. If the hand can't get any nearer, straight up
         try:
+            reach(x, y, low, tilt)  # the jaws' middle over it again: that takes the taped finger off sideways. Dragged back along it, that pulls its top over
             reach(x * near, y * near, low + 1, tilt)
             reach(x * near, y * near, 110, tilt)
             break

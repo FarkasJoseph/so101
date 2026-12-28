@@ -45,6 +45,7 @@ BOARD = 0, 75, 55  # mm from the tip, along the gripper: the wrist camera's boar
 UP = -40, 0, 60  # deg: lift, elbow and wrist with the tip 29 cm over the desk, to swing round over tall things
 OVER, LOW = 80, 12  # mm over the desk: where the tip travels, and where it stops to correct itself before the last bit
 LEVEL = 45  # mm over the desk: a level hand gets no lower
+SAGS = 8  # mm that the hand hangs lower than its servos say
 CLOSE = 1.5  # mm that the tip may be off once it has settled. More goes only make it wander
 GENTLY, TOUCH = 25, 3  # mm/s that the jaws shut when they mustn't crush anything, and how many mm something holds them back by then: 1 mm is about 12% of the motor's load
 PRESS = 3  # mm below the desk that it aims for, so that it surely gets there. The servos give: that is about 1 N
@@ -444,7 +445,7 @@ class Hands:
         poses = [rows[0], *[p for a, b in zip(rows, rows[1:]) for p in np.linspace(a, b, int(np.abs(np.subtract(b, a)).max() / 3) + 2)[1:]]]
         near, wide = [], max(0, self.width())
         for q in poses:
-            near.append(self.around.near(q, wide, things.values(), load))
+            near.append(self.around.near(q, wide, [(*t[:6], t[6] + SAGS, t[7]) for t in things.values()], load))
         near = np.array(near)
         return next((n for n, bad in zip(things, (near < np.minimum(np.minimum(near[0], near[-1]), 3) - 3).any(0)) if bad), None)
 

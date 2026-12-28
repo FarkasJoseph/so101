@@ -64,10 +64,10 @@ def stand_up(name, thing=None, to=None, swing=None, gap=0, lean=0, stay=False, o
     x, y = to
     far, way = np.hypot(x, y), np.arctan2(y, x)
     side = np.arctan2(o["y"], o["x"]) - way
-    side = way + np.sign(swing or side or 1) * (np.radians(15) if swing else max(abs(side), np.radians(15)))
+    side = way + (np.sign(side or 1) * max(abs(side), np.radians(15)) if swing is None else np.radians(swing * 15 if abs(swing) == 1 else swing))
     for other in (False, True):  # something may stand on that side, where the arm must not go
         try:
-            if swing:
+            if swing is not None:
                 reach(200 * np.cos(side), 200 * np.sin(side), 130)
             reach(far * np.cos(side), far * np.sin(side), 110, 90 + lean)  # level: what pointed ahead points up now. The hand swings out for that, so not over what stands there
             break
