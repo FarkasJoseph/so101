@@ -1417,10 +1417,10 @@ class Robot:
             self.names.called(name, eye.pixel([x, y, self.hands.high(x, y) + 6]))
 
     def upright(self, o):
-        """How high its servos say that the level hand is (mm) as something that it holds upright near its top just stands on the desk: 41.5 mm or half its length, and some more, because the
+        """How high its servos say that the level hand is (mm) as something that it holds upright just stands on the desk: 41.5 mm or half its length, or o["grip"], and some more, because the
         hand hangs 8 mm lower than they say. Any lower the arm leans on it, and springs down by all of that as the jaws open. But long
         things sit up to 15 mm nearer to their foot in the jaws than it thinks, and then they would hang in the air: so what is thick, and doesn't tip over from being leant on, goes lower."""
-        return max(o["long"] / 2, 41.5) + EASED - (o["high"] / 3 if o["high"] > 15 else 0)
+        return o.get("grip", max(o["long"] / 2, 41.5)) + EASED - (o["high"] / 3 if o["high"] > 15 else 0)
 
     def leans(self, wide, high, there=None):
         """How far the top of what it holds upright leans towards the arm (deg), by the camera at the side. wide, high: how large that is across the way out from the arm and

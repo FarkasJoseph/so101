@@ -23,6 +23,7 @@ from scipy.spatial.transform import Rotation
 
 import pretend  # before the others: it sees to it that they do without the networks
 import eyes
+import plan
 import table
 from arm import MOTORS
 from hands import FINGER
@@ -56,6 +57,9 @@ def calibrated(robot, bent, rng, work_out=pretend.calibrate):
 
 
 pretend.calibrate = calibrated
+
+
+plan.HANGS = np.load(Path(__file__).with_name("hangs.npy"))
 
 
 class Twin:
@@ -109,8 +113,9 @@ class Twin:
         d.qpos[:] = q
         for n, t in state["things"].items():
             if not t.get("open") and not t.get("inhand"):
-                turn, up = solid(t)
-                self.put(self.names[int(n)], [*self.there(t["x"], t["y"]), up + .3], turn)
+                x, y, more = state.get("off", {}).get(n, (0, 0, 0))
+                turn, up = solid(t | dict(turn=t["turn"] + more))
+                self.put(self.names[int(n)], [*self.there(t["x"] + x, t["y"] + y, t.get("stands")), up + .3], turn)
         q = np.array(state["joints"], float)
         inhand = {2000 + k: t for k, t in enumerate(state.get("held", [])) if t.get("inhand")} | {int(n): t for n, t in state["things"].items() if t.get("inhand")}
         d.qpos[self.bus.j[:5]], d.qpos[self.bus.j[5]] = np.radians(q + self.bus.true), (state["wide"] + 8 * bool(inhand) - 14.5) / 73
@@ -129,12 +134,18 @@ class Twin:
         self.fingers = {m.geom(k).id: "fixed finger" for k in ("finger_fixed", "finger_fixed_back")} | {m.geom(k).id: "moving finger" for k in ("finger_moving", "finger_moving_back")}
         self.body = {i: n for n, name in self.names.items() for i in [self.bus.at[name]]}
 
-    def there(self, x, y):
-        """Where a place of the list really is. The arm hangs and is a little askew, and its cameras have learnt places from its own hand: so the list is off in the same way as the hand."""
+    def there(self, x, y, stands=False):
+        """Where a place of the list really is. The arm hangs and is a little askew, and its cameras have learnt places from its own hand: so the list is off in the same way as the hand that
+        points down. What stands it sees where the level hand has put it, but for desk.astray()."""
+        if stands:
+            return np.array([x, y]) * (1 - self.robot.desk.astray() / np.hypot(x, y)) + plan.hangs(x, y, 90)
         return self.eye.place(self.robot.eye.pixel([x, y, eyes.level(self.robot.eye.desk, x, y)]))
 
-    def listed(self, p):
+    def listed(self, p, stands=False):
         """The other way round: what the arm calls that place."""
+        if stands:
+            q = np.array(p[:2]) - plan.hangs(*p[:2], 90)
+            return [float(v) for v in q * (1 + self.robot.desk.astray() / np.hypot(*q))]
         return [float(v) for v in self.robot.eye.place(self.eye.pixel([p[0], p[1], 0]))]
 
     def thing(self, name, t):
@@ -172,7 +183,7 @@ class Twin:
         """That thing as the list has them."""
         p, R = self.pose(n)
         long, wide, high = self.bus.named[self.names[n]].size
-        x, y = self.listed(p)
+        x, y = self.listed(p, abs(R[2, 0]) > .9)
         t = dict(name=pretend.kind(self.names[n]), x=x, y=y, sure=1., whole=True, size=[long, wide, high], beside=[])
         if self.bus.named[self.names[n]].parts:
             t["parts"] = self.bus.named[self.names[n]].parts
@@ -233,7 +244,9 @@ class Twin:
 
     def leans(self, wide, high, there=None):
         touch = self.touched()
-        near = [n for n in self.names if (np.hypot(*np.subtract(self.listed(self.pose(n)[0]), there[:2])) < 20 if there else {"fixed finger", "moving finger"} <= touch.get(n, set()))]
+        if there:  # that is where the hand thinks it is
+            there = np.array(there[:2]) * (1 + self.robot.desk.astray() / np.hypot(*there[:2]))
+        near = [n for n in self.names if (abs(self.pose(n)[1][2, 0]) > .7 and np.hypot(*np.subtract(self.listed(self.pose(n)[0], True), there)) < 20 if there is not None else {"fixed finger", "moving finger"} <= touch.get(n, set()))]
         if not near:
             return None
         p, R = self.pose(near[0])
@@ -274,7 +287,7 @@ class Twin:
         self.bus.clock.sleep(.6)  # until all lies still
         self.bus.watch = None
         said, told = [s for s in r.said], self.story(began)
-        return dict(said="\n".join(said)[-3000:], trials=r.trials, story=told[0], ends=self.end(), took=round(self.bus.t - began, 1)), self.sheet(began, told[1])
+        return dict(said="\n".join(said)[-3000:], trials=r.trials, story=told[0], ends=self.end(), poses={n: [self.listed(p, abs(R[2, 0]) > .9), R.tolist()] for n in self.names for p, R in [self.pose(n)]}, took=round(self.bus.t - began, 1)), self.sheet(began, told[1])
 
     def story(self, began):
         """What happened to each thing, and at which moments that was."""
@@ -335,7 +348,7 @@ class Twin:
                 how = f"lies, its top end towards {t['turn']:.0f} deg"
             else:
                 how = f"is {p[2]:.0f} mm up, on something"
-            x, y = self.listed(p)
+            x, y = self.listed(p, abs(R[2, 0]) > .9)
             out.append(f"{self.names[n]}: {how}, at ({x:.0f}, {y:.0f})")
         return out
 

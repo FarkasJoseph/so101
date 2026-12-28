@@ -69,6 +69,7 @@ Your notebook, from other days. It knows this arm better than you do, but the ar
 NOTEBOOK
 
 How to do well:
+- Say what you want with put(), and leave the how to it. It goes through all the grips, places in between and pushes in thought, quicker than you can, and only begins if the whole way works. If it refuses, it says what stands against that and what would work: go by that. hold(), lay(), stand() and topple() each do one part of it, for when you want to see something in between.
 - Plan the whole job, and then the next few moves in such an order that none is in the way of a later one: leave room for the hand.
 - Once something goes wrong, find out from the pictures why, and do it in a way that takes care of that. If it goes wrong the same way twice, that isn't chance: don't try it a third time before you know the cause. Have a closer look, measure, or try something small.
 - When the same comes for one thing after the other, write it once, with until(), and let it run through: until(lambda: those('domino'), lambda n: (hold(n), into(1))). The arm then never waits for you in between. Say which one and where by those() and nearer(), as the list is at that moment, never by a number from now: those change with every look. While it runs you watch, and plan the stretch after it. The moves only know what they measure, and are blind in between. You are the one who sees: when the pictures don't fit what a move says or does, or it does the same again, trust your eyes, say ok false at once and put it right yourself, also while the jaws hold something.
