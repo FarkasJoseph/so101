@@ -1968,13 +1968,16 @@ def serve(robot, pool):
             """For brain.py: keeps a move that it has written and tried on imagined desks. Returns how it is offered from now on."""
             file = robot.moves / f"{ast.parse(code).body[-1].name}.py"
             store(file, code)
+            robot.defined.pop(file.stem, None)  # a program's own of that name would hide it
             counts = file.parent.with_name("practised.json")
             save(counts, (json.loads(counts.read_text("utf-8")) if counts.exists() else {}) | {file.stem: dict(worked=worked, desks=desks, date=time.strftime("%Y-%m-%d"), source=zlib.crc32(file.read_text("utf-8").encode()))})
             return learn.moves(robot.moves, practised, file.stem)
 
         @mcp.tool()
-        async def moves():
-            """For brain.py: the short moves that act() has."""
+        async def moves(own: bool = False):
+            """For brain.py: the short moves that act() has. own: only those that it has worked out itself, as code."""
+            if own:
+                return "\n".join(f.read_text("utf-8") for f in sorted(robot.moves.glob("*.py")) if learn.moves(robot.moves, which=f.stem))
             built_in = "\n".join(f"{f.name}({ast.unparse(f.args)}): {ast.get_docstring(f)}" for f in ast.parse((HERE / "acts.py").read_text("utf-8")).body
                                  if isinstance(f, ast.FunctionDef) and ast.get_docstring(f))
             return built_in + (f"\nAnd these you have worked out yourself on other days, and practised in your imagination:\n{own}" if (own := learn.moves(robot.moves, practised)) else "")

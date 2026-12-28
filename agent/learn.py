@@ -29,10 +29,12 @@ from record import Known
 HERE = Path(__file__).parent
 DESKS = 24  # imagined ones for each try of a move
 GOOD = .75  # of them where it has to work, to be kept
+DONE = .35  # the same for what the arm has done already: the copy knows what can be reached, but is often wrong about what holds
 ROUNDS = 6  # so often it is written, at most
 SIZES = .5, 1.5  # times as large as what it was made for
 RULES = """- It works for every thing for which that can work, wherever it is and however large. So it takes places and sizes from numbered(n) and from what the hand feels, and works out heights and openings from them. No number from today's desk stands in it. What has proved itself on the arm stays: the order of things, how the hand gets away, how much room it leaves.
 - What your moves do already it leaves to them.
+- Into it goes what you had to find out by trying, like how the thing has to be held, how high and how fast. What a person decides is an argument, with today's way as its default: with which thing, where, along which path, which way round, how often. Rather one argument that allows anything, like a list of points, than several that only allow today's pattern.
 - numbered(n) is a dict: name; x, y, of its middle; long, wide, high, in mm, as it lies or stands (long is its height if it stands); stands and open, True if it does or is; turn, in deg, for what lies: the way from its foot to its top end; top, only for what stands: "up" or "down". A thing's two ends can only be told apart by turn and top.
 - If things aren't as it needs them it raises RuntimeError with the reason, before it takes anything. It returns the number that the thing has in the list afterwards.
 - Its docstring says in at most 40 words what it does, for somebody who has never seen it. Then come two lines, each with one Python expression:
@@ -44,11 +46,13 @@ It will be tried on {many} imagined desks with things of other shapes, from half
 WRITE = """The job is over. Maybe you have worked something out in it that the arm should have as a move of its own from now on. These are the programs that you wrote yourself, each with what lay on the desk when it began:
 {told}
 
-Has one of them, or several in a row, done something that worked on the arm, that none of your moves does, and that will be wanted again, for other things and at other places too? Then write that down as one function, the one that would save you the most thinking another day.
+If one of them, or several in a row, have done something on the arm that none of your moves does, write that down as one function, so that you have it at once another day. What took you several tries counts most. Make it do that for other things and at other places too.{own}
 """ + RULES + """
 Answer with one line of JSON and nothing else: {{"code": "def ...", "from": 3, "call": "turn_over(2)"}}
 from: which of the programs above began with the desk as this move needs it. The jaws have to be empty there. call: what would have done the job from there: moves that bring the thing to where the new one can begin, if it takes any, and then the new one.
-If there is nothing like that, {{"code": ""}}. That is the usual case."""
+Only if your moves do all of that already, {{"code": ""}}."""
+OWN = """ If one of these, which you have worked out on other days, does nearly that, write that one anew under its name instead, so that it does both. Its old calls must still work.
+{}"""
 WISH = """Nobody wants anything right now, so there is time to learn a move that you don't have yet. It should do this: {wish}
 
 These are the desks to try it on:
@@ -142,13 +146,13 @@ def row(r):
     return f"{what}: {'not for that' if r['ok'] is None else 'FAILED'}. {' | '.join(said[-2:])[:260]}" + (f" | {' | '.join(r['story'][-3:])}"[:300] if r.get("story") and r["ok"] is False else "")
 
 
-def learn(ask, imagine, programs, note=print, wanted=lambda: False, wish=""):
+def learn(ask, imagine, programs, note=print, wanted=lambda: False, wish="", own=""):
     """ask(text, pictures): the mind that has done the job. imagine(belief, program): brain.py's Imagination. programs: [(program, belief)], those of its own. wish: or what it should learn, on the desks of these. wanted: whether somebody wants
     something else by now. Returns the source of what is worth keeping, what it is made of and how often it has worked: (code, good, many), or None."""
     from brain import answer_in
     told = "\n".join(f"{i}. {program}\n   The desk then: " + "; ".join(f"{n}: {t['name']}, {'stands' if t.get('stands') else 'open' if t.get('open') else 'lies'} at ({t['x']:.0f}, {t['y']:.0f})" for n, t in belief["things"].items())
                      + (f". In the jaws: {belief['held'][0]['name']}" if belief["held"] else "") for i, (program, belief) in enumerate(programs))
-    said, best = answer_in(ask((WISH if wish else WRITE).format(told=told, many=DESKS, wish=wish), ())) or {}, None
+    said, best = answer_in(ask((WISH if wish else WRITE).format(told=told, many=DESKS, wish=wish, own=own and OWN.format(own)), ())) or {}, None
     for again in range(ROUNDS):
         code, k = said.get("code") or "", said.get("from")
         if not code or wanted():
@@ -176,7 +180,7 @@ def learn(ask, imagine, programs, note=print, wanted=lambda: False, wish=""):
         said = answer_in(ask(CAME.format(name=name, many=len(seen), good=good, why=f" But on {idle} what it gives was so already before it began, so that says nothing: give something that only the move brings about." * bool(idle), least=round(GOOD * DESKS), table="\n".join(row(r) for r in seen),
                                          sheets="The sheets show, from the side, how it went on " + "; ".join(row(r)[:60] for r in bad) + "." if bad else ""),
                              [types.SimpleNamespace(mime_type="image/jpeg", data=r["sheet"]) for r in bad])) or {}
-    if best and best[1] >= GOOD * best[2]:
+    if best and best[1] >= (GOOD if wish else DONE) * best[2]:
         return best
 
 

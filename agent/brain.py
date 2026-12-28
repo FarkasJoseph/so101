@@ -395,8 +395,9 @@ class Brain:
             if said and (said["write"] or said["strike"]):
                 await self.arm.call_tool("learnt", dict(write=said["write"], strike=said["strike"]))
                 self.note("notes", strike=f"strikes {said['strike']}", write="".join(f"\n        + {line}" for line in said["write"]))
+            own = (await self.arm.call_tool("moves", dict(own=True))).content[0].text
             if self.grown is not None and any("reach(" in program or "jaws(" in program for program, _ in programs) and (
-                    move := await asyncio.to_thread(learn.learn, mind.ask, self.imagination.run, programs, lambda line: self.note("grow", line=line), lambda: not self.done or bool(self.now))):
+                    move := await asyncio.to_thread(learn.learn, mind.ask, self.imagination.run, programs, lambda line: self.note("grow", line=line), lambda: not self.done or bool(self.now), own=own)):
                 self.grown.append(words := (await self.arm.call_tool("practised", dict(code=move[0], worked=move[1], desks=move[2]))).content[0].text)
                 self.tell(f"(While nobody wanted anything you have worked out a move, and practised it in your imagination. From now on you have it: {words})")
         except Exception as no:
