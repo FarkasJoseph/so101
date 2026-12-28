@@ -166,14 +166,15 @@ def into(n):
     cup, wide = numbered(n), hands.width()
     if not hands.holding():
         raise RuntimeError("it holds nothing")
-    cup["x"], cup["y"] = at = ring(cup["x"], cup["y"], cup["wide"], cup["high"]) or (cup["x"], cup["y"])  # a finger may have pushed it since the last look
+    at = np.array([cup["x"], cup["y"]])
     for over in (135, 120, 105):
         try:
-            reach(*at, over, roll=0)
+            reach(*at * (1 - 25 / np.hypot(*at)), over, roll=0)  # from there the wrist's camera sees all of its rim
             break
         except Exception:
             if over == 105:
                 raise
+    cup["x"], cup["y"] = at = ring(*at, cup["wide"], cup["high"]) or tuple(at)  # a finger or the cable may have pushed it since the last look
     reach(*at, cup["high"] + 14, roll=0)
     jaws(min(wide + 22, 66))
     reach(*at, over, roll=0)
@@ -206,7 +207,7 @@ def stand(n, x, y, lean=0, careful=False):
         at = (x, y) + more * way
         for high in (110, 42):  # can it get there, and also up again? Else it says so before it has taken anything
             q = hands.pose(aimed(*at), high, 90 + lean, -90, t["wide"] + 15)
-        if (hangs := hands.kin.pitch(q) + lean) <= 2.2 and all(np.hypot(*(at - other)) > 13 for other in up):
+        if (hangs := hands.kin.pitch(q) + lean) < LEANS and all(np.hypot(*(at - other)) > 13 for other in up):
             break
     else:
         raise RuntimeError(f"so near to the arm the hand can't be held level, and it would stand leaning by {hangs:.0f} deg: 285 mm out is the nearest")
@@ -369,6 +370,9 @@ def pull(n, to=285):
     r, w = np.hypot(t["x"], t["y"]), bearing(t["x"], t["y"])
     half = reaches(t, w)
     far, end = r + half + 12, to + half + 6
+    for k, o in desk.things.items():
+        if k != n and cv2.rotatedRectangleIntersection((pol(far, w, 0)[:2], (18, 26), w), ((o["x"], o["y"]), (o["long"], o["wide"]), o["turn"]))[0]:
+            raise No(f"number {k} lies right behind it, where the fingertips have to come down. So that one has to go first", by=k)
     jaws(0)
     for tilt in range(10, 71, 6):
         try:
@@ -463,12 +467,12 @@ def until(which, step, tries=3):
     "The same for one thing after the other, until none is left. which: a function that gives the numbers still to do, by the list as it is then, the one to take first in front, like lambda: those('domino'). step: a function that does one, by its number, like lambda n: (hold(n), into(1)). If one is refused, it clears away what is in the way, or takes another one first, and looks. It ends with an error if so many steps in a row bring nothing, or if the jaws hold something that somebody has to look at."
     from hands import Left
     place = lambda n: np.array([desk.things[n]["x"], desk.things[n]["y"]])
-    there = lambda n, places: any(np.hypot(*(place(n) - p)) < 15 for p in places)  # a look may give it another number
-    least, idle, first, last, stuck = len(which()), 0, [], [], set()
+    there = lambda n, places: max((i for i, p in enumerate(places, 1) if np.hypot(*(place(n) - p)) < 15), default=0)  # which of them that is, or 0. A look may give it another number
+    least, idle, first, last, stuck, more = len(which()), 0, [], [], set(), 0
     while now := which():
         if hands.enough:  # something else is wanted by now
             raise Left
-        n = min(now, key=lambda n: (there(n, last), not there(n, first)))
+        n = min(now, key=lambda n: (there(n, last) > 0, -there(n, first)))  # what was in the way last goes first
         at, helped = place(n), False
         try:
             step(n)
@@ -492,6 +496,8 @@ def until(which, step, tries=3):
             if not helped:
                 last.append(at)
         left = len(which())
+        if left > len(now) and more < tries:  # some have come to light from under others, or have fallen over. That isn't its fault, but not for ever
+            least, more = left + 1, more + 1
         if left < least:
             least, idle, first, last, stuck = left, 0, [], [], set()
         else:
