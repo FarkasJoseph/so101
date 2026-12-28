@@ -49,7 +49,7 @@ def follow(hands, goals, each, shut, fastest, sent):
         x, y, z = hands.kin.fk(to)[0]
         if z < hands.high(x, y) - 25:
             yield dict(zip(ARM, read_arm(hands.bus)))  # or it would go on pressing
-            raise Bumped("policy: the model wanted to go through the desk, so the arm holds there")
+            raise Refused("policy: the model wanted to go through the desk")
         if jaws < shut and not grip.closed:
             hands.taken = read_arm(hands.bus)  # holding() goes by how the hand was turned then
             hands.squeeze()  # a real clamp, which looks after its own heat

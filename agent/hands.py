@@ -309,8 +309,12 @@ class Hands:
             q = np.r_[-np.degrees(np.arctan2(y, x)), bend, roll]
             for _ in range(4):
                 self.kin.fk(q)
-                q, off = self.kin.ik((x, y, high + self.high(x, y)) - (wide / 2 + FINGER) * self.turn()[:, 0], 90 - tilt, q)
+                was, (q, off) = q, self.kin.ik((x, y, high + self.high(x, y)) - (wide / 2 + FINGER) * self.turn()[:, 0], 90 - tilt, q)
+                if np.abs(q - was).max() < .05:
+                    break
             ways.append((off > 2, abs(self.kin.pitch(q) - 90 + tilt), q))
+            if off < 2 and ways[-1][1] < .1:  # it can't get any better
+                break
         far, off, q = min(ways, key=lambda w: w[:2])
         return None if far or off > (8 if tilt else 30) else q  # it needn't be quite straight down
 
@@ -421,10 +425,11 @@ class Hands:
 
     def way(self, was, q, must=False):
         """From one place over the desk to another: straight there, or else up, round and down again, or straight up from between things that stand close and straight
-        down again. The first of them on which it wouldn't run into itself or the desk, and wouldn't knock anything over. Refused if something is in all of these ways,
+        down again, or both of that. The first of them on which it wouldn't run into itself or the desk, and wouldn't knock anything over. Refused if something is in all of these ways,
         unless it must."""
         over, clear, knocks = [np.r_[was[0], UP, was[4]], np.r_[q[0], UP, q[4]], q], [], None
-        for way in ([q], over, [*self.column(was), *self.column(q)[::-1], q]):
+        up, down = self.column(was), [*self.column(q)[::-1], q]
+        for way in ([q], over, [*up, *down], [*up, *over[:2], *down]):
             tips = [self.kin.fk(p)[0].copy() for a, b in zip([was, *way], way) for p in np.linspace(a, b, 15)]
             ends = np.array([tips[0], tips[-1]])[:, :2]  # they are fine, and so is straight up from there: it is there, and it was or can be there
             if all(self.clear(x, y, z - self.high(x, y)) or np.linalg.norm(ends - (x, y), axis=1).min() < 10 for x, y, z in tips[3:-3]):

@@ -1871,6 +1871,9 @@ class Robot:
                 break
             except Upset as why:  # it goes on from there
                 self.upset(why)
+            except Refused as why:  # an idea that would have led nowhere: that is a miss
+                self.say(f"{why}. That counts as a miss")
+                break
         if self.hands.holding():
             there or self.closed_on()
             return round(self.hands.width())
