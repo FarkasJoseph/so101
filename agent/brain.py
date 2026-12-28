@@ -40,6 +40,7 @@ EVERY = 5  # s: while a move takes longer than that and nothing else happens, it
 SETTLES = .9  # s after the jaws have moved, until one sees what has come of it
 MOST = 500  # pictures that one conversation can hold. After that it starts a new one, with the story so far in words
 LOG = HERE / "logs" / "brain.jsonl"
+KNOWN = HERE.parent / "calibration" / "desk.txt"
 PAGE = "127.0.0.1", int(os.environ.get("LIVE_PORT", 8020)) + 1  # live.py
 BRAIN = """You are the brain of a robot arm at a desk, and the only one who decides. You remember this whole conversation: everything that the arm has done here, how that went and what you thought. As soon as something has happened you are told, mostly while the arm is already at its next move. So you think ahead, and it needn't wait for you.
 
@@ -192,12 +193,13 @@ def moves_in(said):
 
 
 class Brain:
-    def __init__(self, arm, wake, stay=False, aloud=None, port=8013, moves="", learns=False):
-        """wake(): a new Mind. moves: what the mind has been told of those. learns: whether learn.py goes through each job once it is over."""
+    def __init__(self, arm, wake, stay=False, aloud=None, port=8013, moves="", learns=False, since=None):
+        """wake(): a new Mind. moves: what the mind has been told of those. learns: whether learn.py goes through each job once it is over. since: when it began to listen, if that was before now."""
         self.arm, self.wake, self.mind, self.stay, self.aloud, self.began = arm, wake, wake(), stay, aloud, time.time()
         self.imagination, self.dreams, self.dreamt = Imagination(), set(), set()  # what it is imagining right now, and all programs that it has imagined
         self.story, self.told, self.sheets = [], 0, []  # all that has happened, in words, how much of that the mind has been told, and the pictures of what it hasn't
         self.now, self.since, self.next, self.instead = "", time.time(), [], []  # what the arm is at, since when, what comes then, and what if that fails: (move, why)
+        self.since_when = since or self.began
         self.heard, self.stopped, self.done, self.over = 0, False, False, False  # when the person has last said something, whether they have stopped the arm and said nothing since, whether all is done, and whether nothing comes after that
         self.eyes, self.looking, self.looked = Mind(EYES), asyncio.Lock(), 0  # quick ones, that only see, one question at a time, and the last claim that they have been asked about
         self.port, self.page = port, socket.socket(socket.AF_INET, socket.SOCK_DGRAM)  # of the arm's server, and the way to the arm's page
@@ -243,11 +245,11 @@ class Brain:
             was, seen = stopped, json.loads((await self.arm.call_tool("glance", dict(pictures=False))).content[0].text)
             stopped = seen["stopped"]
             for when, words in seen["orders"]:
-                if when > max(self.began, self.heard, self.echo) and self.own(words):
+                if when > max(self.since_when, self.heard, self.echo) and self.own(words):
                     self.echo = when
                     self.note("echo", words=words)
-                elif when > max(self.began, self.heard, self.echo):
-                    self.next, self.instead = [], []
+                elif when > max(self.since_when, self.heard, self.echo):
+                    self.next, self.instead = [] if self.begun else [("see()", "a first look")], []  # the mind needs a list to choose from
                     self.note("heard", words=words)
                     self.heard, self.valid, self.stopped, self.done = when, time.time(), False, False
                     if (moves := (await self.arm.call_tool("moves", {})).content[0].text) != self.moves:
@@ -335,7 +337,8 @@ class Brain:
             if self.done:
                 self.tidying = asyncio.create_task(self.tidy(self.mind, self.programs, self.lines))
                 self.programs, self.lines = [], []
-                if self.stay:  # a new one, with room for the next job, that knows in words what has been so far
+                if self.stay:  # a new one, with room for the next job, that knows what was said so far
+                    self.story, self.told = [line for line in self.story if re.match(r"\[\d+ s\] (The person|You) sa", line)], 0
                     self.mind = self.wake()
                     await self.ask()
             elif not self.now and not moves:  # it waits for the person's answer, say, or for their hand to be gone. So it looks again, less and less often
@@ -397,7 +400,8 @@ class Brain:
             notes = (await self.arm.call_tool("learnt", dict(write=[], strike=[]))).content[0].text
             said = answer_in(await asyncio.to_thread(mind.ask, TIDY.format(notes or "(nothing yet)")))
             if said and (said["write"] or said["strike"]):
-                await self.arm.call_tool("learnt", dict(write=said["write"], strike=said["strike"]))
+                notes = (await self.arm.call_tool("learnt", dict(write=said["write"], strike=said["strike"]))).content[0].text
+                self.tell(f"(After that job you have put your notebook right. Now it says:\n{notes})")
                 self.note("notes", strike=f"strikes {said['strike']}", write="".join(f"\n        + {line}" for line in said["write"]))
         except Exception as no:
             self.note("lost", why=repr(no)[:200])
@@ -442,7 +446,6 @@ class Brain:
         """The part that acts: one move after another, as planned."""
         if self.stay:
             self.speak("I'm listening.")
-        self.next = [("see()", "a first look")]  # the mind needs a list to choose from
         self.show(what="begin", at=self.began)
         others = [asyncio.create_task(self.think()), asyncio.create_task(self.listen())]
         try:
@@ -473,12 +476,13 @@ async def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("order", nargs="?", default="")
     ap.add_argument("--stay", action="store_true", help="don't end when that is done: wait for what somebody says next")
-    ap.add_argument("--known", default="", help="what else it should know about this desk, like where something stands in the arm's way")
+    ap.add_argument("--known", default=KNOWN.read_text("utf-8").strip() if KNOWN.exists() else "", help="what else it should know about this desk, like where something stands in the arm's way. Else that is what calibration/desk.txt says")
     ap.add_argument("--aloud", action="store_true", help="say its answers, with Windows' voice")
     ap.add_argument("--port", type=int, default=8013)
     ap.add_argument("--model", default="opus")
     ap.add_argument("--effort", default="low", help="how long it thinks: low, medium or high")
     ap.add_argument("--learn", action="store_true", help="after a job, work on its moves in the background by what has happened in it, and try them in the copy of the desk")
+    ap.add_argument("--since", type=float, help="time.time() from which on it answers for what somebody has said, if that was before it began")
     ap.add_argument("--most", type=float, default=900, help="s after which it ends in any case, unless it stays")
     args = ap.parse_args()
     async with Client(f"http://127.0.0.1:{args.port}/mcp", read_timeout_seconds=600) as arm:
@@ -486,7 +490,7 @@ async def main():
         notes = (await arm.call_tool("learnt", dict(write=[], strike=[]))).content[0].text
         system = BRAIN.replace("MOVES", moves).replace("KNOWN", args.known).replace("NOTEBOOK", notes or "(still empty)")
         LOG.parent.mkdir(exist_ok=True)
-        brain = Brain(arm, lambda: Mind(system, args.model, args.effort), args.stay, voice() if args.aloud else None, args.port, moves, args.learn)
+        brain = Brain(arm, lambda: Mind(system, args.model, args.effort), args.stay, voice() if args.aloud else None, args.port, moves, args.learn, args.since)
         if args.order:
             await arm.call_tool("order", dict(words=args.order))  # that also ends an old stop
         await brain.go(args.most)

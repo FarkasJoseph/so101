@@ -5,26 +5,25 @@ starts this by itself. On its own it can run before and after that too.
     curl -d "The h was off" localhost:8020/note   puts a line of yours on the page, for whoever drives the arm
     curl -o now.jpg localhost:8020/high.jpg       the newest picture of a webcam, high or low: only one program at a time can open those
 
-What it shows comes from tell.py, inside the server, and Stop and the green button go back there. While brain.py is at the arm, what that sees and
-chooses comes from there, and an order goes to it. Otherwise an order goes to quick.py's three layers. A text to type goes to the server's own tool
-`run`, like a program of Claude's. The pictures go to nobody but this computer, except that Claude gets the high camera's when it is woken.
+What it shows comes from tell.py, inside the server, and Stop and the green button go back there. An order is for brain.py, which this starts if it
+isn't at the arm yet, and what that sees and chooses comes from there. A text to type goes to the server's own tool `run`, like a program of
+Claude's. The pictures go to nobody but this computer.
 """
 import argparse
 import ast
 import asyncio
-import functools
 import json
 import mimetypes
 import os
 import re
 import socket
 import subprocess
+import sys
 import threading
 import time
 import traceback
 from itertools import count
 from pathlib import Path
-from queue import Queue
 from urllib.parse import urlsplit
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # or numpy sets 700 MB aside
@@ -44,12 +43,12 @@ HERE = Path(__file__).parent
 PORT = int(os.environ.get("LIVE_PORT", 8020))
 TOLD = PORT + 1  # where tell.py says what the arm is doing
 LATE, GONE = 1.5, 5  # s without a word from the server: then Stop may not work, and then it isn't running any more
+WAKES = 20  # s that brain.py has to get to the arm, before it is started once more
 LENT = 60  # s after its last word that a webcam it used stays free for it
 WEBCAMS = {  # a part of Windows' name for it, what to ask it for, and how to make JPEGs of that
     "high": ("USB Video Device", ["-vcodec", "mjpeg"], ["-c", "copy", "-bsf:v", "mjpeg2jpeg"]),
     "low": ("LifeCam", ["-pixel_format", "yuyv422"], ["-q:v", "4"]),
 }
-LAYERS = "The code", "Haiku", "Opus"
 HALT = re.compile(r"\W*((please|no|wait)\W+)*(stop|halt|freeze)\b", re.I)
 OLD = json.dumps(dict(brain=None))  # the page as it is without brain.py
 MOVES = "about|again|feel|give|jaws|job|keep|move|pick|place|policy|practice|push|put|sink|stroke|take|twist|watch|write"  # server.py's lines begin with these
@@ -98,10 +97,6 @@ SAYS = [  # and what the last line of a program comes to, for somebody who asked
 ]
 WRONG = re.compile("Trying again|Another way|tries again soon|ended there(?!, because somebody wants)|Somebody stopped|next program first|"
                    "nobody took|was stuck|Lost the arm")
-NEWS = {  # what quick.py puts in front of an order: how it begins, and what that is
-    "(That ended with": "how the last program ended", "(Opus took": "Opus's last answer", "(The arm also knows": "the learnt moves",
-    "(Things that": "the names of the things it has met", "(The person asked": "what Haiku ran before and how that ended", "It has met": "what is known about them",
-    "outline(": "where they lie"}
 CALLS = dict(  # what a program can call, in words. {0}: the first thing that it is about
     move="put {0} {1} {2}", take="take {0}", put="put it {0} {1}", give="hand you {0}", practice="find out which grips hold {0}", find="look for {0}",
     outline="measure {0}", lies="look whether {0} lies {1} {2}", changed="wait until somebody changes something", keep="keep a new move for later",
@@ -280,7 +275,7 @@ def plain(program, moves, called={}):
 def called(desk):
     """What to call each thing on brain.py's list, in short: "the cup" for a clear plastic cup if there is no other kind of cup, and "domino 4" if there are several."""
     names = [name for _, name, _ in desk]
-    ends = [name.split()[-1:] for name in {*names}]
+    ends = [name.split()[-1:] for name in {*names} if name]
     brief = {name: name.split()[-1] if ends.count(name.split()[-1:]) == 1 else name for name in names if name}
     return {n: f"the {brief[name]}" if name and names.count(name) == 1 else f"{brief.get(name, 'thing')} {n}" for n, name, _ in desk}
 
@@ -309,13 +304,6 @@ def verdict(came):
     return re.sub(r" [12]\d{3}\b", "", f"{moved[-1]} {end[1] if end else 'has moved'}" + ", after it tipped over" * ("tips over" in came)), False  # those numbers are only the copy's own
 
 
-def gist(got):
-    """What Haiku or Opus got with somebody's words, in short."""
-    news = [what for begins, what in NEWS.items() if re.search(rf"^{re.escape(begins)}", got, re.M)]
-    what = "your words, said while the arm is at something" if "(Meanwhile)" in got else "your order" if news else "your order and nothing else"
-    return what + ", with " * bool(news) + ", ".join(news)
-
-
 def part(layer, program="", says="", got=None):
     """What a layer got (in short and in full) and comes up with, words or a program, and for a program then what the server does and what came back.
     program: one that is there already. says: what that does, in words."""
@@ -325,7 +313,7 @@ def part(layer, program="", says="", got=None):
 
 
 class Story:
-    """Makes sense of what the server and quick.py say: which state the arm is in, and each order with all that came of it."""
+    """Makes sense of what the server and brain.py say: which state the arm is in, and each order with all that came of it."""
 
     def __init__(self):
         self.talk, self.ids, self.n, self.message = [], count(1), 0, ""
@@ -340,14 +328,12 @@ class Story:
         self.line.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 20)  # or a note of brain.py's gets lost among the pictures. Those are only sent once
         self.line.settimeout(.5)
         self.spots = []  # where the tip landed, in keys
-        self.into, self.loop = None, None  # quick.py's meanwhile(), and where that runs
-        self.orders, self.awake = Queue(), None  # for quick.py's layers. None: they sleep until somebody clicks into the box. False: they are waking up
         self.turn, self.asks = None, ""  # the order that is at work, and what the last one needs from somebody
-        self.next = None  # what somebody has said since, that takes its place once the arm is up
-        self.moves, self.seen = {}, {}  # what each learnt move does, and the pictures that Opus got
+        self.moves = {}  # what each learnt move does
         self.running = None  # the server's program: (its entry, its part, when it began)
         self.brain, self.thoughts, self.called = None, OLD, {}  # what brain.py is at, see note(), and that as the pages get it. What to call each thing that has a number
-        self.lock = threading.RLock()  # the server and quick.py tell this on threads of their own
+        self.woken = -WAKES  # when it was last started from here
+        self.lock = threading.RLock()  # the server tells this on a thread of its own
         self.begin()
 
     def begin(self):
@@ -385,144 +371,37 @@ class Story:
     # --- orders ---
 
     def order(self, text):
-        """What somebody wants, for quick.py. It waits for the one before it. An empty one gets the layers ready: that takes some seconds."""
-        halt = HALT.match(text)
-        if self.at_it():  # brain.py hears it from the server, and its note puts it on the page
-            if halt:
-                threading.Thread(target=self.stop).start()
-            elif text:
-                self.send(dict(order=text))
-            return
-        if self.awake is None and self.layout:
-            self.awake = False
-            threading.Thread(target=lambda: asyncio.run(self.think()), daemon=True).start()
-        if text and self.layout:
-            entry = self.add("order", text)
-            if not halt:
-                self.send("order")  # with --alone that ends a stop
-            if self.turn and self.into:
-                asyncio.run_coroutine_threadsafe(self.meanwhile(entry), self.loop)
-            elif halt:  # something else moves the arm, or Haiku isn't awake yet: that can't wait in line
-                threading.Thread(target=self.stop).start()
-                entry |= dict(began=time.time(), answer="It has stopped.")
-                entry["ended"] = entry["began"]
-                self.touch(entry)
-            else:
-                self.orders.put(entry)
+        """What somebody wants. That is for brain.py: if it isn't at the arm it is started, and stays for the next one. An empty one gets it ready, which takes some seconds."""
+        if HALT.match(text):
+            threading.Thread(target=self.stop).start()
+        elif self.layout and (self.at_it() or self.waking()):
+            if text:
+                self.send(dict(order=text))  # brain.py hears it from the server, also later, and its note puts it on the page
+        elif self.layout:
+            self.woken = time.monotonic()
+            with open(HERE / "logs" / "brain.txt", "a", encoding="utf-8") as out:
+                subprocess.Popen([sys.executable, str(HERE / "brain.py"), *[text] * bool(text), "--stay", "--learn", "--aloud", "--port", str(self.layout["port"]), "--since", str(time.time())],
+                                 stdin=subprocess.DEVNULL, stdout=out, stderr=out)
 
-    async def meanwhile(self, entry):
-        """What somebody says while the arm is at something else. Haiku changes that, leaves it for later or just answers: see quick.py's."""
-        from quick import CHANGES, LATER
-        said = await self.into(entry["text"], functools.partial(self.tell, entry=entry))
-        with self.lock:
-            now = time.time()
-            if said == LATER:
-                entry["parts"].clear()
-                self.orders.put(self.touch(entry))
-            elif said != CHANGES:
-                for p in entry["parts"]:
-                    p |= dict(text=said, ended=now)
-                entry |= dict(began=now, ended=now, answer=said, by=len(entry["parts"]))  # Haiku has read it, unless it was a stop
-                self.touch(entry)
-
-    def drop(self, id):
-        """That one hasn't had its turn yet, and shall not."""
-        with self.lock:
-            for entry in self.talk:
-                if entry["id"] == id and not entry["began"]:
-                    entry["kind"] = "dropped"
-                    self.touch(entry)
+    def waking(self):
+        """Has brain.py been started, and isn't there yet?"""
+        return time.monotonic() < self.woken + WAKES and not self.at_it()
 
     def start(self, entry):
-        """Its turn has come, unless somebody has dropped it."""
+        """A text to type: its turn has come."""
         with self.lock:
-            if entry["kind"] == "order":
-                self.turn, self.asks, self.thoughts, entry["began"] = entry, "", OLD, time.time()
-                return self.touch(entry)
-
-    def tell(self, layer, text="", program="", got="", thinks=False, pictures=(), entry=None):
-        """quick.py says which layer is at work from now on, or what came of that: see its do(). entry: what that is about, if not the order that is at work."""
-        with self.lock:
-            now, entry = time.time(), entry or self.turn
-            parts = entry["parts"]
-            self.moves |= dict(re.findall(r"knows (?:this move: )?(\w+)\(.*?\): (.*?)\)?$", got or text, re.M))
-            if not layer:
-                return self.came(entry, text, pictures) if text else self.touch(entry)
-            if not text and not program:
-                if parts:
-                    parts[-1]["over"] = parts[-1]["over"] or now
-                if parts and layer == 2 and got:  # from Haiku
-                    parts[-1]["gives"] = [gist(got) + (" and a picture" if pictures else ". No picture"), got, self.kept(pictures)]
-                parts.append(part(layer, got=[gist(got), got] if got and not parts else None))
-            else:
-                if not parts or parts[-1]["ended"] and not (layer == 1 and program and not parts[-1]["came"]):  # that is Haiku's once more, just as it runs
-                    parts.append(part(layer))
-                parts[-1] |= dict(text=text, thinks=thinks, code=program, says=program and plain(program, self.moves), ended=now)
-                if program and entry is not self.turn:
-                    if self.next:  # somebody has changed his mind before that began
-                        self.next |= dict(ended=now, answer=ELSE)
-                        self.touch(self.next)
-                    entry["began"], self.next = now, entry
+            self.turn, self.asks, self.thoughts, entry["began"] = entry, "", OLD, time.time()
             self.touch(entry)
 
-    def kept(self, pictures):
-        """The numbers by which the page can ask for them."""
-        ids = [next(self.ids) for _ in pictures]
-        self.seen = dict([*self.seen.items(), *zip(ids, pictures)][-200:])
-        return ids
-
-    def came(self, entry, text, pictures):
-        """What came back from a program, to whoever wrote it. Opus may have called several at once: then they come back in turn."""
-        p = next(p for p in entry["parts"] if p["code"] and not p["came"])
-        lines = [re.sub(r"^Line \d+: ", "", short(line)) for line in text.splitlines() if not line.startswith(("This is a simulation", "The desk now"))]
-        last = ([""] + [line for line in lines if line])[-1]
-        brief = ("what the arm has learnt so far" if re.search("^It (knows|has met) ", text, re.M)
-                 else "that this is kept for next time" if last.startswith("for next time") else last and f"“{last}”")
-        p |= dict(came=[brief, text, self.kept(pictures), bool(WRONG.search(text.splitlines()[-1]))], over=time.time())
-        entry["answer"] = outcome(text, p["facts"], self.was and self.was.get("holds"))
-        self.touch(entry)
-        if self.next:  # the arm goes over to that now
-            self.end()
-            self.turn, self.next = self.next, None
-            self.turn["answer"] = entry["answer"]  # if it was stopped, that is all that comes of it
-
-    def end(self, answer=""):
-        """Done with that order. What a layer said last is the answer, unless a program's outcome came after it."""
+    def came(self, text):
+        """What came back from the program that types."""
         with self.lock:
             turn, self.turn = self.turn, None
-            if turn["parts"] and not turn["parts"][-1]["ended"]:
-                turn["parts"].pop()  # it had nothing to add
-            for p in turn["parts"]:
-                p["over"] = p["over"] or time.time()
-            last = turn["parts"][-1]["text"] if turn["parts"] else ""
-            turn["by"] = turn["parts"][-1]["layer"] if last and not answer else 0  # whose words these are
-            turn["answer"], turn["ended"] = answer or last or turn["answer"], time.time()
-            self.asks = (turn["by"] and re.search(r"\bPlease\b.*", turn["answer"], re.S) or [""])[0]  # an outcome can have somebody's own "please" in it
+            p, now = turn["parts"][0], time.time()
+            last = ([""] + [line for line in map(short, text.splitlines()) if line and not line.startswith(("This is a simulation", "The desk now"))])[-1]
+            p |= dict(came=[last and f"“{last}”", text, [], bool(WRONG.search(text.splitlines()[-1]))], over=now)
+            turn |= dict(answer=outcome(text, p["facts"], self.was and self.was.get("holds")), ended=now)
             self.touch(turn)
-
-    async def think(self):
-        from quick import layers
-        try:
-            async with layers(self.layout["port"], self.tell) as (do, _, self.into):
-                self.awake, self.loop = True, asyncio.get_running_loop()
-                while order := await asyncio.to_thread(self.orders.get):
-                    while self.turn:  # a text is being typed
-                        await asyncio.sleep(.1)
-                    if self.start(order):
-                        await do(order["text"])
-                        self.end()
-        except (Exception, SystemExit) as e:  # the server has gone, or claude has
-            while isinstance(e, ExceptionGroup):
-                e = e.exceptions[0]
-            why = f"That didn't work, because the arm's server or Claude has gone: {str(e) or type(e).__name__}. Saying it again wakes them up."
-            if self.turn:
-                self.end(why)
-            self.orders.put(self.next)
-            self.next = None
-            while not self.orders.empty():  # nobody expects these any more by the time that it is awake again
-                if (order := self.orders.get()) and self.start(order):
-                    self.end(why)
-        self.awake = self.into = None
 
     def write(self, text, moved):
         """Has the arm type a text from the page. One at a time, and only what it can type."""
@@ -540,10 +419,10 @@ class Story:
         patient = create_mcp_http_client(timeout=httpx2.Timeout(30, read=None))  # a call that times out would stop the arm
         try:
             async with Client(streamable_http_client(f"http://127.0.0.1:{self.layout['port']}/mcp", http_client=patient)) as server:
-                self.tell(0, (await server.call_tool("run", dict(program=program))).content[0].text)
+                text = (await server.call_tool("run", dict(program=program))).content[0].text
         except Exception:
-            self.tell(0, "the server didn't answer")
-        self.end()
+            text = "the server didn't answer"
+        self.came(text)
 
     # --- what brain.py says ---
 
@@ -663,7 +542,7 @@ class Story:
                 self.away = self.touch(self.away) and None
             self.status = status
             down = self.down if time.monotonic() - self.pressed_at < .3 else []
-            self.message = json.dumps(dict(status=status, down=down, right=self.right, state=self.was, spots=self.spots[-80:], awake=self.awake, busy=bool(self.turn),
+            self.message = json.dumps(dict(status=status, down=down, right=self.right, state=self.was, spots=self.spots[-80:], awake=not self.waking(), busy=bool(self.turn),
                                            asks=self.question(), now=time.time(), key=status[0] == "typing" and wanted(self.was["typing"])))
             self.n += 1
 
@@ -683,8 +562,7 @@ class Story:
             self.sender, self.layout, self.was, self.spots, self.running, self.asks = sender, None, None, [], None, ""
             self.brain, self.thoughts, self.called = None, OLD, {}
             self.begin()
-            if self.awake:
-                self.orders.put(None)  # those layers are the old server's: they get ready anew with the next order
+            self.woken = -WAKES
         if "keys" in s:
             self.layout, self.lent = s, (s["camera"], time.monotonic())
             self.called |= called(s["desk"])
@@ -750,9 +628,8 @@ class Story:
                 return "bumped", "bumped", "It ran into something. Look what it hit, and clear the way.", go
             if self.at_it():
                 return ("thinking", "thinking", "", "") if self.brain["works"] else ("ready", "listening", "", "")
-            if self.turn:
-                p = self.turn["parts"][-1:] or [part(1)]
-                return "thinking", f"{LAYERS[p[0]['layer']]} is thinking" if not p[0]["ended"] else "passing that on" if p[0]["steps"] else "starting", "", ""
+            if self.turn or self.waking():
+                return "thinking", "starting" if self.turn else "waking up", "", ""
             return ("you", "waiting for your answer", self.asks, "") if self.question() else ("ready", "ready", self.asks, "done, go on" if button and self.thoughts == OLD else "")
         asked = next((line for line in reversed(s["said"]) if line != "jaws: there is nothing between them"), "")
         if asked.startswith("Please"):
@@ -891,8 +768,6 @@ def site(webcams, story):
                 threading.Thread(target=story.stop).start()  # goes on when the page is closed right after it
             elif "order" in what:
                 story.order(what["order"].strip()[:1000])
-            elif "drop" in what:
-                story.drop(what["drop"])
             elif "write" in what:
                 story.write(what["write"], what["moved"])
             else:
@@ -925,18 +800,13 @@ def site(webcams, story):
             return PlainTextResponse(f"{webcam.name} {webcam.wrong}", 503)
         return Response(webcam.frame, media_type="image/jpeg", headers={"Cache-Control": "no-store", "Cross-Origin-Resource-Policy": "same-origin"})
 
-    async def seen(request):
-        if frame := story.seen.get(request.path_params["n"]):
-            return Response(frame, media_type="image/jpeg", headers={"Cross-Origin-Resource-Policy": "same-origin"})
-        return PlainTextResponse("That one isn't here any more.", 404)
-
     async def note(request):
         story.add("note", (await request.body()).decode("utf-8", "replace"))
         return PlainTextResponse("It is on the page.\n")
 
     mimetypes.add_type("text/javascript", ".js")  # Windows may have another idea
     pages = Starlette(routes=[WebSocketRoute("/feed", feed), *(Route(f"/{which}.jpg", picture) for which in webcams), Route("/note", note, methods=["POST"]),
-                              Route("/seen/{n:int}.jpg", seen), Mount("/model", StaticFiles(directory=HERE.parent / "model")), Mount("/", Files(directory=HERE / "page", html=True))])
+                              Mount("/model", StaticFiles(directory=HERE.parent / "model")), Mount("/", Files(directory=HERE / "page", html=True))])
 
     async def app(scope, receive, send):
         if scope["type"] == "lifespan" or ours(scope):
