@@ -3,12 +3,13 @@ sees is. Where both see the same bit of wood, the other one has to say the same 
 import cv2
 import numpy as np
 from scipy.optimize import least_squares
+from scipy.spatial.transform import Rotation
 
 from eyes import Eye, level
 
 FINE = 2.5  # pixels for a mm, on a map of the desk
 PART = 60, -330, 330, 660  # of the desk, mm: where that map begins, ahead and across, and how large it is
-NEAR, SAME = 18, 1.6  # mm: how far off it can be at most, and how much the pieces of one picture may differ in that
+NEAR, SAME = 70, 1.6  # mm: how far off it can be at most, and how much the pieces of one picture may differ in that. The arm turned by 4 deg is 25 mm off far out
 FINGERS = np.int32([(0, 0), (330, 0), (560, 250), (560, 340), (420, 560), (330, 720), (0, 720)])  # they cover that part of the wrist's picture
 
 
@@ -25,9 +26,9 @@ def flat(im, eye):
     return np.array([(x0 + s.pt[1] / n, y0 + s.pt[0] / n) for s in spots]).reshape(-1, 2), looks
 
 
-def compare(eye, im, views):
-    """[(where bits of wood are, where the camera over the desk sees them)], for each of the wrist's views, [(picture, Eye)], that shows enough of them."""
-    (seen, looks), found = flat(im, eye), []
+def compare(eye, desk, views):
+    """[(where bits of wood are, where the camera over the desk sees them)], for each of the wrist's views, [(picture, Eye)], that shows enough of them. desk: flat() of that camera's picture."""
+    (seen, looks), found = desk, []
     for view, at in views:
         true, theirs = flat(cv2.fillPoly(view.copy(), [FINGERS], (0, 0, 0)), at)
         if len(true) < 30 or len(seen) < 30:
@@ -63,8 +64,31 @@ def error(eye, now, found):
 
 def refit(eye, im, views):
     """(a better Eye, how far off the old one is, how far off the better one is at views that it wasn't made from), or None if they don't show enough."""
-    found = compare(eye, im, views)
+    found = compare(eye, flat(im, eye), views)
     if len(found) < 6:
         return None
     halves = found[::2], found[1::2]
     return better(eye, found), error(eye, eye, found), max(error(eye, better(eye, a), b) for a, b in (halves, halves[::-1]))
+
+
+def back(turn, places):
+    """Where places on the desk are for the arm, once it has been turned (deg, to its left) and shifted (mm) on it like that. They are as it had them before."""
+    return (Rotation.from_euler("z", -turn[0], degrees=True).apply(np.c_[np.subtract(places, turn[1:]), np.zeros(len(places))]))[:, :2]
+
+
+def forth(turn, places):
+    """back() the other way round."""
+    return Rotation.from_euler("z", turn[0], degrees=True).apply(np.c_[places, np.zeros(len(places))])[:, :2] + turn[1:]
+
+
+def turned(found):
+    """By compare()'s pairs: how the arm has been turned and shifted since that camera was measured, for back(), and how far off that wood is without that and with it (mm)."""
+    true, seen = [np.concatenate(v) for v in zip(*found)]
+    turn = least_squares(lambda turn: ((back(turn, seen) - true) / 2).ravel(), np.zeros(3), loss="soft_l1").x
+    return turn, *[float(np.median(np.linalg.norm(p - true, axis=1))) for p in (seen, back(turn, seen))]
+
+
+def after(eye, turn):
+    """A camera beside the arm, which stayed where it was as the arm was turned like that."""
+    way = Rotation.from_euler("z", -turn[0], degrees=True)
+    return Eye([*(way * Rotation.from_rotvec(eye.camera[:3])).as_rotvec(), *back(turn, [eye.at[:2]])[0], eye.at[2], eye.camera[6]], eye.desk, eye.size, eye.bent)

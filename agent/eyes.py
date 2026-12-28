@@ -85,7 +85,7 @@ def shift(before, now):
 
 def ring(im, eye, near, rim, foot, high, reach=60):
     """Where an open cup stands that one can look through, by the faint lines of its rim and its foot: (how sure, (x, y) mm), the best within `reach` mm of `near`.
-    rim, foot: how wide they are (mm). high: how high the rim is. Over .8 it is that, if it has that size:
+    rim, foot: how wide they are (mm), foot 0: something in there may hide it, so go by the rim. high: how high the rim is. Over .8 it is that, if it has that size:
     on a night's pictures a cup said to be 5 mm lower than it was came out up to 10 cm off."""
     grey = cv2.GaussianBlur(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY), (0, 0), 1.2).astype(np.float32)
     slopes = np.stack([cv2.Sobel(grey, cv2.CV_32F, 1, 0), cv2.Sobel(grey, cv2.CV_32F, 0, 1)], -1)
@@ -97,7 +97,7 @@ def ring(im, eye, near, rim, foot, high, reach=60):
     for step, far in ((2, reach), (.7, 3)):
         at = best + np.stack(np.meshgrid(*[np.arange(-far, far + .1, step)] * 2), -1).reshape(-1, 2)
         sure = 0
-        for wide, z, counts in ((rim, high, .6), (foot, 1, .4)):
+        for wide, z, counts in ((rim, high, .6), (foot, 1, .4)) if foot else ((rim, high, 1),):
             p = eye.pixel(np.dstack([at[:, None] + wide / 2 * round_, np.repeat(z + level(eye.desk, *at.T)[:, None], 60, 1)]))
             on = np.roll(p, -1, 1) - np.roll(p, 1, 1)
             on /= np.linalg.norm(on, axis=2, keepdims=True)
@@ -123,17 +123,26 @@ def close_up(im, eye, tip):
     return im
 
 
-def lean(pictures, eye, foot, wide, high, top):
-    """How far something upright leans: its top towards the arm (deg), and how sure that is (1: not at all). By the edges on its two sides, in pictures by the side camera that show the same. foot: where the middle of its foot should be (x, y mm). wide, high: its size across the way out from the arm and along it.
-    top: how high it can be seen (mm)."""
+def lean(pictures, eye, foot, parts, held=None):
+    """How far something upright leans: its top towards the arm (deg), and how sure that is (1: not at all). By its outline on two sides, in pictures by the side camera that show the same. foot:
+    where the middle of its foot should be. parts: what it is made of from its foot up, [(round or square, how wide across the way out from the arm, how thick along it, how long)] (mm).
+    held: how high fingertips hide a bit of it."""
     x, y = foot
-    out, tall = np.array([x, y, 0]) / np.hypot(x, y), np.linspace(4, top, 18)[:, None]
-    beside, base, degs = np.array([-out[1], out[0], 0]), np.array([x, y, level(eye.desk, x, y)]), np.arange(-26, 27)
-    sides = []
+    out, base = np.array([x, y, 0]) / np.hypot(x, y), np.array([x, y, level(eye.desk, x, y)])
+    beside, sight = np.array([-out[1], out[0], 0]), (base - eye.at) * [1, 1, 0]
+    square_on, ends = np.array([-sight[1], sight[0], 0]) / np.linalg.norm(sight), np.cumsum([p[3] for p in parts])
+    tall = np.arange(4, ends[-1] - 3, 1.5)
+    if held is not None:
+        tall = tall[(tall < held - 10) | (tall > held + 12)]
+    tall = tall[np.linspace(0, len(tall) - 1, 24).astype(int)][:, None]
+    of = [parts[min(k, len(parts) - 1)] for k in np.searchsorted(ends, tall[:, 0])]
+    round_, wide, high = np.array([[p[0] == "round"] for p in of]), np.array([[p[1] / 2] for p in of]), np.array([[p[2] / 2] for p in of])
+    degs, sides = np.arange(-26, 27), []
     for a in np.radians(degs):
         up, along = np.array([0, 0, np.cos(a)]) - np.sin(a) * out, np.array([0, 0, np.sin(a)]) + np.cos(a) * out
-        four = np.array([eye.pixel(base + i * high / 2 * along + j * wide / 2 * beside + tall * up) for i in (-1, 1) for j in (-1, 1)])
-        sides.append(four[np.argsort(four[:, :, 0].mean(1))[[-1, 0]]])  # what is furthest to the right and to the left of the box in that picture
+        rim = eye.pixel(np.array([base + tall * up + np.where(round_, j * wide * (square_on - square_on @ up * up), i * high * along + j * wide * beside) for i in (-1, 1) for j in (-1, 1)]))
+        k = np.arange(len(tall))
+        sides.append((rim[rim[..., 0].argmax(0), k], rim[rim[..., 0].argmin(0), k]))  # what is furthest to the right and to the left of it in that picture
     sides = np.array(sides)
     corner = np.maximum(np.floor(sides.min((0, 1, 2)) - 24), 0).astype(int)
     end = np.ceil(sides.max((0, 1, 2)) + 24).astype(int)
@@ -143,11 +152,14 @@ def lean(pictures, eye, foot, wide, high, top):
     for im in pictures:
         lab = cv2.cvtColor(np.float32(cv2.GaussianBlur(im[corner[1]:end[1], corner[0]:end[0]], (0, 0), 1.2)) / 255, cv2.COLOR_BGR2LAB)
         steps = np.clip(np.dstack([cv2.Sobel(lab[..., c], cv2.CV_32F, 1, 0, ksize=3) / 8 * k for c, k in enumerate((1, 1.2, 1.2))]), -6, 6)
-        seen = cv2.remap(steps, at.reshape(-1, len(tall), 2), None, cv2.INTER_LINEAR).reshape(*at.shape[:-2], 3, len(tall) // 3, 3).mean(-2)  # of each third of its height
+        seen = cv2.remap(steps, at.reshape(-1, len(tall), 2), None, cv2.INTER_LINEAR).reshape(*at.shape[:-2], 4, len(tall) // 4, 3).mean(-2)  # of each quarter of its height
+
         def side(k, sign):  # there it gets darker, or brighter, all along the edge
             one = np.maximum(sign * seen[:, k, ..., 0], 0) + np.linalg.norm(seen[:, k, ..., 1:], axis=-1) / 2
             return .6 * one.min(-1) + .4 * one.mean(-1)
         fits = fits + np.maximum(*[side(0, -s) + side(1, s) / 2 for s in (1, -1)])  # it is brighter than what is behind it, or darker
+        edge = np.linalg.norm(seen, axis=-1)  # or, as clear plastic is, brighter here and darker there. A quarter may be hidden
+        fits = fits + (.3 * np.sort(edge, -1)[..., 1] + .2 * edge.mean(-1)).sum(1)
     best = fits.max((1, 2))
     k = int(best.argmax())
     a, b, c = best[[max(k - 1, 0), k, min(k + 1, len(best) - 1)]]

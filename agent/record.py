@@ -165,13 +165,15 @@ class Desk:
             at, turn = [np.array(v) for v in t.pop("inhand")]
             (x, y, z), top = p + R @ at, R @ turn[:, 0]
             t.update(x=float(x), y=float(y), beside=[], whole=abs(top[2]) < .35 and z - high < 45)  # else it falls, and nobody knows how
-            for k in ("stands", "top", "told", "seen", "end", "by_hand"):
+            for k in ("stands", "top", "told", "seen", "end", "by_hand", "near"):
                 t.pop(k, None)
             if abs(top[2]) > .87 and z - high < t["long"] / 2 + 40:
                 side, part = R @ turn[:, 1], 1 + self.astray() / max(np.hypot(x, y), 100)
                 t.update(stands=True, whole=True, x=float(x * part), y=float(y * part), turn=float(np.degrees(np.arctan2(side[1], side[0]))), **dict(top="down") if top[2] < 0 else {})
             else:
                 t.update(turn=float(np.degrees(np.arctan2(top[1], top[0]))))
+        for n in [n for n, t in self.things.items() if any(t is g for g in gone) and any(c.get("open") and apart(c, t) < c["wide"] / 2 for c in self.things.values())]:
+            del self.things[n]  # it has gone in there
         return gone
 
     def inside(self, thing, eye):

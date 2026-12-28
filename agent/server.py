@@ -47,7 +47,7 @@ import eyes  # noqa: E402
 import grain  # noqa: E402
 import skills.gripper  # noqa: E402
 from record import Desk, box  # noqa: E402
-from hands import OVER, PARK, SPEED, WIDEST, Bumped, Hands, Left, Refused, Stopped, alongside, turned  # noqa: E402
+from hands import FINGER, OVER, PARK, SPEED, WIDEST, Bumped, Hands, Left, Refused, Stopped, alongside, turned  # noqa: E402
 from kinematics import Kinematics  # noqa: E402
 from sim_arm import SimClock  # noqa: E402
 from table import HEIGHT, WIDTH, Table  # noqa: E402
@@ -390,6 +390,8 @@ class Robot:
         self.ahead = []  # the poses that the arm still has to go through, see reach()
         self.out, self.stowed = None, False  # since when the arm has been waiting out over the desk, and whether it is folded up for good
         self.views = []  # of the desk, by the wrist's camera, since straighten()
+        self.wood, self.off, self.turn = None, [], None  # for turned(): the desk's grain, with the arm out of the way, what the last looks showed of it, and how it has been turned
+        self.since = saved.get("turned", [0, 0, 0])  # how it has been turned in all since the small model has learnt where the camera at the side stands
         if args.policy:
             if args.policy.is_dir():
                 now = self.now
@@ -404,6 +406,9 @@ class Robot:
             else:
                 from policy import Policy
                 self.small = Policy(args.policy, self.hands, self.camera, self.wrist)
+        if self.small:
+            self.small.turned = self.since
+        self.apart = 40  # mm between the fingertips, as far as it knows
         self.claims, self.answers = deque(maxlen=20), {}  # what the moves want to know from brain.py's quick eyes, and what those have said: {number: (is it so, in words)}
         self.orders, self.stopped_at, self.glanced = [], 0, 0  # what somebody has said to it, and when. When they have stopped it last, and when brain.py has last looked
         self.desk, self.heard, self.seer = Desk(), overhear(bus), copy.copy(kin)  # for brain.py: what lies there, and the arm's angles and maths for another thread
@@ -434,6 +439,7 @@ class Robot:
             self.typist = Typist(self.hands, bus, self.log / "keyboard.json", self.interrupt)
         log = self.log / "log.jsonl"
         self.calls, self.last, self.snaps = log.read_text().count("\n") if log.exists() else 0, self.camera(), []  # a new start mustn't write over the old pictures
+        self.desk_alone = self.last  # with the arm out of the way
         self.things = (self.log if self.sim else HERE) / "things.json"
         if self.names:
             from memory import Memory
@@ -769,13 +775,13 @@ class Robot:
     def save_eye(self):
         file = self.log / "eye.json" if self.sim else self.file  # the simulation's own is in git
         file.parent.mkdir(exist_ok=True)
-        file.write_text(json.dumps(dict(camera=self.eye.camera.tolist(), desk=self.eye.desk.tolist(), size=self.eye.size, shut=self.hands.shut, bend=self.hands.bend, fingers=self.fingers, went=[*self.desk.went]), indent=1))
+        file.write_text(json.dumps(dict(camera=self.eye.camera.tolist(), desk=self.eye.desk.tolist(), size=self.eye.size, shut=self.hands.shut, bend=self.hands.bend, fingers=self.fingers, went=[*self.desk.went], turned=self.since), indent=1))
 
     def straighten(self, eye, im, views):
         """Somebody may have bumped the camera over the desk: by the desk's grain it sees that, and puts it right. By the views at a wrist_roll of about -90, where the arm was measured."""
         try:
             new, off, left = grain.refit(eye, im, [v[:2] for v in views if not v[2]]) or (None, 0, 0)
-            if turned := grain.compare(eye, im, [v[:2] for v in views if v[2]]):
+            if turned := grain.compare(eye, grain.flat(im, eye), [v[:2] for v in views if v[2]]):
                 print(f"With the wrist turned, its camera sees the desk {grain.error(eye, eye, turned):.1f} mm from where it is. If that is over 5: see wrist_axis in the arm's calibration")
         except Exception as e:  # it is only a check
             return print(f"Can't check the camera: {e!r}")
@@ -784,6 +790,32 @@ class Robot:
         if off > 3 and left < off / 2 and eye is self.eye:
             self.eye = new
             self.save_eye()
+
+    def turned(self, eye, view):
+        """Somebody may have turned the arm on the desk. The first looks from above tell, by the grain: that takes a second, so it runs alongside. right() then puts right what comes of it."""
+        if self.wood is None or self.wood[0] is not eye:
+            self.wood = eye, grain.flat(self.desk_alone, eye)
+        found = grain.compare(eye, self.wood[1], [view[:2]])
+        if found and eye is self.eye:
+            self.off = [*self.off[-4:], *found]
+            turn, before, after = grain.turned(self.off)
+            if len(self.off) > 1 and before > 5 and after < 3:
+                self.turn = turn
+
+    def right(self):
+        """Before the next look: the two cameras beside the arm stayed where they were as it was turned, and so did what they have seen."""
+        turn, self.turn, self.off = self.turn, None, []
+        self.since = [float(self.since[0] + turn[0]), *grain.forth(self.since, [turn[1:]])[0].tolist()]
+        if self.small:
+            self.small.turned = self.since
+        self.eye, self.side_eye = [eye and grain.after(eye, turn) for eye in (self.eye, self.side_eye)]
+        for t in self.desk.things.values():
+            if t.get("near") is False:
+                (t["x"], t["y"]), t["turn"] = grain.back(turn, [(t["x"], t["y"])])[0], t["turn"] - turn[0]
+        self.save_eye()
+        if self.side_eye and not self.sim:
+            self.file.with_name("side.json").write_text(json.dumps(dict(camera=self.side_eye.camera.tolist(), desk=self.side_eye.desk.tolist(), size=self.side_eye.size, bent=self.side_eye.bent)))
+        self.say(f"the whole arm has been turned on the desk by {abs(turn[0]):.0f} deg to its {'left' if turn[0] > 0 else 'right'} since its cameras were measured. That is put right now")
 
     def tick(self):
         """Once a second, while nothing else moves: what it holds would heat the gripper."""
@@ -930,6 +962,8 @@ class Robot:
             if self.last.mean() < DARK:
                 raise Refused("it is too dark to see the desk")
             self.names.look(self.last, self.eye)
+            if fold:
+                self.desk_alone = self.last  # with the arm out of the way
             if self.page:
                 self.page.aim(self.last, [])  # what it aimed at before is over
             if self.sim or not self.names.hand:
@@ -1308,10 +1342,13 @@ class Robot:
 
     def survey(self, wrist=True):
         """Puts the list of what lies on the desk right, by the wrist's camera from where it is, or by the one above the desk with the arm out of the way."""
+        if self.turn is not None:
+            self.right()
         if wrist:
             self.begin("look closely")
             im, eye = self.still(), self.carried()
-            found, bare = [f for f in self.names.all_round(im, eye) if not self.opens(f)], lambda places: self.names.bare_at(im, eye, places)  # of a cup it only sees a part
+            found, bare = [f for f in self.names.all_round(im, eye) if not self.opens(f)], lambda places: self.names.bare_at(im, eye, places)  # of a cup it only sees a part, but its rim
+            found += [t | dict(x=at[0], y=at[1]) for t in self.desk.things.values() if t.get("open") and (at := self.rim(eye, t["x"], t["y"], t["wide"], t["high"], im))]
         else:
             from sight import cell
             self.hands.low = -np.inf  # or fresh() takes the last picture, with the arm in it
@@ -1336,7 +1373,7 @@ class Robot:
             if (made := self.names.met.get(f["name"], {})).get("parts") and f["whole"]:  # somebody has said what such a thing is like, and knows that better than a look
                 f |= dict(zip(("long", "wide", "high"), sorted(made["size"], reverse=True)), parts=made["parts"])
         went = [*self.desk.went]
-        self.desk.saw([f for f in found if OWN < np.hypot(f["x"], f["y"]) < FAR], bare, eye)
+        self.desk.saw([f | dict(near=wrist) for f in found if OWN < np.hypot(f["x"], f["y"]) < FAR], bare, eye)
         if went != [*self.desk.went]:
             self.save_eye()
 
@@ -1368,8 +1405,15 @@ class Robot:
         along it (mm). there: (x, y, how tall) of something that stands by itself. None if that can't be told. Without such a camera it says what was wanted."""
         if not self.side_eye:
             return None if there else self.desk.held[0]["up"]["lean"]
-        x, y, z = there or self.hands.grasp(arm.read_arm(self.bus))[0]
-        x, y = np.array([x, y]) * (1 + self.desk.astray() / np.hypot(x, y))  # where the hand really is. 7 mm beside that it took the next one's edges for this one's, or found none
+        if there:
+            x, y, z = there
+            t = next((t for t in [*self.desk.things.values()] if t.get("stands") and np.hypot(t["x"] - x, t["y"] - y) < 25), {})
+            upside_down = t.get("top") == "down"
+        else:
+            ((x, y, z), turn), t = self.hands.grasp(arm.read_arm(self.bus)), self.desk.held[0]
+            upside_down = "inhand" in t and turn.apply(np.array(t["inhand"][1])[:, 0])[2] < 0
+        parts = (t.get("parts") or [("square", wide, high, z if there else t["long"])])[::-1 if upside_down else 1]
+        x, y = np.array([x, y]) * (1 + (self.desk.astray() / 2 - .65 * max(p[2] for p in parts)) / np.hypot(x, y))  # its own middle is that far behind the fingertips, which reached down beside it to the desk as it lay. The other half of astray() is that, too
         sight = np.subtract((x, y), self.side_eye.at[:2])
         if not there and abs(sight @ (x, y)) > .75 * np.hypot(*sight) * np.hypot(x, y):  # it looks at it half from the front there. For whether it stands that's enough
             return None
@@ -1384,23 +1428,36 @@ class Robot:
                 pictures.append(self.side.now())
             except OSError:  # it has stopped
                 return None
-        deg, sure = eyes.lean(pictures, self.side_eye, (x, y), wide, high, z - 5 if there else z - self.hands.high(x, y) - 10)
+        deg, sure = eyes.lean(pictures, self.side_eye, (x, y), parts, None if there else z - self.hands.high(x, y))
         return deg if sure > (1.3 if there else 1.15) or there and abs(deg) > 8 else None  # on 59 films of dominoes in its jaws that said something about 53, and nine in
         # ten of those were within 3 deg. Of those it had let go it knew 33 of 35 that stood, and took none of 18 that fell for one: where nothing stands it finds edges far from upright
+
+    def away(self, c):
+        """Is the hand out of the way of what it has let go of? Only then one sees what has come of that, and as it leaves it may still drag it along."""
+        return not c["hand"] or time.time() - c["when"] > 4 or np.linalg.norm(self.seer.fk(self.past[-1][1])[0] - c["hand"]) > 60
 
     def glance(self, pictures=True):
         """What it believes and does, and the newest pictures with that drawn on them. For another thread: it asks neither the servos nor the arm's own maths."""
         when, self.glanced = self.taken(), time.time()
-        said = dict(orders=self.orders, stopped=self.halted, desk=self.desk.text(), learnt=self.notebook(), holds=(" and ".join((t["name"] or "something") + ", upright on the desk" * bool(t.get("up")) for t in self.desk.held) or "something") * bool(self.hands.held), said=[*self.said], claims=[*self.claims])
+        said = dict(orders=self.orders, stopped=self.halted, desk=self.desk.text(), learnt=self.notebook(), holds=(" and ".join((t["name"] or "something") + ", upright on the desk" * bool(t.get("up")) for t in self.desk.held) or "something") * bool(self.hands.held), said=[*self.said], claims=[c for c in self.claims if self.away(c)])
         if not pictures:
             return [json.dumps(said)]
         q, self.seer.offsets = min([*self.past], key=lambda p: abs(p[0] - when))[1], self.hands.kin.offsets
         tip = self.seer.fk(q)[0].copy()
         wrist = eyes.carried(self.sits, tip, self.seer.d.xmat[self.seer.gripper].reshape(3, 3).copy(), self.eye.desk)
         shots = self.shots()
+        shots[1] = self.under(shots[1], wrist, tip)
         views = [(im, eye) for im, eye in zip(shots, (self.eye, wrist, None)) if im is not None]
         near = [im for im in [self.side_eye and eyes.close_up(shots[2], self.side_eye, tip)] if im is not None]
         return [json.dumps(said), *[jpeg(cv2.resize(self.desk.draw(im, eye) if eye else im, (768, 432), interpolation=cv2.INTER_AREA), 80) for im, eye in views], *[jpeg(im, 85) for im in near]]
+
+    def under(self, im, eye, tip):
+        """The wrist's picture with a red cross on the spot of the desk that is right under the middle between the fingertips: from beside the hand they seem to be over another one."""
+        x, y, _ = tip + (self.apart / 2 + FINGER) * self.seer.d.xmat[self.seer.gripper].reshape(3, 3)[:, 0]
+        p = np.array([x, y, self.hands.high(x, y)])
+        if im is not None and (p - eye.at) @ eye.R[:, 2] > 30 and (np.abs(eye.pixel(p) - np.array(eye.size) / 2) < np.array(eye.size) / 2).all():
+            cv2.drawMarker(im := im.copy(), tuple(map(int, eye.pixel(p))), (0, 0, 255), cv2.MARKER_CROSS, 60, 4)
+        return im
 
     def film(self):
         while True:
@@ -1445,7 +1502,9 @@ class Robot:
         return [w.im if w else None for w in (*self.webcams, self.side)]
 
     def ring(self, x, y, wide=91, high=77):
-        """Where the open thing of that size stands by the lines of its rim, if that is within 60 mm of (x, y). None: it can't tell."""
+        """Where the open thing of that size stands by the lines of its rim, if that is within 60 mm of (x, y). None: it can't tell. By the wrist's camera if it sees all of it."""
+        if self.sits and (at := self.rim(self.carried(), x, y, wide, high)):
+            return at
         hides = cv2.dilate(self.shape.shape(self.eye, [self.hands.at()], self.hands.held), np.ones((5, 5), np.uint8))
         w = np.linspace(0, 2 * np.pi, 60)
         for r, z in ((wide / 2, high), (.31 * wide, 1)):
@@ -1459,6 +1518,17 @@ class Robot:
             looks.append(here if here[0] > .92 * near[0] else near)  # with things in it, other lines can fit about as well as its own
         (sure, at), (again, there) = looks
         return tuple(((at + there) / 2).round(1).tolist()) if min(sure, again) > .8 and np.hypot(*(at - there)) < 6 else None
+
+    def rim(self, eye, x, y, wide, high, im=None):
+        """The same in one picture by the wrist's camera, from near and nearly from above. It hangs some mm lower than the servos say, so that is tried too."""
+        w = np.linspace(0, 2 * np.pi, 24)
+        p = eye.pixel(np.c_[x + wide / 2 * np.cos(w), y + wide / 2 * np.sin(w), np.full(24, self.hands.high(x, y) + high)])
+        if not ((p > 0) & (p < eye.size)).all():
+            return None
+        im = self.still() if im is None else im
+        lower = lambda mm: eyes.Eye([*eye.camera[:3], *(eye.at - [0, 0, mm]), eye.camera[6]], eye.desk, eye.size, eye.bent)
+        sure, at = max((eyes.ring(im, lower(mm), (x, y), wide, 0, high, 45) for mm in (0, 3, 6, 9)), key=lambda got: got[0])
+        return tuple(at.round(1).tolist()) if sure > .8 else None
 
     def reach(self, x, y, z, tilt=0, roll=-90):
         self.aim(f"go to {z / 10:.0f} cm over the desk" + ", with the gripper level" * (tilt > 60), self.pixel(x, y, z))
@@ -1496,12 +1566,14 @@ class Robot:
             if self.hands.holding():  # any less wouldn't let go of it
                 mm, there = max(mm, min(self.hands.width() + 6, WIDEST)), self.gripped()
             self.hands.run(self.hands.jaw(mm))
-            self.hands.held = None
+            self.hands.held, self.apart = None, mm
             self.let_go_of(there)
             return mm
         self.hands.held or self.cool(grip=True)
         self.hands.run(self.hands.clamp(gently, thin))
-        if not (held := self.hands.holding()):
+        held = self.hands.holding()
+        self.apart = held.wide if held else 0
+        if not held:
             self.say("jaws: there is nothing between them")
             return 0
         if self.hands.thin:
@@ -1529,11 +1601,11 @@ class Robot:
             cup = next((c for c in self.desk.things.values() if c.get("open") and np.hypot(c["x"] - t["x"], c["y"] - t["y"]) < c["wide"] / 2), None)
             if not cup and not t.get("stands"):
                 continue
-            self.expects(f"The {t['name'] or 'thing'} that the hand has just let go of " + (f"is inside the {cup['name']}, not beside it." if cup else "stands by itself, upright, at the red ring."), (t["x"], t["y"]))
+            self.expects(f"The {t['name'] or 'thing'} that the hand has just let go of " + (f"is inside the {cup['name']}, not beside it." if cup else "stands by itself, upright, at the red ring."), (t["x"], t["y"]), there[0].tolist())
 
-    def expects(self, claim, at=None):
-        """Has brain.py's quick eyes look whether that is so in a moment, while the arm goes on. If it isn't, the brain hears of it at once."""
-        self.claims.append(dict(n=(self.claims[-1]["n"] if self.claims else 0) + 1, when=time.time(), claim=claim, at=at, waits=False))
+    def expects(self, claim, at=None, hand=None):
+        """Has brain.py's quick eyes look whether that is so in a moment, while the arm goes on. If it isn't, the brain hears of it at once. hand: where that is, if it has to leave first."""
+        self.claims.append(dict(n=(self.claims[-1]["n"] if self.claims else 0) + 1, when=time.time(), claim=claim, at=at, hand=hand, waits=False))
 
     def sees(self, claim, at=None):
         """Whether that is so in the pictures from now, by the same eyes. The arm waits for the answer. None if nobody can say."""
@@ -1556,6 +1628,8 @@ class Robot:
         for what, im, eye in zip(("above", "wrist", "side"), self.shots(), (self.eye, wrist, self.side_eye)):
             if im is None:
                 continue
+            if what == "wrist":
+                im = self.under(im, eye, tip)
             if what == "side" and eye:
                 out["close"] = eyes.close_up(im, eye, tip)
             if at and eye and (np.r_[at, 0] - eye.at) @ eye.R[:, 2] > 30:
@@ -1621,6 +1695,7 @@ class Robot:
                 break
         if self.sits and not self.sim and 80 < self.hands.tip()[2] < 200:
             self.views = [*self.views[-15:], (b.copy(), self.carried(), abs(self.hands.at()[4] + 90) > 25)]
+            threading.Thread(target=self.turned, args=(self.eye, self.views[-1]), daemon=True).start()
         self.stood = self.hands.runs, time.monotonic(), b
         return b
 

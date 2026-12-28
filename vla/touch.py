@@ -15,6 +15,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import torch
+from scipy.spatial.transform import Rotation
 from torch import nn
 from torchvision.models import resnet18
 from torchvision.ops import FrozenBatchNorm2d
@@ -97,7 +98,7 @@ class Driver:
 
 class Policy(Driver):
     """For ../agent/server.py --policy, when that is a folder with a touch.pt. It has only ever driven the simulated arm."""
-    fingers = False
+    fingers, turned = False, (0, 0, 0)  # turned: how the arm has been on the desk since this has learnt, see agent/grain.py
     sizes, out = dict(long=(43, 62), wide=(19, 28), high=(7, 14)), dict(grip=(165, 300))  # mm: the blocks that it has learnt with, and how far from the base. Not "stand" yet:
     # it has learnt that on an arm with less play than the real one, so it leant on what it set down, and 2 of 10 fell as the arm sprang down
     knows = """"grip", with the open hand 3 to 8 cm over a flat block, "grip by the end", so that it can be stood up afterwards, and "stand", with
@@ -112,8 +113,9 @@ class Policy(Driver):
         self.hands, self.now = hands, now
 
     def pictures(self):
-        wrist, side = self.now()
-        return bench.cut(wrist, *bench.CUT), bench.cut(side, *bench.window(self.hands.kin.fk(read_arm(self.hands.bus))[0]), bench.AROUND[0])
+        (wrist, side), tip = self.now(), self.hands.kin.fk(read_arm(self.hands.bus))[0]
+        tip = Rotation.from_euler("z", self.turned[0], degrees=True).apply(tip) + [*self.turned[1:], 0]  # where that would have been before: the camera at the side stayed where it was
+        return bench.cut(wrist, *bench.CUT), bench.cut(side, *bench.window(tip), bench.AROUND[0])
 
     def do(self, ask, say=print, about=(48, 25.5, 8.5)):
         """A skill for Hands. about: how big the block is (mm)."""
