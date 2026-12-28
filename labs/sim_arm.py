@@ -126,6 +126,7 @@ class SimBus:
             spec.joint(m).damping = [SPIN * 57.3 if m != "gripper" else .3, 0, 0]
             spec.actuator(m).ctrllimited, spec.actuator(m).forcerange = False, np.array([-1, 1]) * (GRIP_STALL if m == "gripper" else STALL)
         self.furnish(spec)
+        spec.memory = 64 * 2 ** 20  # bytes to work in: with a dozen things on the desk MuJoCo's own 15 MB don't hold all contacts, and then it leaves some out
         self.m = spec.compile()
         self.d = mujoco.MjData(self.m)
         self.jaws, self.j = self.m.body("gripper").id, [self.m.joint(m).qposadr[0] for m in MOTORS]

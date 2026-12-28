@@ -182,9 +182,13 @@ def calibrate(robot, bent, rng):
         really.append((*tip[:2], 0))
     places, really = np.array(places), np.array(really)
     desk = np.linalg.lstsq(np.c_[np.ones(len(places)), np.hypot(*places.T[:2]), places[:, 1]], places[:, 2], rcond=None)[0]
+
+    def believed(eye):
+        """A camera that stays where it is, in the arm's own idea of places."""
+        pixels = [eye.pixel(p) for p in really]
+        return least_squares(lambda c: np.ravel([eyes.Eye(c, desk, eye.size).pixel(p) - at for p, at in zip(places, pixels)]), eye.camera, x_scale=[.1, .1, .1, 100, 100, 100, .1]).x
     eye = seen_by("eye")
-    pixels = [eye.pixel(p) for p in really]
-    camera = least_squares(lambda c: np.ravel([eyes.Eye(c, desk, eye.size).pixel(p) - at for p, at in zip(places, pixels)]), eye.camera, x_scale=[.1, .1, .1, 100, 100, 100, .1]).x
+    camera = believed(eye)
     looks = [(np.array([x, y, 125]), *sagging((x, y, 125))[1:]) for x, y in spots]
     says = eyes.Eye(camera, desk, eye.size)  # where a place is, the wrist's camera has from the other one
     shown = [(tip, turn, at, says.place(eye.pixel([*wrist.place(at), 0]))) for tip, wrist, turn in looks for at in ((300, 150), (980, 150), (640, 360), (300, 570), (980, 570))]
@@ -198,6 +202,9 @@ def calibrate(robot, bent, rng):
     robot.eye = eyes.Eye(camera, desk, eye.size)
     robot.sits = [*sits[:3], *sits[3:] + rng.normal(0, SET, 3), wrist.camera[6], bent]
     robot.hands.desk = desk
+    if side := calibrated() and side_camera():
+        side = believed(eyes.Eye(side, [0, 0, 0], eye.size))
+        robot.side_eye = eyes.Eye([*side[:3], *side[3:6] + rng.normal(0, SET, 3), side[6]], desk, eye.size)
 
 
 @contextlib.contextmanager
@@ -218,9 +225,8 @@ def robot_at(things, seed, log, left=42):
     calibrate(robot, real[1][7] if real else 1e-9, rng)
     if real:
         robot.hands.hits = types.MethodType(beside, robot.hands)
-    if side := real and side_camera():
+    if real and side_camera():
         robot.side = types.SimpleNamespace(im=None, now=lambda: bus.picture("side").copy())
-        robot.side_eye = eyes.Eye([*side[:3], *side[3:6] + rng.normal(0, SET, 3), side[6]], [0, 0, 0], robot.eye.size)
     robot.hands.bend = 7  # mm: the fingers give way that much, and the real arm knows by how much its own do
     robot.names.met = {kind(name): dict(note="", size=[float(v) for v in thing.size]) for name, thing in bus.named.items()}  # as the real arm knows its things
     robot.names.album.add = lambda name, look: None
