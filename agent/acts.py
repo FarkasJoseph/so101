@@ -309,6 +309,10 @@ def let_go():
 def leave(by_hand=False):  # lets go of what stands there. by_hand: whatever a small model would say to that
     t, = desk.held
     up = t["up"]
+    if t["high"] > 15:  # as the hand is now: a program may have moved it since stand()
+        wait(0)
+        (x, y, z), _ = hands.grasp(hands.at())
+        up |= dict(x=x, y=y, low=z - hands.high(x, y))
     n, x, y, stands = up["n"], up["x"], up["y"], None
     far = np.hypot(x, y)
     try:
