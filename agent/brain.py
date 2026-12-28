@@ -290,6 +290,8 @@ class Brain:
                       ok="" if said["ok"] else "STOP", done="DONE" if said["done"] else "", size=f"({self.mind.size // 1000}k)")
             if said["say"]:
                 self.note("say", words=said["say"])
+                self.story.insert(self.told, f"[{asked - self.began:.0f} s] You said: {said['say']}")  # for the next mind: the person may answer to that
+                self.told += 1
                 if self.aloud:
                     self.aloud(said["say"])
             if said["learnt"]:
