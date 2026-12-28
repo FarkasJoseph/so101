@@ -218,6 +218,13 @@ def jpeg(im, quality=90):
     return Image(data=cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, quality])[1].tobytes(), format="jpeg")
 
 
+def torn(im):
+    """If USB loses a piece of a JPEG, all below that is shifted sideways, from one row of its 8 x 8 blocks on. Then a seam runs across the whole picture there: 10 and more, and in a whole picture at most 6."""
+    above, last, first, below = (np.int16(im[k:len(im) - 10 + k:8, ::4]) for k in (6, 7, 8, 9))
+    into, seam, out = (np.abs(b - a).mean((1, 2)) for a, b in ((above, last), (last, first), (first, below)))
+    return (seam - np.maximum(into, out)).max() > 7
+
+
 class Webcam:
     """Takes pictures all the time, so that there is always a fresh one."""
 
@@ -235,6 +242,8 @@ class Webcam:
             cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"), cv2.CAP_PROP_FRAME_WIDTH, WIDTH, cv2.CAP_PROP_FRAME_HEIGHT, HEIGHT])
         cap.set(cv2.CAP_PROP_AUTOFOCUS, 0)  # focusing zooms a little, and eyes.py can't know
         while (got := cap.read())[0] and got[1].shape == (HEIGHT, WIDTH, 3):  # not again once it is lost: its number may be another one's then
+            if torn(got[1]):
+                continue
             with self.fresh:
                 self.im, self.n, self.at = got[1], self.n + 1, time.monotonic()
                 self.fresh.notify_all()
