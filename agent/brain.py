@@ -29,6 +29,7 @@ import tempfile
 import threading
 import time
 import types
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from mcp.client import Client
@@ -199,6 +200,7 @@ class Brain:
         self.eyes, self.looking, self.looked = Mind(EYES), asyncio.Lock(), 0  # quick ones, that only see, one question at a time, and the last claim that they have been asked about
         self.port, self.page = port, socket.socket(socket.AF_INET, socket.SOCK_DGRAM)  # of the arm's server, and the way to the arm's page
         self.news, self.valid, self.begun = asyncio.Event(), 0, []  # answers to what was asked before valid count no more. begun: all moves so far
+        self.spoke, self.echo = (0, ""), 0  # when it has last said what, and when the microphone has last caught that
         self.enough, self.tidying, self.idle = False, None, 1  # whether the mind itself has the present move broken off, the notebook's tidying, that nobody waits for, and after how many s it last looked again with nothing to do
 
     def note(self, what, **more):
@@ -213,6 +215,16 @@ class Brain:
         with contextlib.suppress(OSError):
             self.page.sendto(json.dumps(dict(note=line, next=self.next, instead=self.instead, port=self.port)).encode(), PAGE)
 
+    def speak(self, words):
+        if self.aloud:
+            self.spoke = time.time(), words
+            self.aloud(words)
+
+    def own(self, words):
+        """Has the microphone caught its own voice? A short answer may well repeat some of its words."""
+        heard, mine = [re.findall(r"\w+", text.lower()) for text in (words, self.spoke[1])]
+        return time.time() - self.spoke[0] < 20 and len(heard) > 3 and SequenceMatcher(None, heard, mine, autojunk=False).find_longest_match().size >= .8 * len(heard)
+
     def tell(self, words, sheets=()):
         """Something has happened: the mind will be told."""
         self.story.append(f"[{time.time() - self.began:.0f} s] {words}")
@@ -226,7 +238,10 @@ class Brain:
             was, seen = stopped, json.loads((await self.arm.call_tool("glance", dict(pictures=False))).content[0].text)
             stopped = seen["stopped"]
             for when, words in seen["orders"]:
-                if when > max(self.began, self.heard):
+                if when > max(self.began, self.heard, self.echo) and self.own(words):
+                    self.echo = when
+                    self.note("echo", words=words)
+                elif when > max(self.began, self.heard, self.echo):
                     self.next, self.instead = [], []
                     self.note("heard", words=words)
                     self.heard, self.valid, self.stopped, self.done = when, time.time(), False, False
@@ -235,8 +250,7 @@ class Brain:
                 self.stopped, self.next, self.instead, self.valid = True, [], [], time.time()
                 self.note("halt", why="somebody has stopped the arm. It waits for what they say")
                 self.tell("The person has pressed the stop key.")
-                if self.aloud:
-                    self.aloud("Stopped. What now?")
+                self.speak("Stopped. What now?")
             elif self.stopped and not stopped:
                 self.stopped = False
                 self.tell("The person has let the arm go on.")
@@ -292,8 +306,7 @@ class Brain:
                 self.note("say", words=said["say"])
                 self.story.insert(self.told, f"[{asked - self.began:.0f} s] You said: {said['say']}")  # for the next mind: the person may answer to that
                 self.told += 1
-                if self.aloud:
-                    self.aloud(said["say"])
+                self.speak(said["say"])
             if said["learnt"]:
                 self.note("learnt", line=said["learnt"])
                 await self.arm.call_tool("learnt", dict(write=[said["learnt"]], strike=[]))
@@ -412,8 +425,8 @@ class Brain:
 
     async def go(self, most=900):
         """The part that acts: one move after another, as planned."""
-        if self.aloud and self.stay:
-            self.aloud("I'm listening.")
+        if self.stay:
+            self.speak("I'm listening.")
         self.next = [("see()", "a first look")]  # the mind needs a list to choose from
         self.show(what="begin", at=self.began)
         others = [asyncio.create_task(self.think()), asyncio.create_task(self.listen())]
