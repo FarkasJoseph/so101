@@ -101,9 +101,13 @@ hidden
 
 The arm doesn't wait for long. So answer at once, by your first impression, without thinking about it."""
 MORNING = "(You have just woken up. Nobody wants anything yet, so next is []. This is what it looks like now, for when somebody does.)"
-TIDY = """The job is over. Put your notebook right now, for another day, by all that you have seen in this conversation. It says:
-{}
+TIDY = """The job is over. It took {took:.0f} s. Where they went:
+{times}
 
+Put your notebook right now, for another day, by all that you have seen in this conversation. It says:
+{notes}
+
+Another day such a job should take less time. So look for what a better plan wouldn't have needed: something put down only to be taken up again, a look that told you nothing new, a wait for your next thought, two moves that could have been one. What you find goes into the notebook as a rule for any such job, with the seconds that it saves.
 Strike what has turned out wrong, what says the same as another line, and what is only about today's desk. Put counts right ("stood 9 of 11"). At most 20 lines are left in the end, each at most 35 words, each something to do or to mind. If you only guess, say so.
 Answer with one line of JSON and nothing else: {{"strike": [3, 5], "write": ["..."]}}"""
 
@@ -192,6 +196,17 @@ def moves_in(said):
     return [move.strip() for move in ([said] if isinstance(said, str) else said or []) if move.strip()]
 
 
+def went(spent):
+    """Where the time of a job went, a line for each move and for each time that the arm stood still."""
+    lines, last = [], None
+    for began, ended, what in spent:
+        if last and began - last > 2:
+            lines.append(f"{began - last:.0f} s: nothing. It waited for your next move")
+        lines.append(f"{ended - began:.0f} s: {' / '.join(what.splitlines())[:150]}")
+        last = ended
+    return "\n".join(lines)
+
+
 class Brain:
     def __init__(self, arm, wake, stay=False, aloud=None, port=8013, moves="", learns=False, since=None):
         """wake(): a new Mind. moves: what the mind has been told of those. learns: whether learn.py goes through each job once it is over. since: when it began to listen, if that was before now."""
@@ -204,7 +219,7 @@ class Brain:
         self.eyes, self.looking, self.looked = Mind(EYES), asyncio.Lock(), 0  # quick ones, that only see, one question at a time, and the last claim that they have been asked about
         self.port, self.page = port, socket.socket(socket.AF_INET, socket.SOCK_DGRAM)  # of the arm's server, and the way to the arm's page
         self.moves, self.learns = moves, learns
-        self.programs, self.lines = [], []  # the moves of this job, each with what the arm believed when it began and what came of it, and all that note() has said of it
+        self.programs, self.lines, self.spent = [], [], []  # the moves of this job, each with what the arm believed when it began and what came of it, all that note() has said of it, and (from when, to when, what) it was at
         self.news, self.valid, self.begun = asyncio.Event(), 0, []  # answers to what was asked before valid count no more. begun: all moves so far
         self.spoke, self.echo = (0, ""), 0  # when it has last said what, and when the microphone has last caught that
         self.enough, self.tidying, self.idle = False, None, 1  # whether the mind itself has the present move broken off, the notebook's tidying, that nobody waits for, and after how many s it last looked again with nothing to do
@@ -335,8 +350,8 @@ class Brain:
                 self.enough = True
                 await self.arm.call_tool("enough", {})
             if self.done:
-                self.tidying = asyncio.create_task(self.tidy(self.mind, self.programs, self.lines))
-                self.programs, self.lines = [], []
+                self.tidying = asyncio.create_task(self.tidy(self.mind, self.programs, self.lines, self.spent))
+                self.programs, self.lines, self.spent = [], [], []
                 if self.stay:  # a new one, with room for the next job, that knows what was said so far
                     self.story, self.told = [line for line in self.story if re.match(r"\[\d+ s\] (The person|You) sa", line)], 0
                     self.mind = self.wake()
@@ -394,11 +409,11 @@ class Brain:
             self.tell("(That was no JSON.)")
         return said
 
-    async def tidy(self, mind, programs, lines):
+    async def tidy(self, mind, programs, lines, spent):
         """After the job it goes through its notebook once more. What can be learnt from the job beyond that, learn.py sees to, while the arm may be at the next one."""
         try:
             notes = (await self.arm.call_tool("learnt", dict(write=[], strike=[]))).content[0].text
-            said = answer_in(await asyncio.to_thread(mind.ask, TIDY.format(notes or "(nothing yet)")))
+            said = answer_in(await asyncio.to_thread(mind.ask, TIDY.format(took=spent[-1][1] - spent[0][0] if spent else 0, times=went(spent), notes=notes or "(nothing yet)")))
             if said and (said["write"] or said["strike"]):
                 notes = (await self.arm.call_tool("learnt", dict(write=said["write"], strike=said["strike"]))).content[0].text
                 self.tell(f"(After that job you have put your notebook right. Now it says:\n{notes})")
@@ -439,6 +454,7 @@ class Brain:
         line = " / ".join(came.splitlines())
         begun[2] = line[:200] + line[200:][-300:]  # its end says why
         self.note("came", came=begun[2])
+        self.spent.append((self.since, time.time(), move))
         self.now, took, self.since = "", time.time() - self.since, time.time()
         self.tell(f"{move} is over after {took:.0f} s. {came}{shown}", sheets)
 
@@ -459,7 +475,7 @@ class Brain:
                 if o.done():
                     o.result()  # says why
             if self.programs and not self.done:  # it is out of time. From such a job there is most to learn
-                self.tidying = asyncio.create_task(self.tidy(self.mind, self.programs, self.lines))
+                self.tidying = asyncio.create_task(self.tidy(self.mind, self.programs, self.lines, self.spent))
             if self.tidying:
                 await self.tidying
         finally:
