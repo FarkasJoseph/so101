@@ -7,6 +7,7 @@ import builtins
 import contextlib
 import gc
 import io
+import json
 import re
 import shutil
 import sys
@@ -39,6 +40,7 @@ LONE = .5  # how often a domino that stands by itself isn't known for one: 5 of 
 SEES, ASKS, PLANS = dict(eye=2.2, wrist=.75), .15, .4  # s of the arm's time: for a new picture, for the words asked of it at once, and for working out the way to a place
 SET = 1.5  # and how far off the cameras are set, for one desk
 ZEROS = [0, 1.5, 1.6, -2.9, 0]  # deg that its joints are off what it takes for straight. With these the desk slopes in its numbers as in the real arm's, and its level hand is 3 mm lower than it reads
+AROUND = json.loads(f.read_text()) if (f := HERE.parent / "calibration" / "around.json").exists() else [[0, 999]]  # see beside()
 SLIPPERY = .22  # friction, as smooth plastic has on varnished wood
 np.seterr(invalid="ignore")  # places behind a camera
 LONGEST = 90  # s of ours for one desk
@@ -114,10 +116,9 @@ class Robot(server.Robot):
 
 
 def beside(self, q):
-    """Hands.hits(), told what stands around the desk (table.AROUND) as the real arm's server is."""
+    """Hands.hits(), told what stands around the desk as the real arm's server is: calibration/around.json says how far out it may go which way, [[deg, mm], ...]."""
     x, y, _ = self.kin.fk(q)[0]
-    far, way = np.hypot(x, y), np.degrees(np.arctan2(y, x))
-    if far > np.interp(way, (-12, -9, -6, -5, -4.9), (300, 330, 360, 385, 999)) or far > 380 and way > 55:
+    if np.hypot(x, y) > np.interp(np.degrees(np.arctan2(y, x)), *np.transpose(AROUND)):
         return "something stands there, so it would run into that"
     return type(self).hits(self, q)
 

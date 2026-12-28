@@ -216,7 +216,7 @@ class Twin:
     def outlines(self, name, wrist=True, at=None):
         self.bus.clock.think(.3)
         x, y = at or self.listed(self.bus.tip())
-        found = [self.known(n) for n, own in self.names.items() if (name in (kind := pretend.kind(own), *kind.split()) if name else self.bus.named[own].shape != "cup")]
+        found = [(t := self.known(n)) | dict(top_x=t["x"], top_y=t["y"]) for n, own in self.names.items() if (name in (kind := pretend.kind(own), *kind.split()) if name else self.bus.named[own].shape != "cup")]
         return sorted(found, key=lambda t: np.hypot(t["x"] - x, t["y"] - y))
 
     def closer(self, thing):
