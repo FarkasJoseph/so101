@@ -22,12 +22,15 @@ import ast
 import asyncio
 import copy
 import json
+import os
 import re
 import socket
 import time
 import types
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # or numpy and scipy set 1.4 GB aside
 
 import numpy as np
 from mcp.client import Client

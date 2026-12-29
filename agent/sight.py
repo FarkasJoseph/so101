@@ -8,7 +8,7 @@ https://huggingface.co/vil-uob/sam3-litetext-s0) and https://huggingface.co/dept
 import copy
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from itertools import batched
 
 import cv2
@@ -143,7 +143,8 @@ class Looks:
         if self.file:
             with open(new := self.file.with_suffix(".new"), "wb") as f:
                 np.savez(f, **self.of)
-            new.replace(self.file)
+            with suppress(PermissionError):  # another program is reading it just now. The next one takes this along
+                new.replace(self.file)
 
 
 def kin(a, b):
@@ -382,7 +383,7 @@ class Sight:
     def apart(self, within=None):
         """The outlines in the picture of all that lies there, each thing on its own: neither the arm, nor a part of a thing, nor several at once. within: only what is in that outline."""
         self.own = own = np.any([np.zeros(self.eye.size[::-1], bool), *[m > 0 for s, m in self.spoken[ITSELF[0]] if s > SURE]], 0)
-        found = [(s, m) for s, m in self.spoken[ITEM] if s > ITEMS] + [(s, m) for name, got in self.spoken.items() if name not in (ITEM, *ITSELF) for s, m in got if s > SURE]
+        found = [(s, m) for s, m in self.spoken[ITEM] if s > HARDLY] + [(s, m) for name, got in self.spoken.items() if name not in (ITEM, *ITSELF) for s, m in got if s > SURE]
         found = sorted([(s, m) for s, m in found if 200 < m.sum() < m.size / 8 and (m & own).sum() < .5 * m.sum()
                         and np.hypot(*self.eye.place(np.argwhere(m).mean(0)[::-1], HIGH)) < 2 * REACH
                         and (within is None or (m & within).sum() > .75 * m.sum() and m.sum() < .5 * within.sum())], key=lambda t: -t[0])
@@ -390,12 +391,25 @@ class Sight:
             return []
         flat = np.float32([m[::4, ::4].ravel() for _, m in found])
         both, size, kept = flat @ flat.T, flat.sum(1) + 1, []
-        for i in range(len(found)):
+        heaps = [self.heap(i, [edge(m) for _, m in found], both, size, flat) for i in range(len(found))]
+        for i in [i for i, (s, _) in enumerate(found) if not heaps[i] and (s > ITEMS or any(i in parts for parts in heaps))]:
             inside = [k for k in kept if both[i, k] > .75 * size[k]]
             if any(both[i, k] > .6 * (size[i] + size[k] - both[i, k]) or both[i, k] > .75 * size[i] for k in kept) or len(inside) > 1 and both[i, inside].sum() > .6 * size[i]:
                 continue  # that one again, or a part of it, or a heap of them
             kept = [k for k in kept if k not in inside] + [i]
         return [found[k][1] for k in kept]
+
+    def heap(self, i, lines, both, size, flat):
+        """If outline i is too large for any one thing, but mostly made of others that are things of one kind that it knows, some of them partly hidden: which others. SAM 3 is surer of a fallen row of
+        dominoes than of each of them."""
+        inside = [k for k in range(len(lines)) if both[i, k] > .75 * size[k] and size[k] < .6 * size[i]]
+        for name in [name for name in self.met if len(self.size(name) or ()) == 3] if len(inside) > 1 else ():
+            _, wide, long = sorted(self.size(name))
+            sides = {k: sorted(self.footprint(lines[k], HIGH)[1]) for k in inside}
+            parts = [k for k, (a, b) in sides.items() if a < wide + OFF and b < long + OFF and a * b > .25 * wide * long]
+            if len(parts) > 1 and self.sized(lines[i], name) < 0 < max(self.sized(lines[k], name) for k in parts) and flat[parts].max(0) @ flat[i] > .6 * size[i]:
+                return parts
+        return []
 
     def prints(self, outlines):
         """What SAM 3 makes of the picture inside each of those outlines: a row of length 1 for each, as Looks has them."""

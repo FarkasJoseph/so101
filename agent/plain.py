@@ -12,6 +12,7 @@ SHARP = 5  # how steep (grey levels a pixel) an edge has to be. A shadow has non
 SPECK = 40  # what is smaller (pixels) is noise
 THERE = 1.2, .9  # that well fits() what is there, by one camera and by two. Of 100 places without a cup one came out better by one, and none by two
 SMALL = 8  # the first search is in a picture that many times smaller
+AWAY = 24  # pixels: by so much a camera at the side may have been nudged
 
 
 class Plain:
@@ -106,6 +107,7 @@ class View:
         (left, top), (right, below) = [np.clip(v, 0, eye.size).astype(int) // SMALL * SMALL for v in (p.min(0), p.max(0))]
         self.eye, self.desk, self.corner, self.size = eye, eye.desk, np.array([left, top]), (int(right - left), int(below - top))
         self.part, self.shows = np.s_[int(top):int(below), int(left):int(right)], min(self.size) > 60
+        self.off = np.zeros(2)  # by so many pixels its camera is not where it is said to be: see nudge()
 
     def show(self, beyond, hidden=None):
         """beyond: what stands out in that part: see Plain. hidden: where the arm or something else is in front, in the whole picture."""
@@ -115,10 +117,20 @@ class View:
         return self
 
     def pixel(self, places):
-        return self.eye.pixel(places) - self.corner
+        return self.eye.pixel(places) - self.corner + self.off
+
+    def nudge(self, lines, x, y):
+        """Somebody may have nudged that camera a little. So it is moved to where these lines, of something at (x, y), are most on edges, up to AWAY pixels."""
+        self.off = np.zeros(2)
+        p = self.pixel(np.concatenate(lines) + [x, y, eyes.level(self.desk, x, y)])
+        for step, reach, (across, down) in zip((4, 1), (AWAY, 4), self.steps):
+            steep, w = np.hypot(np.linalg.norm(across, axis=2), np.linalg.norm(down, axis=2)), np.arange(-reach, reach + 1, step)
+            ways = self.off + np.stack(np.meshgrid(w, w), -1).reshape(-1, 2)
+            on = cv2.remap(steep, np.float32(p[None] + ways[:, None]), None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+            self.off = ways[on.mean(1).argmax()]
 
     def place(self, pixel, high=0.):
-        return self.eye.place(np.asarray(pixel) + self.corner, high)
+        return self.eye.place(np.asarray(pixel) - self.off + self.corner, high)
 
     def covers(self, lines, x, y):
         """How much of what is inside of these lines stands out, less how much does around them: 1 is all of it and nothing else. None: too much of that is hidden."""
@@ -172,6 +184,12 @@ def fits(views, shapes, near, reach):
     for lines, turns, known in shapes:
         tries = [r[1:] for r in rough(views[0], lines, turns, near, reach)] + [known] * (known is not None)
         tries = sorted(((well(lines, *at, [0] * len(views)), *at) for at in tries), reverse=True)[:2]
-        exact = [(at, much) for _, *near_ in tries for at, much in [eyes.settled([(v, v.steps) for v in views], near_, lines, len(turns) == 1)]]
-        out.append(max(((well(lines, *at, much), *at) for at, much in exact), default=None))
+        exact = []
+        for _, *at in tries:
+            for some in {1, len(views)}:  # by the camera above alone, and then by all
+                for v in views[1:some]:
+                    v.nudge(lines(at[2]), *at[:2])
+                at, much = eyes.settled([(v, v.steps) for v in views[:some]], at, lines, len(turns) == 1)
+            exact.append((well(lines, *at, much), *at))
+        out.append(max(exact, default=None))
     return out

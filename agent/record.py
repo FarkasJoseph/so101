@@ -107,8 +107,10 @@ def rests(f, others, eye):
     the outlines of others doesn't count: they may hide it."""
     high, wide, long = sorted(f.get("size") or (f["high"], f["wide"], f["long"]))
     line, frame = cv2.convexHull(np.float32(f["outline"])), np.float32([(0, 0), (eye.size[0], 0), eye.size, (0, eye.size[1])])
-    others = [(o, cv2.intersectConvexConvex(line, o)[0]) for o in (cv2.convexHull(np.float32(o["outline"])) for o in others if o is not f)]
     middle, area, out = line.reshape(-1, 2).mean(0), cv2.contourArea(line), {}
+    far = 1.5 * np.ptp(covers(eye, *eye.place(middle), 45, long, wide, long), (0, 1)).max()  # what is further off than such a box is long can't hide any of it
+    near = lambda o: (o.min((0, 1)) < line.max((0, 1)) + far).all() and (o.max((0, 1)) > line.min((0, 1)) - far).all()
+    others = [(o, cv2.intersectConvexConvex(line, o)[0]) for o in (cv2.convexHull(np.float32(o["outline"])) for o in others if o is not f) if near(o)]
 
     def fit(x, y, turn, box):
         """Shared by both / covered by either."""

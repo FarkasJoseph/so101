@@ -334,16 +334,16 @@ class Brain:
 
     async def listen(self):
         """Has the person said something, or stopped the arm?"""
-        stopped = False
+        stopped, known = False, []
         while not self.over:
-            was, text = stopped, (await self.arm.call_tool("glance", dict(pictures=False))).content[0].text
+            was, text = stopped, (await self.arm.call_tool("news", dict(known=known))).content[0].text
             try:
                 seen = json.loads(text)
             except ValueError:  # the server has stumbled over something, and says over what. That mustn't end the job
                 self.note("lost", why=text[:200])
                 await asyncio.sleep(1)
                 continue
-            stopped = seen["stopped"]
+            stopped, known = seen["stopped"], seen["known"]
             for when, words in seen["orders"]:
                 if when > max(self.since_when, self.heard, self.echo) and self.own(words):
                     self.echo = when
@@ -369,7 +369,6 @@ class Brain:
                     self.looked = c["n"]
                     self.dreams.add(look := asyncio.create_task(self.look(c)))
                     look.add_done_callback(self.dreams.discard)
-            await asyncio.sleep(.2)
 
     async def look(self, c):
         """A move says what should be so now, or asks. The quick eyes see to that, while the mind may be at another thought."""

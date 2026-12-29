@@ -1,4 +1,4 @@
-"""Between the arm and its page (live.py). One thread looks at what server.py knows anyway, 30 times a second, and sends that off, whether or
+"""Between the arm and its page (live.py). One thread looks at what server.py knows anyway, 10 times a second, and sends that off, whether or
 not there is a page. It asks the servos nothing, the arm's thread never waits for it, and an error in here stays in here.
 
 Another one waits for the page's two buttons. Stop always counts. The green one only counts while server.py offers it.
@@ -18,7 +18,7 @@ from typist import KEYS, SHIFTED
 
 PAGE = int(os.environ.get("LIVE_PORT", 8020))
 PORT = PAGE + 1  # live.py's for this. UDP, on this computer only
-HZ = 30
+HZ = 10
 
 
 def overhear(bus):
@@ -111,7 +111,7 @@ def tell(robot, thread):
                 send(state(robot, heard, thread))
                 live = [w and time.monotonic() - w.at < 2 and w.im for w in (*robot.webcams, robot.side)]  # no old ones, as if they were from now
                 for name, im in zip((b"", b"w", b"s"), live if any(robot.webcams) else [robot.page.aimed[0]]):  # b"w": the one on the wrist, b"s": at the side
-                    if im is not None and im is not False and not robot.blind and (again or shown.get(name) is not im and k % 3 == 0):
+                    if im is not None and im is not False and not robot.blind and (again or shown.get(name) is not im):
                         shown[name] = im
                         small = cv2.resize(im, (640, 360), interpolation=cv2.INTER_AREA)
                         send(name + cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 70])[1].tobytes())  # a packet can't be over 65 KB

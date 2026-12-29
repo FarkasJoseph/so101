@@ -284,12 +284,12 @@ class Watch:
         return not self.hand and (not name or self.sees(name) and not self.thing(name).left) and not cv2.morphologyEx(np.uint8(self.changed), cv2.MORPH_OPEN, ones(5)).any()  # cables are thinner
 
     def run(self, camera):
-        """For a thread of its own: every picture of that webcam, as soon as it is there."""
+        """For a thread of its own: every third picture of that webcam, as soon as it is there. All of them kept half a core busy, and Python lets the arm's own thread run only when this one doesn't."""
         cv2.setNumThreads(1)  # with all of them it is hardly quicker, and takes twice the processor's time
         n = 0
         while True:
             with camera.fresh:
-                camera.fresh.wait_for(lambda: camera.n > n)
+                camera.fresh.wait_for(lambda: camera.n > n + 2)
                 im, n = camera.im, camera.n
             if self.eye:
                 self.step(im)

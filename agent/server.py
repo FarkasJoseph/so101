@@ -31,8 +31,11 @@ import traceback
 import zlib
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from multiprocessing.shared_memory import SharedMemory
 from os.path import commonprefix
 from pathlib import Path
+
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # or numpy and scipy set 1.4 GB aside
 
 import cv2
 import mujoco
@@ -42,6 +45,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Image
 
 HERE = Path(__file__).parent
+CAM = HERE / "cam.py"
 sys.path[:0] = [str(HERE.parent), str(HERE.parent / "labs"), str(HERE.parent / "vla")]
 import arm  # noqa: E402
 import eyes  # noqa: E402
@@ -49,6 +53,7 @@ import grain  # noqa: E402
 import learn  # noqa: E402
 import plain  # noqa: E402
 from brain import definitions  # noqa: E402
+from cam import PLACES, shelf  # noqa: E402
 import skills.gripper  # noqa: E402
 from record import FOOT, OPEN, Desk, box, raised, seen  # noqa: E402
 from hands import FINGER, OVER, PARK, SPEED, WIDEST, Bumped, Hands, Left, Refused, Stopped, alongside, turned  # noqa: E402
@@ -221,34 +226,26 @@ def jpeg(im, quality=90):
     return Image(data=cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, quality])[1].tobytes(), format="jpeg")
 
 
-def torn(im):
-    """If USB loses a piece of a JPEG, all below that is shifted sideways, from one row of its 8 x 8 blocks on. Then a seam runs across the whole picture there: 10 and more, and in a whole picture at most 6."""
-    above, last, first, below = (np.int16(im[k:len(im) - 10 + k:8, ::4]) for k in (6, 7, 8, 9))
-    into, seam, out = (np.abs(b - a).mean((1, 2)) for a, b in ((above, last), (last, first), (first, below)))
-    return (seam - np.maximum(into, out)).max() > 7
-
-
 class Webcam:
     """Takes pictures all the time, so that there is always a fresh one."""
 
     def __init__(self, n):
         self.im, self.n, self.at, self.fresh = None, 0, 0, threading.Condition()
-        threading.Thread(target=self.film, args=(n,), daemon=True).start()
+        self.memory = SharedMemory(create=True, size=PLACES * HEIGHT * WIDTH * 3)
+        self.process = subprocess.Popen([sys.executable, str(CAM), str(n), self.memory.name], stdout=subprocess.PIPE, creationflags=subprocess.ABOVE_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW)
+        threading.Thread(target=self.film, daemon=True).start()
         try:
             for _ in range(15):  # it starts out dark
                 self.picture()
         except OSError as e:
             raise SystemExit(e)
 
-    def film(self, n):
-        cap = cv2.VideoCapture(n, cv2.CAP_DSHOW, [  # all at once: set() one after the other, it goes back to raw pictures, and USB is too slow for two cameras of those
-            cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"), cv2.CAP_PROP_FRAME_WIDTH, WIDTH, cv2.CAP_PROP_FRAME_HEIGHT, HEIGHT])
-        cap.set(cv2.CAP_PROP_AUTOFOCUS, 0)  # focusing zooms a little, and eyes.py can't know
-        while (got := cap.read())[0] and got[1].shape == (HEIGHT, WIDTH, 3):  # not again once it is lost: its number may be another one's then
-            if torn(got[1]):
-                continue
+    def film(self):
+        pictures = shelf(self.memory)
+        while got := os.read(self.process.stdout.fileno(), 64):
+            im = pictures[got[-1]].copy()
             with self.fresh:
-                self.im, self.n, self.at = got[1], self.n + 1, time.monotonic()
+                self.im, self.n, self.at = im, self.n + 1, time.monotonic()
                 self.fresh.notify_all()
 
     def picture(self):
@@ -325,13 +322,13 @@ def store(file, source):
     file.write_text(source.strip() + "\n", "utf-8")
 
 
-def tried(file, went=None):
-    """The last ten times that move ran on the real arm, whether it went through. went: how it went just now. A move that has changed starts anew."""
+def tried(file, *went):
+    """The last ten times that move ran on the real arm, whether it went through. went: how it went just now, each time. A move that has changed starts anew."""
     counts, source = file.parent.with_name("tried.json"), zlib.crc32(file.read_text("utf-8").encode())
     known = json.loads(counts.read_text("utf-8")) if counts.exists() else {}
     runs = known[file.stem]["runs"] if known.get(file.stem, {}).get("source") == source else []
-    if went is not None:
-        runs = [*runs, bool(went)][-10:]
+    if went:
+        runs = [*runs, *map(bool, went)][-10:]
         save(counts, known | {file.stem: dict(source=source, runs=runs)})
     return runs
 
@@ -392,7 +389,8 @@ class Robot:
         self.ahead = []  # the poses that the arm still has to go through, see reach()
         self.out, self.stowed = None, False  # since when the arm has been waiting out over the desk, and whether it is folded up for good
         self.views = []  # of the desk, by the wrist's camera, since straighten()
-        self.wood, self.off, self.turn = None, [], None  # for turned(): the desk's grain, with the arm out of the way, what the last looks showed of it, and how it has been turned
+        self.wood, self.off, self.turn = None, [], None  # for turned(): the desk's grain, with the arm out of the way, what the last looks showed of it if that was off, and how it has been turned
+        self.compared, self.comparing = -np.inf, threading.Lock()  # when it has last found the grain where it should be
         self.since = saved.get("turned", [0, 0, 0])  # how it has been turned in all since the small model has learnt where the camera at the side stands
         if args.policy:
             if args.policy.is_dir():
@@ -679,6 +677,11 @@ class Robot:
         except ConnectionError as e:
             self.say(f"Lost the arm: {e}")
             self.bus.disconnect(False)  # tick() connects again
+        finally:
+            if not self.sim:  # only now, for some moves run a thousand times in one program
+                for name in {name for name, *_ in self.trials}:
+                    tried(self.moves / f"{name}.py", *[went for n, went, _ in self.trials if n == name and went is not None][-10:])
+                self.trials.clear()
 
     def follow(self, program, names=False, stay=False):
         """Runs a program, puts the arm away, and says what happened. names: it goes by what it sees now. stay: a short move of many, so the arm goes on from where that ends."""
@@ -783,7 +786,7 @@ class Robot:
     def save_eye(self):
         file = self.log / "eye.json" if self.sim else self.file  # the simulation's own is in git
         file.parent.mkdir(exist_ok=True)
-        file.write_text(json.dumps(dict(camera=self.eye.camera.tolist(), desk=self.eye.desk.tolist(), size=self.eye.size, shut=self.hands.shut, bend=self.hands.bend, fingers=self.fingers, went=[*self.desk.went], turned=self.since), indent=1))
+        save(file, dict(camera=self.eye.camera.tolist(), desk=self.eye.desk.tolist(), size=self.eye.size, shut=self.hands.shut, bend=self.hands.bend, fingers=self.fingers, went=[*self.desk.went], turned=self.since))
 
     def straighten(self, eye, im, views):
         """Somebody may have bumped the camera over the desk: by the desk's grain it sees that, and puts it right. By the views at a wrist_roll of about -90, where the arm was measured."""
@@ -800,15 +803,22 @@ class Robot:
             self.save_eye()
 
     def turned(self, eye, view):
-        """Somebody may have turned the arm on the desk. The first looks from above tell, by the grain: that takes a second, so it runs alongside. right() then puts right what comes of it."""
-        if self.wood is None or self.wood[0] is not eye:
-            self.wood = eye, grain.flat(self.desk_alone, eye)
-        found = grain.compare(eye, self.wood[1], [view[:2]])
-        if found and eye is self.eye:
-            self.off = [*self.off[-4:], *found]
-            turn, before, after = grain.turned(self.off)
-            if len(self.off) > 1 and before > 5 and after < 3:
-                self.turn = turn
+        """Somebody may have turned the arm on the desk. A look from above tells, by the grain, and two if it seems so. right() then puts right what comes of it. This takes seconds, so it runs alongside, only one
+        at a time and once a minute: with one for every look, ten of them held up all that the arm does."""
+        if time.monotonic() - self.compared < 60 or not self.comparing.acquire(blocking=False):
+            return
+        try:
+            if self.wood is None or self.wood[0] is not eye:
+                self.wood = eye, grain.flat(self.desk_alone, eye)
+            found = grain.compare(eye, self.wood[1], [view[:2]])
+            if found and eye is self.eye:
+                self.off = [*self.off, *found] if grain.turned(found)[1] > 5 and len(self.off) < 4 else []
+                if len(self.off) > 1 and (turned := grain.turned(self.off))[2] < 3:
+                    self.turn = turned[0]
+            if not self.off:
+                self.compared = time.monotonic()
+        finally:
+            self.comparing.release()
 
     def right(self):
         """Before the next look: the two cameras beside the arm stayed where they were as it was turned, and so did what they have seen."""
@@ -822,7 +832,7 @@ class Robot:
                 (t["x"], t["y"]), t["turn"] = grain.back(turn, [(t["x"], t["y"])])[0], t["turn"] - turn[0]
         self.save_eye()
         if self.side_eye and not self.sim:
-            self.file.with_name("side.json").write_text(json.dumps(dict(camera=self.side_eye.camera.tolist(), desk=self.side_eye.desk.tolist(), size=self.side_eye.size, bent=self.side_eye.bent)))
+            save(self.file.with_name("side.json"), dict(camera=self.side_eye.camera.tolist(), desk=self.side_eye.desk.tolist(), size=self.side_eye.size, bent=self.side_eye.bent))
         self.say(f"the whole arm has been turned on the desk by {abs(turn[0]):.0f} deg to its {'left' if turn[0] > 0 else 'right'} since its cameras were measured. That is put right now")
 
     def tick(self):
@@ -1287,8 +1297,6 @@ class Robot:
                 raise
             finally:
                 self.trials.append((skill.__name__, went, bool(gives) and learn.so(gives, given.arguments, before, before)))
-                if went is not None and not self.sim:
-                    tried(self.moves / f"{skill.__name__}.py", went)
             named = ", ".join(a for a in args if isinstance(a, str))
             self.facts = facts + [[f"{skill.__name__.replace('_', ' ')} {named}".strip(), True if {"look", "watch"} & {*self.steps[-1][1].split()} else None]]
             return got
@@ -1418,7 +1426,8 @@ class Robot:
                 self.desk.things[n] = t
                 if not self.settle(n, 400):
                     del self.desk.things[n]
-            self.scenery()
+            if all(self.settle(n) for n, t in self.desk.things.items() if t.get("open") or t.get("tipped")):  # one that is somewhere else would get into the empty scene
+                self.scenery()
         for t in self.desk.things.values():
             if t.get("stands") and not t.get("open") and t["high"] > 15 and (at := self.stands_at(t)):
                 t |= dict(x=at[0], y=at[1])
@@ -1523,12 +1532,10 @@ class Robot:
         """Is the hand out of the way of what it has let go of? Only then one sees what has come of that, and as it leaves it may still drag it along."""
         return not c["hand"] or time.time() - c["when"] > 4 or np.linalg.norm(self.seer.fk(self.past[-1][1])[0] - c["hand"]) > 60
 
-    def glance(self, pictures=True):
+    def glance(self):
         """What it believes and does, and the newest pictures with that drawn on them. For another thread: it asks neither the servos nor the arm's own maths."""
         when, self.glanced = self.taken(), time.time()
         said = dict(orders=self.orders, stopped=self.halted, desk=self.desk.text(), learnt=self.notebook(), holds=(" and ".join((t["name"] or "something") + ", upright on the desk" * bool(t.get("up")) for t in self.desk.held) or "something") * bool(self.hands.held), said=[*self.said], claims=[c for c in self.claims if self.away(c)])
-        if not pictures:
-            return [json.dumps(said)]
         q, self.seer.offsets = min([*self.past], key=lambda p: abs(p[0] - when))[1], self.hands.kin.offsets
         tip = self.seer.fk(q)[0].copy()
         wrist = eyes.carried(self.sits, tip, self.seer.d.xmat[self.seer.gripper].reshape(3, 3).copy(), self.eye.desk)
@@ -1648,7 +1655,8 @@ class Robot:
         t, im = self.desk.things[n], self.webcams[0].now()
         a, b = [np.clip(self.eye.pixel([t["x"], t["y"], 0]) + off, 0, self.eye.size).astype(int) for off in (-110, 110)]
         part, (was, there) = im[a[1]:b[1], a[0]:b[0]].copy(), self.settled.get(n, (None, None))
-        if was is not None and was.shape == part.shape and (cv2.absdiff(was, part).max(2) > 25).mean() < .01 and there == [t[k] for k in ("x", "y", "turn")]:
+        at = lambda: (t["x"], t["y"], bool(t.get("tipped")) and t["turn"])  # what stands is round
+        if was is not None and was.shape == part.shape and (cv2.absdiff(was, part).max(2) > 25).mean() < .01 and there == at():
             return True  # nothing has changed there since the last time
         views = [(plain.View(eye, (t["x"], t["y"]), reach), scene, ims) for (eye, scene, _), ims in zip(self.scenes(), self.pictures()) if scene.im is not None and not scene.odd]
         views = [v.show(scene.beyond(ims[-1], v.part, np.mean([im[v.part] for im in ims], 0)), self.hidden(v.eye, n)) for v, scene, ims in views if v.shows]
@@ -1656,7 +1664,7 @@ class Robot:
             return None
         if not self.desk.settle(n, views, reach, told):
             return False
-        self.settled[n] = part, [t[k] for k in ("x", "y", "turn")]
+        self.settled[n] = part, at()
         return True
 
     def ring(self, x, y, wide=91, high=77):
@@ -1766,15 +1774,15 @@ class Robot:
                 continue
             self.expects(f"The {t['name'] or 'thing'} that the hand has just let go of " + (f"is inside the {cup['name']}, not beside it." if cup else "stands by itself, upright, at the red ring."), (t["x"], t["y"]), there[0].tolist())
 
-    def expects(self, claim, at=None, hand=None):
+    def expects(self, claim, at=None, hand=None, waits=False):
         """Has brain.py's quick eyes look whether that is so in a moment, while the arm goes on. If it isn't, the brain hears of it at once. hand: where that is, if it has to leave first."""
-        self.claims.append(dict(n=(self.claims[-1]["n"] if self.claims else 0) + 1, when=time.time(), claim=claim, at=at, hand=hand, waits=False))
+        self.claims.append(dict(n=(self.claims[-1]["n"] if self.claims else 0) + 1, when=time.time(), claim=claim, at=at, hand=hand, waits=waits))
 
     def sees(self, claim, at=None):
         """Whether that is so in the pictures from now, by the same eyes. The arm waits for the answer. None if nobody can say."""
         self.arrive()
-        self.expects(claim, at)
-        self.claims[-1]["waits"], until = True, time.monotonic() + 6
+        self.expects(claim, at, waits=True)
+        until = time.monotonic() + 6
         while (n := self.claims[-1]["n"]) not in self.answers and time.monotonic() < until and time.time() - self.glanced < 3:
             self.wait(.05)
         ok, words = self.answers.get(n, (None, "nobody has answered"))
@@ -2055,9 +2063,20 @@ def serve(robot, pool):
             return await on_arm(robot.act, program)
 
         @mcp.tool()
-        async def glance(pictures: bool = True):
+        async def glance():
             """For brain.py, at any time, also while a program runs: what the arm believes and does, and the newest pictures with that drawn on them."""
-            return robot.glance(pictures)
+            return robot.glance()
+
+        @mcp.tool()
+        async def news(known: list = []):
+            """For brain.py: what somebody has said, whether they have stopped the arm, and what its moves ask. It answers as soon as that is no longer what is `known`, or after a second."""
+            for _ in range(50):
+                now = [len(robot.orders), robot.halted, robot.claims[-1]["n"] if robot.claims else 0]
+                if now != known:
+                    break
+                await asyncio.sleep(.02)
+            robot.glanced = time.time()
+            return json.dumps(dict(known=now, orders=robot.orders, stopped=robot.halted, claims=[*robot.claims]))
 
         @mcp.tool()
         async def belief():
@@ -2232,7 +2251,7 @@ def main():
 
     bus = None
     if args.real:
-        ctypes.windll.kernel32.SetPriorityClass(ctypes.c_void_p(-1), 0x8000)  # above normal: on a busy PC, planning a grip took 3 s in place of .1
+        ctypes.windll.kernel32.SetPriorityClass(ctypes.c_void_p(-1), 0x8000)  # above normal, for a busy PC
         input("Clear the desk around the arm, put the arm in its rest pose, then press Enter. ")
         try:
             bus = arm.open_arm(args.serial, args.id)

@@ -51,6 +51,11 @@ class Kinematics:
         self.qadr = [self.m.joint(j).qposadr[0] for j in ARM]
         self.gripper = self.m.body("gripper").id
         self.dof = [self.m.joint(j).dofadr[0] for j in ARM]
+        self.joints = [self.m.joint(j).id for j in ARM]
+        part = {g: CHAIN.index(self.m.body(self.m.geom_bodyid[g]).name) for g in range(self.m.ngeom)
+                if self.m.geom_contype[g] and self.m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH}
+        self.pairs = np.array([(a, b) for a in part for b in part if part[b] - part[a] > 1 and CHAIN[part[a]] != "wrist"]).T  # of its parts, that could run into each other
+        self.moving = {g: self.m.mesh_vert[(v := self.m.mesh_vertadr[self.m.geom_dataid[g]]):v + self.m.mesh_vertnum[self.m.geom_dataid[g]]] for g in part if part[g] > 1}
         # the model's limits, in LeRobot's degrees
         self.lo, self.hi = np.degrees(self.m.jnt_range[[self.m.joint(j).id for j in ARM]].T) - self.offsets
         mujoco.mj_kinematics(self.m, self.d)
@@ -91,17 +96,17 @@ class Kinematics:
         """At q, how far apart the arm's parts are at the nearest, leaving out neighbours and the wrist against the jaw, and
         how far over the table its lowest moving point is (mm). By the parts' convex hulls, without anything in the gripper."""
         self.fk(q)
-        m, d = self.m, self.d
-        geoms = [g for g in range(m.ngeom) if m.geom_contype[g] and m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH]
-        body = {g: m.body(m.geom_bodyid[g]).name for g in geoms}
-        apart = min(mujoco.mj_geomDistance(m, d, a, b, 0.1, None) for a in geoms for b in geoms
-                    if CHAIN.index(body[b]) - CHAIN.index(body[a]) > 1 and body[a] != "wrist")
-        low = 1.0
-        for g in geoms:
-            if CHAIN.index(body[g]) > 1:
-                v = m.mesh_vertadr[m.geom_dataid[g]]
-                verts = m.mesh_vert[v:v + m.mesh_vertnum[m.geom_dataid[g]]]
-                low = min(low, d.geom_xpos[g][2] + (verts @ d.geom_xmat[g].reshape(3, 3)[2]).min())
+        at, ball, (a, b) = self.d.geom_xpos, self.m.geom_rbound, self.pairs
+        apart, low = .1, 1.
+        least = np.linalg.norm(at[a] - at[b], axis=1) - ball[a] - ball[b]  # a ball around each part: they can't be nearer than those are
+        for i in np.argsort(least):
+            if least[i] >= apart:
+                break
+            apart = min(apart, mujoco.mj_geomDistance(self.m, self.d, a[i], b[i], apart, None))
+        for g in sorted(self.moving, key=lambda g: at[g, 2] - ball[g]):
+            if at[g, 2] - ball[g] >= low:
+                break
+            low = min(low, at[g, 2] + (self.moving[g] @ self.d.geom_xmat[g, 6:]).min())
         return apart * 1000, low * 1000 - self.origin[2]
 
     def pitch(self, q):
@@ -112,25 +117,46 @@ class Kinematics:
         """LeRobot joint angles (deg) putting the tip at pos (mm), pointing `pitch` deg below horizontal as nearly as
         that position allows. wrist_roll stays at q0's. Tries from q0 and from the zero pose, and keeps whichever ends
         nearer pos. Returns (q, how far the tip ends from pos in mm)."""
+        # in plain numbers, which numpy takes five times as long for when there are so few, and with one call of MuJoCo a step: each lets the program's other threads in, and then waits for its turn
         pos, q0 = np.asarray(pos, float), np.asarray(q0, float)[:5]
-        q, lo, hi = q0.copy(), self.lo[:4], self.hi[:4]
+        lo, hi, d, qadr, joints = self.lo[:4], self.hi[:4], self.d, self.qadr, self.joints[:4]
+        (X, Y, Z), (ox, oy, oz), (tx, ty, tz) = pos.tolist(), self.origin.tolist(), (TIP * 1000).tolist()
+        zero, roll, now_at = self.offsets.tolist(), math.radians(q0[4] + self.offsets[4]), []
 
         def off(x):  # mm, and deg of pitch: over 90 deg when it points back at the base, or there would be a kink at straight down
-            q[:4] = x
-            p, a = self.fk(q)
-            out = math.copysign(math.hypot(a[0], a[1]), a[0] * p[0] + a[1] * p[1])
-            return np.array([p[0] - pos[0], p[1] - pos[1], p[2] - pos[2], PITCH_WEIGHT * (math.degrees(math.atan2(-a[2], out)) - pitch)])
+            d.qpos[qadr] = [*(math.radians(v + o) for v, o in zip(x.tolist(), zero)), roll]
+            mujoco.mj_kinematics(self.m, d)
+            (a, b, c, e, f, g, h, i, j), (px, py, pz) = d.xmat[self.gripper].tolist(), d.xpos[self.gripper].tolist()
+            px, py, pz = px * 1000 + a * tx + b * ty + c * tz - ox, py * 1000 + e * tx + f * ty + g * tz - oy, pz * 1000 + h * tx + i * ty + j * tz - oz
+            flat, out = math.hypot(c, g), math.copysign(1, -c * px - g * py)
+            now_at[:] = px, py, pz, -c, -g, -j, flat, out
+            return np.array([px - X, py - Y, pz - Z, PITCH_WEIGHT * (math.degrees(math.atan2(j, out * flat)) - pitch)])
+
+        def slopes(x, r):  # what a deg more of each joint changes about that, right after off(x)
+            px, py, pz, ax, ay, az, flat, out = now_at
+            if flat < 1e-6:  # straight down there is no telling which way it leans
+                return np.array([off(x + step) - r for step in 1e-4 * np.eye(4)]).T / 1e-4
+            rows, one = [], math.radians(1)
+            for (ux, uy, uz), (cx, cy, cz) in zip(d.xaxis[joints].tolist(), d.xanchor[joints].tolist()):
+                lx, ly, lz = (px + ox - cx * 1000) * one, (py + oy - cy * 1000) * one, (pz + oz - cz * 1000) * one
+                sx, sy, sz = uy * az - uz * ay, uz * ax - ux * az, ux * ay - uy * ax
+                rows.append((uy * lz - uz * ly, uz * lx - ux * lz, ux * ly - uy * lx, PITCH_WEIGHT * out * (az * (ax * sx + ay * sy) / flat - flat * sz)))
+            return np.array(rows).T
 
         def nearest(x):  # Levenberg-Marquardt within the joints' limits. scipy's least_squares ends at the same place, but the arm stood still for a second and more meanwhile
-            x, damp = np.clip(x, lo, hi), 1e-3
+            within = lambda v, lo, hi: np.minimum(np.maximum(v, lo), hi)  # np.clip takes three times as long
+            x, damp = within(x, lo, hi), 1e-3
             r = off(x)
+            J = slopes(x, r)
             for _ in range(60):
-                slopes = np.array([off(x + d) - r for d in 1e-4 * np.eye(4)]).T / 1e-4
-                pull, bent = slopes.T @ r, slopes.T @ slopes
+                pull, bent = J.T @ r, J.T @ J
                 stuck = (x <= lo) & (pull > 0) | (x >= hi) & (pull < 0)  # a joint that is at its limit and would go further stays there, and the others make up for it
-                pull[stuck], bent[stuck], bent[:, stuck] = 0, 0, 0
+                if stuck.any():
+                    pull[stuck], bent[stuck], bent[:, stuck] = 0, 0, 0
                 while damp < 1e8:
-                    to = np.clip(x - np.clip(np.linalg.solve(bent + np.diag(damp * np.diag(bent) + 1e-6 + stuck), pull), -20, 20), lo, hi)
+                    stiff = bent.copy()
+                    stiff.flat[::5] += damp * bent.flat[::5] + 1e-6 + stuck
+                    to = within(x - within(np.linalg.solve(stiff, pull), -20, 20), lo, hi)
                     now = off(to)
                     if now @ now < r @ r:
                         break
@@ -141,6 +167,7 @@ class Kinematics:
                 x, r, damp = to, now, max(damp / 10, 1e-9)
                 if moved < 1e-4 or gain < 1e-6 * (r @ r):
                     break
+                J = slopes(x, r)
             return x, r
 
         best = None
