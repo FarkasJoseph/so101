@@ -1369,6 +1369,7 @@ class Robot:
 
     def survey(self, wrist=True):
         """Puts the list of what lies on the desk right, by the wrist's camera from where it is, or by the one above the desk with the arm out of the way."""
+        gone = {}
         if self.turn is not None:
             self.right()
         if wrist:
@@ -1381,7 +1382,10 @@ class Robot:
             self.hands.low = -np.inf  # or fresh() takes the last picture, with the arm in it
             names = self.fresh()
             eye, found, bare = self.eye, names.all_round(self.last, self.eye), lambda places: [bool(names.bare[cell(*p)]) for p in places]
-            known = {id(t) for n, t in self.desk.things.items() if (t.get("open") or t.get("tipped")) and self.settle(n, 120)}
+            there = {n: self.settle(n, 120) for n, t in self.desk.things.items() if t.get("open") or t.get("tipped")}
+            known = {id(self.desk.things[n]) for n, is_there in there.items() if is_there}
+            for n in [n for n, is_there in there.items() if is_there is False]:  # it has been moved since somebody has said where it is
+                self.desk.things[n].pop("told", None)
             rims = []
             for f in sorted(filter(self.opens, found), key=lambda f: not f["whole"]):  # its rim seems to be further away than its foot, so that says best where it is
                 high, wide, long = sorted(names.size(f["name"]) or ()) or (f["high"], f["wide"], f["wide"])
@@ -1397,7 +1401,7 @@ class Robot:
             found = [f for f in found if not f.get("open") or f["rim"] or f["name"] not in rims and (f["whole"] or f["name"] not in known)]  # with the arm in front of the cup, the arm's own foot was taken for one
             for n, t in [*self.desk.things.items()]:  # clear plastic is overlooked now and then, so it is only gone if its rim isn't there either
                 if t.get("open") and id(t) not in known and t["name"] not in {f["name"] for f in found} and names.bare[cell(t["x"], t["y"])] and not self.ring(t["x"], t["y"], t["wide"], t["high"]):
-                    del self.desk.things[n]
+                    gone[n] = self.desk.things.pop(n)
         if self.hands.holding():  # what it holds is in the picture, too, and doesn't lie there
             x, y = eye.place(eye.pixel(self.hands.grasp(arm.read_arm(self.bus))[0]))
             found = [f for f in found if cv2.pointPolygonTest(cv2.boxPoints(box(f, 5)), (float(x), float(y)), False) < 0]
@@ -1410,6 +1414,10 @@ class Robot:
         if not wrist:
             for n in [n for n, t in self.desk.things.items() if n not in before and t.get("open")]:
                 self.settle(n)
+            for n, t in gone.items():  # or it only stands somewhere else, and was overlooked there
+                self.desk.things[n] = t
+                if not self.settle(n, 400):
+                    del self.desk.things[n]
             self.scenery()
         for t in self.desk.things.values():
             if t.get("stands") and not t.get("open") and t["high"] > 15 and (at := self.stands_at(t)):
@@ -1633,10 +1641,10 @@ class Robot:
             threading.Thread(target=lambda: [scene.keep(np.mean(ims, 0), bare) for scene, ims, bare in jobs], daemon=True).start()
 
     def settle(self, n, reach=60, told=False):
-        """Where number n, something open like a cup, is now, and whether it stands or has fallen over. Returns whether that can be told. Clear plastic hardly shows in a picture, but well in what that shows beyond the
-        empty scene."""
+        """Where number n, something open like a cup, is now, and whether it stands or has fallen over. Returns False if it isn't there, and None if that can't be told. Clear plastic hardly shows in a picture, but well in
+        what that shows beyond the empty scene."""
         if not self.plain or self.plain.im is None:
-            return False
+            return None
         t, im = self.desk.things[n], self.webcams[0].now()
         a, b = [np.clip(self.eye.pixel([t["x"], t["y"], 0]) + off, 0, self.eye.size).astype(int) for off in (-110, 110)]
         part, (was, there) = im[a[1]:b[1], a[0]:b[0]].copy(), self.settled.get(n, (None, None))
@@ -1644,7 +1652,9 @@ class Robot:
             return True  # nothing has changed there since the last time
         views = [(plain.View(eye, (t["x"], t["y"]), reach), scene, ims) for (eye, scene, _), ims in zip(self.scenes(), self.pictures()) if scene.im is not None and not scene.odd]
         views = [v.show(scene.beyond(ims[-1], v.part, np.mean([im[v.part] for im in ims], 0)), self.hidden(v.eye, n)) for v, scene, ims in views if v.shows]
-        if not views or not self.desk.settle(n, views, reach, told):
+        if not views:
+            return None
+        if not self.desk.settle(n, views, reach, told):
             return False
         self.settled[n] = part, [t[k] for k in ("x", "y", "turn")]
         return True
