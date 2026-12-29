@@ -1,13 +1,14 @@
 """The arm's imagination: a copy of its desk with physics in it, where a program runs before the arm does it, about eight times as fast. It says how that goes: what the jaws get hold of,
 what tips over and what touched it then, where it all ends up, and in pictures from the side.
 
-    uv run --project vla agent/twin.py      waits for a line of JSON with one desk and one program, answers with a line, and ends: Imagination, below, always has some of them waiting
+    uv run --project vla agent/twin.py      for each line of JSON with one desk and one program it answers with a line: brain.py's Imagination has some of these running
 
 A thing is as large there as the list says. What it is made of, shape() can have said: else it is a box, evenly heavy. How smooth and how heavy it is nobody knows, so this is a guess, but one that
 knows where the arm can get to, and that things fall.
 """
 import base64
 import contextlib
+import gc
 import io
 import json
 import re
@@ -34,10 +35,13 @@ from table import RGB, Thing
 
 pretend.SET = pretend.OFF = 0  # it knows where its cameras are
 pretend.Outlines.look = lambda self, im, eye: None  # it doesn't look, it knows: see survey()
+pretend.Robot.film = pretend.Robot.remember = lambda self: None  # they go on for ever, and would keep each desk in memory
+table.Table.sees = False  # what would draw the pictures takes 0.3 GB
 CUP = np.c_[(0, 0, -1), (0, 1, 0), (1, 0, 0)]  # table.py builds a cup upright: from there to how solid() turns things, with the first column from its foot to its top
 LONGEST = 60  # s of the arm's time
 EVERY = .05  # s of that between two notes of where everything is
 TIPS = 12  # deg off upright: from there on a thing is tipping over
+FINGERS = "finger_fixed", "finger_fixed_back", "finger_moving", "finger_moving_back"
 TALL, FROM = .24, 3  # m that a picture shows from top to bottom, and from how far off: so there is hardly any perspective in it
 
 
@@ -110,9 +114,9 @@ class Twin:
         for name, code in state.get("skill", {}).items():
             (r.moves / f"{name}.py").write_text(code, "utf-8")
         m, d = self.bus.m, self.bus.d
+        touching = [m.geom(k).id for k in ("desk", *FINGERS)]  # all of it, for the rougher of two is what counts
+        m.geom_friction[np.isin(m.geom_bodyid, [self.bus.at[name] for name in self.names.values()]) | np.isin(np.arange(m.ngeom), touching), 0] *= state.get("smooth", 1)
         for name in self.names.values():
-            for g in np.flatnonzero(m.geom_bodyid == self.bus.at[name]):
-                m.geom_friction[g, 0] *= state.get("smooth", 1)
             m.body_mass[self.bus.at[name]] *= state.get("heavy", 1)
             m.body_inertia[self.bus.at[name]] *= state.get("heavy", 1)
         q = d.qpos.copy()
@@ -136,7 +140,7 @@ class Twin:
         mujoco.mj_forward(m, d)
         r.out = self.bus.clock.perf_counter()
         r.desk.things = {int(n): dict(t) for n, t in state["things"].items()}
-        r.desk.n = max([*map(int, state["things"]), 0]) + 40
+        r.desk.n = max([state.get("n", 0), *map(int, state["things"])])
         if inhand:
             self.grip(inhand, state["wide"])
             r.desk.held = [dict(t) for t in state.get("held", [])]
@@ -144,7 +148,7 @@ class Twin:
         self.notes, self.last = [], -1
         for name in table.AROUND:  # in its pictures they would stand in front of what it wants to see
             m.geom(name).rgba[3] = .12
-        self.fingers = {m.geom(k).id: "fixed finger" for k in ("finger_fixed", "finger_fixed_back")} | {m.geom(k).id: "moving finger" for k in ("finger_moving", "finger_moving_back")}
+        self.fingers = {m.geom(k).id: f"{k.split('_')[1]} finger" for k in FINGERS}
         self.body = {i: n for n, name in self.names.items() for i in [self.bus.at[name]]}
 
     def settle(self):
@@ -307,7 +311,7 @@ class Twin:
         for things, more, what in (self.truth, 30, 0), (self.robot.desk.things, 0, 1):
             for t in things.values():
                 size = (t["wide"], t["wide"]) if t.get("open") else (t["high"], t["wide"]) if t.get("stands") else (t["long"], t["wide"])
-                rows, columns = (cv2.boxPoints(((t["x"], t["y"]), np.add(size, more), t["turn"])) + BASE).T
+                rows, columns = (cv2.boxPoints(((t["x"], t["y"]), np.add(size, more, dtype=float), t["turn"])) + BASE).T
                 cv2.fillConvexPoly(full, np.int32(np.round(np.c_[columns, rows])), what)
         names.eye, names.bare, names.low = self.robot.eye, full == 0, cv2.dilate(full, np.ones((31, 31), np.uint8)) == 0
         return names.room(wide, x, y)
@@ -334,7 +338,7 @@ class Twin:
             self.robot.hands.enough = True
 
     def run(self, program):
-        """What came of it: words, and a sheet of pictures."""
+        """What came of it: words, a sheet of pictures, and as after what the arm would then take for true, for the next program."""
         r, began = self.robot, self.bus.t
         self.ends, self.last, self.bus.watch = began + LONGEST, -1, self.note
         with contextlib.redirect_stdout(io.StringIO()):
@@ -342,7 +346,8 @@ class Twin:
         self.bus.clock.sleep(.6)  # until all lies still
         self.bus.watch = None
         said, told = [s for s in r.said], self.story(began)
-        return dict(said="\n".join(said)[-3000:], trials=r.trials, story=told[0], ends=self.end(), poses={n: [self.listed(p, abs(R[2, 0]) > .9 and not self.cup(n)), R.tolist()] for n in self.names for p, R in [self.pose(n)]}, took=round(self.bus.t - began, 1)), self.sheet(began, told[1])
+        self.survey()  # or the list wouldn't know what the program has pushed
+        return dict(after=json.loads(r.belief()) | dict(bare=self.free), said="\n".join(said)[-3000:], trials=r.trials, story=told[0], ends=self.end(), poses={n: [self.listed(p, abs(R[2, 0]) > .9 and not self.cup(n)), R.tolist()] for n in self.names for p, R in [self.pose(n)]}, took=round(self.bus.t - began, 1)), self.sheet(began, told[1])
 
     def story(self, began):
         """What happened to each thing, and at which moments that was."""
@@ -434,7 +439,8 @@ class Twin:
     def tile(self, s, size=(480, 360)):
         m, d = self.bus.m, self.bus.d
         if not hasattr(self, "pen"):
-            m.vis.global_.fovy = 2 * np.degrees(np.arctan(TALL / 2 / FROM))
+            m.vis.global_.fovy, m.vis.quality.shadowsize = 2 * np.degrees(np.arctan(TALL / 2 / FROM)), 1024
+            m.vis.global_.offwidth, m.vis.global_.offheight = size
             self.pen, self.camera = mujoco.Renderer(m, size[1], size[0]), mujoco.MjvCamera()
         tip = self.bus.tip()
         out = np.arctan2(tip[1], tip[0])
@@ -461,6 +467,8 @@ class Twin:
         return im
 
     def close(self):
+        if hasattr(self, "pen"):
+            self.pen.close()
         self.context.__exit__(None, None, None)
         self.log.cleanup()
 
@@ -481,4 +489,6 @@ def answer(line):
 
 
 if __name__ == "__main__":
-    print(json.dumps(answer(json.loads(sys.stdin.readline()))), flush=True)
+    for line in sys.stdin:
+        print(json.dumps(answer(json.loads(line))), flush=True)
+        gc.collect()  # each desk takes 0.5 GB, and now nobody waits for it

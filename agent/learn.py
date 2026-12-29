@@ -32,7 +32,7 @@ from pathlib import Path
 import numpy as np
 from mcp.client import Client
 
-from brain import LOG, Imagination, Mind, answer_in
+from brain import LOG, Imagination, Mind, answer_in, shaken
 from record import Known
 
 HERE = Path(__file__).parent
@@ -160,7 +160,13 @@ def varied(belief, n, rng):
             t.update(x=float(far * np.cos(b)), y=float(far * np.sin(b)))
             if all(np.hypot(o["x"] - t["x"], o["y"] - t["y"]) > (max(o["long"], o["wide"]) + max(t["long"], t["wide"])) / 2 + 5 for o in others):
                 break
-    return state | dict(off={k: rng.normal(0, 2.5, 3).tolist() for k in state["things"]}, smooth=float(rng.uniform(.6, 1.3)), heavy=float(rng.uniform(.6, 1.8)))
+    return shaken(state, rng)
+
+
+def written(programs):
+    """The functions that the mind has written itself in that job and that its programs call, as source."""
+    code = {name: source for _, belief, *_ in programs for name, source in belief.get("defined", {}).items() if "def " in source or "lambda" in source}
+    return "\n\n".join(source for name, source in code.items() if any(re.search(rf"\b{name}\(", text) for text in (*(program for program, *_ in programs), *(other for k, other in code.items() if k != name))))
 
 
 def practise(imagine, code, call, beliefs, many, first=0, at_once=3):
@@ -199,7 +205,7 @@ def mend(ask, imagine, programs, sources, note=print):
     through with it, and all that went well in this job still does."""
     if all(came.startswith("worked") for _, _, came in programs):
         return None
-    said = answer_in(ask(WRONG.format(told="\n".join(f"{i}. {program}\n   {came}" for i, (program, _, came) in enumerate(programs))), ())) or {}
+    said = answer_in(ask(WRONG.format(told=f"{written(programs)}\n\n".lstrip() + "\n".join(f"{i}. {program}\n   {came}" for i, (program, _, came) in enumerate(programs))), ())) or {}
     for again in range(ROUNDS):
         while (names := said.get("read")) and not said.get("code"):
             said = answer_in(ask(CODE.format(code="\n\n".join(sources.get(name, f"# {name}() is built in") for name in names[:4]), many=DESKS // 2), ())) or {}
@@ -241,10 +247,10 @@ def mend(ask, imagine, programs, sources, note=print):
 def learn(ask, imagine, programs, sources, note=print, wish=""):
     """ask(text, pictures): the mind that has done the job. imagine(belief, program): brain.py's Imagination. programs: [(program, belief, what came of it)]. wish: or what it should learn, on the desks of these.
     Returns the source of what is worth keeping, what it is made of and how often it has worked: (code, good, many), or None."""
-    if not wish and all(came.startswith("worked") and "reach(" not in program and "jaws(" not in program for program, _, came in programs):
+    if not wish and not written(programs) and all(came.startswith("worked") and "reach(" not in program and "jaws(" not in program for program, _, came in programs):
         return None  # it has got by with the moves that it has
     own = "\n".join(source for source in sources.values() if "gives:" in source)
-    told = "\n".join(f"{i}. {program}\n   The desk then: " + "; ".join(f"{n}: {t['name']}, {'stands' if t.get('stands') else 'open' if t.get('open') else 'lies'} at ({t['x']:.0f}, {t['y']:.0f})" for n, t in belief["things"].items())
+    told = f"{written(programs)}\n\n".lstrip() + "\n".join(f"{i}. {program}\n   The desk then: " + "; ".join(f"{n}: {t['name']}, {'stands' if t.get('stands') else 'open' if t.get('open') else 'lies'} at ({t['x']:.0f}, {t['y']:.0f})" for n, t in belief["things"].items())
                      + (f". In the jaws: {belief['held'][0]['name']}" if belief["held"] else "") for i, (program, belief, *_) in enumerate(programs))
     said, best = answer_in(ask((WISH if wish else WRITE).format(told=told, many=DESKS, wish=wish, own=own and OWN.format(own)), ())) or {}, None
     better = 0
@@ -304,14 +310,14 @@ async def main():
             break
         except OSError:  # another job's turn
             await asyncio.sleep(2)
-    mind, copies = Mind(job["system"]), Imagination(1)  # each takes 0.8 GB, and the arm may be at the next job
+    mind, copies = Mind(job["system"]), Imagination(3)  # each takes 0.6 GB, and the arm may be at the next job
     try:
         async with Client(f"http://127.0.0.1:{args.port}/mcp", read_timeout_seconds=600) as arm:
             if job.get("story"):
                 await asyncio.to_thread(ask, "This is a job that you have just done, in words:\n" + job["story"] + "\n\nIt is over. Answer just OK.", ())
             for what, way in dict(mend=mend, grow=lambda *a: learn(*a, wish=job.get("wish", ""))).items():
                 sources = json.loads((await arm.call_tool("sources", {})).content[0].text)
-                if move := await asyncio.to_thread(way, ask, copies.run, job["programs"], sources, lambda line: note(what, line)):
+                if move := await asyncio.to_thread(way, ask, lambda belief, program: copies.run(belief, program).result(), job["programs"], sources, lambda line: note(what, line)):
                     await arm.call_tool("practised", dict(code=move[0], worked=move[1], desks=move[2]))
                     note(what, f"{ast.parse(move[0]).body[-1].name}() is in use from now on")
     finally:

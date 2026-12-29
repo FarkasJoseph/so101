@@ -96,6 +96,8 @@ def letter(c):
 
 
 class Table(Steady, SimBus):
+    sees = True  # whether it has cameras
+
     def __init__(self, things, camera="stand", **sim):
         self.things, self.camera, self.drawn, self.letters, self.text, self.lens = things, camera, {}, {}, "", None
         self.wrist = WRIST if camera == "real" else None
@@ -104,7 +106,7 @@ class Table(Steady, SimBus):
             soft = [self.m.joint(f"{name} gives") for name in ARM]
             self.plays = [j.qposadr[0] for j in soft], [j.dofadr[0] for j in soft], self.m.jnt_stiffness[[j.id for j in soft]], np.radians(PLAYS)
         self.d.ctrl[self.m.actuator("tack").id] = 1
-        self.eye, self.glass = mujoco.Renderer(self.m, HEIGHT, WIDTH), mujoco.MjvOption()
+        self.eye, self.glass = self.sees and mujoco.Renderer(self.m, HEIGHT, WIDTH), mujoco.MjvOption()
         self.glass.geomgroup[4] = 1  # what is clear is only drawn for people: depth and outlines go through it
         self.at, self.named = {t.name: self.m.body(t.name).id for t in things}, {t.name: t for t in things}
         self.start = {name: self.place(name) for name in self.at}
@@ -269,6 +271,8 @@ class Table(Steady, SimBus):
 
     def drawn_for(self, camera, *option):
         """What the renderer makes of a camera's view, as its lens bends it."""
+        if not self.sees:
+            return np.zeros((HEIGHT, WIDTH, 3), np.uint8)
         self.eye.update_scene(self.d, camera, *option)
         im = self.eye.render()
         return im[self.lens] if self.lens and camera == "wrist" else im
@@ -286,7 +290,7 @@ class Table(Steady, SimBus):
         return .001 / np.maximum(far, .001)
 
     def disconnect(self, disable_torque=False):
-        self.eye.close()  # on the thread that made it, or Python crashes on its way out
+        self.eye and self.eye.close()  # on the thread that made it, or Python crashes on its way out
 
     def show(self, scene):
         """The things, on labs/view.py's page."""

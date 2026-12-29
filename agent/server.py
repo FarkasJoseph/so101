@@ -47,6 +47,7 @@ import arm  # noqa: E402
 import eyes  # noqa: E402
 import grain  # noqa: E402
 import learn  # noqa: E402
+from brain import definitions  # noqa: E402
 import skills.gripper  # noqa: E402
 from record import OPEN, Desk, box, raised  # noqa: E402
 from hands import FINGER, OVER, PARK, SPEED, WIDEST, Bumped, Hands, Left, Refused, Stopped, alongside, turned  # noqa: E402
@@ -300,16 +301,6 @@ def until(done, skill):
         if done():
             return
         yield goals
-
-
-def definitions(program):
-    """{name: source} of the functions and imports of a program, also of a short function like far = lambda n: ..."""
-    short = lambda n: isinstance(n, ast.Assign) and isinstance(n.value, ast.Lambda) and isinstance(n.targets[0], ast.Name)
-    try:
-        return {n.targets[0].id if short(n) else getattr(n, "name", None) or ast.unparse(n): ast.get_source_segment(program, n) for n in ast.parse(program).body
-                if short(n) or isinstance(n, (ast.FunctionDef, ast.Import, ast.ImportFrom))}
-    except SyntaxError:  # it is about to be told
-        return {}
 
 
 def save(file, what):
@@ -645,7 +636,7 @@ class Robot:
         small = {k: v for k, v in self.worked_out.items() if len(repr(v)) < 20000}
         bare = getattr(self.names, "bare", None)
         return json.dumps(dict(things={n: made(t) for n, t in [*self.desk.things.items()]}, held=[made(t) for t in self.desk.held], joints=[heard[j] for j in arm.ARM], wide=self.hands.wide if self.hands.held else 40,
-                               went=[*self.desk.went], defined=self.defined, known=small, bare=bare is not None and base64.b64encode(zlib.compress(np.packbits(bare).tobytes())).decode()), default=lambda v: v.tolist() if hasattr(v, "tolist") else str(v))
+                               n=self.desk.n, went=[*self.desk.went], defined=self.defined, known=small, bare=bare is not None and base64.b64encode(zlib.compress(np.packbits(bare).tobytes())).decode()), default=lambda v: v.tolist() if hasattr(v, "tolist") else str(v))
 
     def shaped(self, name, parts):
         """Keeps what a thing of that name is made of, for other days too."""
@@ -1967,8 +1958,9 @@ def serve(robot, pool):
             return await on_arm(robot.run_fresh, program, True)
 
         @mcp.tool()
-        async def act(program: str):
-            """For brain.py: one short move of many, see moves(). The arm stays where that ends, with what it holds."""
+        async def act(program: str, known: dict[str, str] = {}):
+            """For brain.py: one short move of many, see moves(). The arm stays where that ends, with what it holds. known: {name: source} of what else it may call, from then on."""
+            robot.defined |= known
             return await on_arm(robot.act, program)
 
         @mcp.tool()
@@ -1980,6 +1972,13 @@ def serve(robot, pool):
         async def belief():
             """For brain.py, at any time: all that the arm takes for true, for twin.py to make a copy of the desk."""
             return robot.belief()
+
+        @mcp.tool()
+        async def pushed(things: dict[int, dict]):
+            """For brain.py: where its copy of the desk has what the last program has pushed away. The next look knows better."""
+            for n, t in things.items():
+                if n in robot.desk.things:
+                    robot.desk.things[n] |= t | dict(whole=False)
 
         @mcp.tool()
         async def sights(at: list[float] | None = None):
