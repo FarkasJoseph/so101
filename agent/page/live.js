@@ -388,6 +388,14 @@ function mind({ now, status: [which, , todo], state }) {
   put($("#notes small"), notes.length ? `${notes.length} line${notes.length > 1 ? "s" : ""}` : "still empty");
 }
 
+setInterval(() => {  // the job's stopwatch, by the server's clock. It stands once the job is done, or the brain has gone
+  const b = brain, el = $("#watch"), over = b?.done || b?.over;
+  el.hidden = !b?.began || !clock;
+  if (el.hidden) return;
+  const s = Math.max(0, Math.floor((over ? b.ended : performance.now() / 1000 + clock) - b.began));
+  put(el, `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`), el.className = b.done ? "yes" : over ? "over" : "";
+}, 200);
+
 // --- what Opus thinks, and what it tries out in copies of the desk ---
 
 let gallery = null, clock = 0, ghost = localStorage.ghost !== "off";  // clock: the server's time less this page's

@@ -189,6 +189,8 @@ body:not(.brain) :is(#strip, #mind, #past, #dreamt, #thinking), .brain :is(#laye
 #mind h2 { display: flex; gap: 14px; align-items: baseline; min-height: 24px; white-space: nowrap; font-size: 15px; font-weight: 400; color: var(--dim); }
 #mind p + h2 { margin-top: .7dvh; }
 #mind h2 time { margin-left: auto; font-size: 17px; }
+#watch { float: right; margin-left: 16px; font-size: clamp(40px, 6.5dvh, 72px); line-height: 1.1; font-weight: 600; color: var(--ink); }  /* how long the job has been at */
+#watch.over { color: var(--dim); }
 #mind p { overflow-wrap: anywhere; }
 #mind :is(p:empty, h2:has(+ :is(p, ol):empty)) { display: none; }
 #next { font-size: clamp(16px, 1.8dvh, 20px); line-height: 1.35; color: var(--mid); display: flex; flex-wrap: wrap; }

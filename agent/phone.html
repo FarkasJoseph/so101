@@ -36,6 +36,9 @@
   #card:is(.moves, .thinks) #now::before { animation: beat 1.2s ease-in-out infinite; }
   @keyframes beat { 50% { opacity: .25; } }
   #now time { margin-left: auto; font-size: 15px; font-weight: 400; color: var(--mid); white-space: nowrap; }
+  #watch { float: right; margin-left: 12px; font-size: 44px; font-weight: 650; line-height: 1; font-variant-numeric: tabular-nums; }  /* how long the job has been at */
+  #watch.yes { color: var(--go); }
+  #watch.over { color: var(--dim); }
   #why { margin-top: 4px; font-size: 17px; max-height: 24dvh; overflow: auto; white-space: pre-line; }
 
   #act { margin-top: 5px; font-size: 15px; color: var(--mid); white-space: pre-line; }
@@ -106,6 +109,7 @@
 
 <section id="eyes"><p>no picture</p><img alt="the desk"><img class="small" alt="from the wrist"><img class="small" alt="from the side"><span id="age"></span></section>
 <section id="card" class="off">
+  <time id="watch" hidden></time>
   <p id="asked"></p>
   <div id="now"><span>Connecting</span><time></time></div>
   <p id="why"></p>
@@ -217,6 +221,16 @@ function conversation(news) {
   draw();
 }
 
+// --- the job's stopwatch, by the computer's clock. It stands once the job is done, or the brain has gone ---
+let skew = 0;  // the computer's time less the phone's
+setInterval(() => {
+  const b = brain, el = $("#watch"), over = b?.done || b?.over;
+  el.hidden = !b?.began || !state;
+  if (el.hidden) return;
+  const s = Math.max(0, Math.floor((over ? b.ended : Date.now() / 1000 + skew) - b.began));
+  el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`, el.className = b.done ? "yes" : over ? "over" : "";
+}, 200);
+
 // --- what it is doing now, and what it needs from somebody ---
 function show() {
   const silent = Date.now() - heard > 4500, off = silent || !up || !state || state.status?.[0] === "off";
@@ -304,7 +318,10 @@ function connect() {
     } else if (m.dream) dream(m.dream);
     else if (m.talk) conversation(m.talk);
     else if ("brain" in m) brain = m.brain, draw();
-    else state = m, heardState = heard;
+    else {
+      state = m, heardState = heard;
+      if (Math.abs(m.now - heard / 1000 - skew) > 1) skew = m.now - heard / 1000;  // it comes in whole seconds
+    }
     show();
   };
   line.onclose = () => { up = false, heard = 0, show(), setTimeout(connect, 1000); line.onclose = null; };

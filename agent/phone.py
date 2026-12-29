@@ -54,7 +54,7 @@ def slim(m):
                           | dict(parts=[{k: p[k] for k in ("layer", "text", "thinks", "code", "says", "began", "ended", "over")}
                                         | dict(came=p["came"] and dict(text=p["came"][1][-900:], wrong=p["came"][3])) for p in e["parts"]]) for e in m["talk"]])
     if b := m.get("brain"):
-        return dict(brain={k: b[k] for k in ("works", "done", "over", "sees")} | dict(
+        return dict(brain={k: b[k] for k in ("works", "done", "over", "sees", "began", "ended")} | dict(
             practice=b.get("practice", ""), next=[does for does, _ in b["next"] if does][:1], moves=[m for m in b["moves"] if m["does"] or not m["ended"]][-20:]))
     if "status" in m:
         s = m["state"] or {}
