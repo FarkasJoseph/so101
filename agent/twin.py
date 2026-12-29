@@ -1,5 +1,5 @@
 """The arm's imagination: a copy of its desk with physics in it, where a program runs before the arm does it, about eight times as fast. It says how that goes: what the jaws get hold of,
-what tips over and what touched it then, where it all ends up, and in pictures from the side.
+what tips over and what touched it then, how hard the fingers press on it, where it all ends up, and in pictures from the side.
 
     uv run --project vla agent/twin.py      for each line of JSON with one desk and one program it answers with a line: brain.py's Imagination has some of these running
 
@@ -41,6 +41,7 @@ CUP = np.c_[(0, 0, -1), (0, 1, 0), (1, 0, 0)]  # table.py builds a cup upright: 
 LONGEST = 60  # s of the arm's time
 EVERY = .05  # s of that between two notes of where everything is
 TIPS = 12  # deg off upright: from there on a thing is tipping over
+PINCH = 10  # mm: with the two fingers no further apart than that they have a wall between them. Else it has to bend
 FINGERS = "finger_fixed", "finger_fixed_back", "finger_moving", "finger_moving_back"
 TALL, FROM = .24, 3  # m that a picture shows from top to bottom, and from how far off: so there is hardly any perspective in it
 
@@ -145,7 +146,7 @@ class Twin:
             self.grip(inhand, state["wide"])
             r.desk.held = [dict(t) for t in state.get("held", [])]
         self.settle()
-        self.notes, self.last = [], -1
+        self.notes, self.last, self.hardest = [], -1, {}
         for name in table.AROUND:  # in its pictures they would stand in front of what it wants to see
             m.geom(name).rgba[3] = .12
         self.fingers = {m.geom(k).id: f"{k.split('_')[1]} finger" for k in FINGERS}
@@ -246,7 +247,7 @@ class Twin:
         self.bus.clock.sleep(.5)
         touch, out = self.touched(), {}
         for n in self.names:
-            t = self.known(n) | dict(held={"fixed finger", "moving finger"} <= touch.get(n, set()))
+            t = self.known(n) | dict(held={"fixed finger", "moving finger"} <= touch.get(n, set()), pressed=self.hardest.get(n, (0,))[0])
             out |= {n: t, self.called[n]: t} | ({"held": t} if t["held"] else {})
         return out
 
@@ -261,6 +262,22 @@ class Twin:
                     if what != n:
                         out.setdefault(n, set()).add(what)
         return out
+
+    def press(self):
+        """Notes how hard the fingers press on each thing right now, if that is more than before: {number: (N, how far apart the two press on it, or None if only one does)}. A wall that is pinched between them
+        doesn't have to bend, so that doesn't count."""
+        d, m, by, force = self.bus.d, self.bus.m, {}, np.zeros(6)
+        for i, c in enumerate(d.contact[:d.ncon]):
+            for a, b in ((c.geom1, c.geom2), (c.geom2, c.geom1)):
+                if (n := self.body.get(m.geom_bodyid[a])) is not None and b in self.fingers:
+                    mujoco.mj_contactForce(m, d, i, force)
+                    hard, at = by.setdefault(n, {}).get(self.fingers[b], (0, 0))
+                    by[n][self.fingers[b]] = hard + force[0], at + force[0] * c.pos
+        for n, fingers in by.items():
+            hard, places = max(N for N, _ in fingers.values()), [1000 * at / max(N, 1e-6) for N, at in fingers.values()]
+            apart = float(np.linalg.norm(places[0] - places[1])) if len(places) == 2 else None
+            if hard > self.hardest.get(n, (0,))[0] and not (self.cup(n) and apart is not None and apart < PINCH):
+                self.hardest[n] = float(hard), apart
 
     def survey(self, wrist=True):
         r, (now, touch) = self.robot, (self.bus.clock.perf_counter(), self.touched())
@@ -333,6 +350,7 @@ class Twin:
         if bus.t - self.last < EVERY:
             return
         self.last = bus.t
+        self.press()
         self.notes.append((bus.t, bus.d.qpos.copy(), {n: (*self.pose(n)[0], *self.pose(n)[1][:, 0]) for n in self.names}, self.touched(), self.robot.hands.grip.closed))
         if bus.t > self.ends:
             self.robot.hands.enough = True
@@ -347,7 +365,7 @@ class Twin:
         self.bus.watch = None
         said, told = [s for s in r.said], self.story(began)
         self.survey()  # or the list wouldn't know what the program has pushed
-        return dict(after=json.loads(r.belief()) | dict(bare=self.free), said="\n".join(said)[-3000:], trials=r.trials, story=told[0], ends=self.end(), poses={n: [self.listed(p, abs(R[2, 0]) > .9 and not self.cup(n)), R.tolist()] for n in self.names for p, R in [self.pose(n)]}, took=round(self.bus.t - began, 1)), self.sheet(began, told[1])
+        return dict(after=json.loads(r.belief()) | dict(bare=self.free), said="\n".join(said)[-3000:], trials=r.trials, story=told[0], ends=self.end(), pressed=self.hard(), poses={n: [self.listed(p, abs(R[2, 0]) > .9 and not self.cup(n)), R.tolist()] for n in self.names for p, R in [self.pose(n)]}, took=round(self.bus.t - began, 1)), self.sheet(began, told[1])
 
     def story(self, began):
         """What happened to each thing, and at which moments that was."""
@@ -384,6 +402,11 @@ class Twin:
                     when.append(s)
         lines.sort()
         return [f"{s:.1f} s: {what}" for s, what in lines][:30], when
+
+    def hard(self):
+        """In words, how hard the fingers have pressed on things at worst."""
+        hollow = lambda n, apart: ", with nothing behind its wall there" if apart is None else f" at two places {apart:.0f} mm apart, so its wall has to bend"
+        return ", ".join(f"{self.names[n]} {N:.0f} N" + (hollow(n, apart) if self.cup(n) else "") for n, (N, apart) in self.hardest.items() if N >= 3)
 
     def half(self, at, n):
         """How far its middle is over the desk if it rests like that."""

@@ -51,6 +51,7 @@ RULES = """- It works for every thing for which that can work, wherever it is an
 needs: what has to be so before
 gives: what is so afterwards if it has worked
 They know its arguments by name; t, the thing that the first argument is the number of, as a dict like numbered(n); things, the whole list by number; held, whether the jaws hold t. gives also knows was and before, which are t and things as they were. What the list doesn't say is None there. gives must not be so already before the move, or nobody can tell whether it has done anything.
+- Nothing breaks in the imagination, but for real it does. So gives can also ask for t["pressed"]: how hard a finger has pressed on t at worst, in N, but for a wall that is pinched between both fingertips. What is thin or brittle, like a clear cup, cracks from about 8 N: jaws(0) presses with 10 to 45, jaws(0, gently=True) with less. (On the arm itself pressed is 0, since it can't feel that.)
 
 It will be tried on {many} imagined desks with things of other shapes, from half to one and a half times the size, on half of them at any place that the arm reaches and turned any way, heavier, lighter, smoother and rougher, and with a list that is some mm wrong. Then you hear what came of that."""
 WRITE = """The job is over. Maybe you have worked something out in it that the arm should have as a move of its own from now on. These are the programs that you wrote yourself, each with what lay on the desk when it began:
@@ -105,7 +106,7 @@ def promises(doc):
 def so(words, given, now, before, came=None):
     """Is that so? given: the move's arguments by name. now, before: the things by number, and what the jaws hold as "held". came: what the move has returned."""
     first = next(iter(given.values()), None)
-    pick = lambda things, *numbers: Known(next((things[n] for n in numbers if type(n) is int and n in things), things.get("held") or {}))
+    pick = lambda things, *numbers: Known(dict(pressed=0) | next((things[n] for n in numbers if type(n) is int and n in things), things.get("held") or {}))
     t = pick(now, came, first)
     things, was = [{n: Known(o) for n, o in list_.items() if n != "held"} for list_ in (now, before)]
     try:
@@ -190,9 +191,9 @@ def row(r):
     t = r["state"]["things"].get(str(r["n"])) or r["state"]["things"].get(r["n"]) or {}
     what = f"{t.get('long', 0):.0f} x {t.get('wide', 0):.0f} x {t.get('high', 0):.0f} mm at ({t.get('x', 0):.0f}, {t.get('y', 0):.0f})"
     if r["ok"]:
-        return f"{what}: worked"
+        return f"{what}: worked" + f". Pressed at worst: {r['pressed']}"[:120] * bool(r.get("pressed"))
     said = [line for line in (r.get("said") or r.get("error") or "").splitlines() if line.strip()]
-    return f"{what}: {'not for that' if r['ok'] is None else 'FAILED'}. {' | '.join(said[-2:])[:260]}" + (f" | {' | '.join(r['story'][-3:])}"[:300] if r.get("story") and r["ok"] is False else "")
+    return f"{what}: {'not for that' if r['ok'] is None else 'FAILED'}. {' | '.join(said[-2:])[:260]}" + (f" | {' | '.join(r['story'][-3:])}"[:300] + f" | Pressed at worst: {r.get('pressed')}"[:120] * bool(r.get("pressed")) if r.get("story") and r["ok"] is False else "")
 
 
 def through(came):
@@ -299,11 +300,17 @@ async def main():
         with open(LOG, "a", encoding="utf-8") as f:
             f.write(json.dumps(dict(at=round(time.time(), 2), t=round(time.time() - began, 1), what=what, line=line)) + "\n")
 
+    async def news():
+        """What has got into the notebook since that job began, like what the person has said about it."""
+        lines = [line.split(". ", 1)[1] for line in (await arm.call_tool("learnt", dict(write=[], strike=[]))).content[0].text.splitlines()]
+        heard.extend(new := [line for line in lines if line not in heard and line not in job["system"]])
+        return "Since that job began this has got into your notebook:\n" + "\n".join(new) + "\n\n" if new else ""
+
     def ask(text, pictures):
-        said = mind.ask(text, pictures)
+        said = mind.ask(asyncio.run_coroutine_threadsafe(news(), loop).result() + text, pictures)
         print(f"{time.time() - began:6.0f}  said   {said}", flush=True)
         return said
-    turn = socket.socket()
+    heard, loop, turn = [], asyncio.get_running_loop(), socket.socket()
     while True:
         try:
             turn.bind(("127.0.0.1", TURN))
