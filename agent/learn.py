@@ -87,6 +87,12 @@ CAME = """{name}() has been tried on {many} imagined desks. It did what it gives
 {sheets}
 Mend what fails most often, at its cause. If it can't work for some things, let needs say so, but no tighter than that. Before it is kept it has to work on {least} of {many}, and its needs have to be met on at least half of the desks. Answer with the same line of JSON as before, with the whole function."""
 
+CARD = """{name}() is kept. Another day you will only see its docstring, and the order may be for quite another thing or purpose. So say what carries over, from all that you have tried, also the ways that didn't work:
+why: why it works, by what the things themselves do, so that one can tell whether it would with something else.
+also: what else it would be good for, and with which arguments: other things, another surface or height, another purpose, or as one step of something larger. That is a guess, so it may be bold.
+fails: when it goes wrong, and how one sees that coming.
+At most 30 words each, with no place and no thing of today's desk. Answer with one line of JSON and nothing else: {{"why": "...", "also": "...", "fails": "..."}}"""
+
 
 WRONG = """Not all of that job went as it should have. These are its programs, each with what came of it:
 {told}
@@ -132,6 +138,18 @@ def moves(folder, counts=lambda file: "", which="*"):
         if promises(doc)[1]:
             out.append(f"{skill.name}({ast.unparse(skill.args)}): {' '.join(doc.split())} {counts(f)}".strip())
     return "\n".join(out)
+
+
+def with_card(ask, code):
+    """That move, with what carries over to other things in its docstring too."""
+    skill = ast.parse(code).body[-1]
+    said, doc = answer_in(ask(CARD.format(name=skill.name), ())) or {}, ast.get_docstring(skill, clean=False)
+    lines = "".join(f"\n    {what}: " + " ".join(str(said[what]).replace("\\", "/").replace('"', "'").split()) for what in ("why", "also", "fails") if said.get(what))
+    more = code.replace(doc, f"{doc.rstrip()}{lines}\n    ", 1)
+    try:
+        return more if promises(ast.get_docstring(ast.parse(more).body[-1])) == promises(doc) else code
+    except SyntaxError:
+        return code
 
 
 def varied(belief, n, rng):
@@ -349,7 +367,8 @@ async def main():
             for what, way in dict(mend=mend, grow=lambda *a: learn(*a, wish=job.get("wish", ""))).items():
                 sources = json.loads((await arm.call_tool("sources", {})).content[0].text)
                 if move := await asyncio.to_thread(way, ask, lambda belief, program: copies.run(belief, program).result(), job["programs"], sources, lambda line: note(what, line)):
-                    await arm.call_tool("practised", dict(code=move[0], worked=move[1], desks=move[2]))
+                    code = await asyncio.to_thread(with_card, ask, move[0]) if what == "grow" else move[0]
+                    await arm.call_tool("practised", dict(code=code, worked=move[1], desks=move[2]))
                     note(what, f"{ast.parse(move[0]).body[-1].name}() is in use from now on")
     finally:
         copies.end()
