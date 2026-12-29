@@ -1004,4 +1004,5 @@ async def main():
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")  # into a file Windows would write an old one, and one \u2248 in a thought ended it
     asyncio.run(main())

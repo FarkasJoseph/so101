@@ -22,9 +22,14 @@ GENTLE = 16  # and at most for what a full squeeze would crush: with 8 a full cu
 def setup(bus):
     """The registers a hard clamp needs. Turns the gripper's torque off if any has to change."""
     for reg, v in (GRIP | {"Min_Position_Limit": bus.calibration["gripper"].range_min - OVERDRIVE}).items():
-        if bus.read(reg, "gripper", normalize=False) != v:
+        for _ in range(5):  # a write right after the torque went off can get lost. Without this limit the jaws don't shut: the servo ignores a goal beyond it
+            if bus.read(reg, "gripper", normalize=False, num_retry=3) == v:
+                break
             bus.disable_torque(["gripper"])
             bus.write(reg, "gripper", v, normalize=False)
+            time.sleep(.1)
+        else:
+            raise RuntimeError(f"the gripper's servo doesn't take {reg} = {v}")
 
 
 def undo_setup(bus):

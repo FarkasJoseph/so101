@@ -25,6 +25,7 @@ import json
 import os
 import re
 import socket
+import sys
 import time
 import types
 from concurrent.futures import ThreadPoolExecutor
@@ -384,4 +385,5 @@ async def main():
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
     asyncio.run(main())
