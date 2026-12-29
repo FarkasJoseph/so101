@@ -1,6 +1,6 @@
-# What the arm was thinking: 54 real runs
+# What the arm was thinking: 66 real runs
 
-One file for each job that the real arm was given from 27 December, 11:47, to 29 December, 02:00. Each is the run as text, in the order of time: what Opus saw and planned and why, what the arm did, what came back, what the quick eyes said, and what it imagined. `Opus` is the one mind that has the arm (Claude Opus, through `claude -p`), `quick eyes` a second one that only answers yes or no about the newest pictures, and `a copy of the desk` a physics simulation of what is on the arm's list, about eight times as fast as the arm.
+One file for each job that the real arm was given from 27 December, 11:47, to 29 December, 12:47. Each is the run as text, in the order of time: what Opus saw and planned and why, what the arm did, what came back, what the quick eyes said, and what it imagined. `Opus` is the one mind that has the arm (Claude Opus, through `claude -p`), `quick eyes` a second one that only answers yes or no about the newest pictures, and `a copy of the desk` a physics simulation of what is on the arm's list, about eight times as fast as the arm.
 
 There are no pictures in here, because the cameras also see the room. `x` and `y` are mm from the arm's base, ahead and to its left. A `/` in what a program printed stands for a new line.
 
@@ -64,6 +64,18 @@ There are no pictures in here, because the cameras also see the room. `x` and `y
 | [29 Dec 01:01](2026-12-29_010156.md) | take the eraser and one domino out of the cup. use eraser to push the domino as far away as possible | 160 s | 64 s | 18 | 22 | right |
 | [29 Dec 01:06](2026-12-29_010618.md) | Now use the eraser to pull that far domino back within reach, then put the domino and the eraser into the… | 526 s | 111 s | 43 | 65 | right |
 | [29 Dec 01:26](2026-12-29_012604.md) | The clear cup is standing upside down. Turn it the right way up. | 1077 s | 628 s | 79 | 108 | **not done:** it stood once and was knocked over again, and two full squeezes broke the cup |
+| [29 Dec 10:41](2026-12-29_104132.md) | Stand the five dominoes up in a row, then knock them over. | 305 s | 64 s | 37 | 36 | stopped: the jaws didn't close, and then the brain's program crashed |
+| [29 Dec 10:52](2026-12-29_105247.md) | Stand the five dominoes up in a row, then knock them over. | 267 s | 25 s | 17 | 39 | right |
+| [29 Dec 10:57](2026-12-29_105744.md) | Turn the clear cup the right way up. | 657 s | 337 s | 81 | 75 | right |
+| [29 Dec 11:12](2026-12-29_111219.md) | Put all five dominoes into the clear cup and lay the eraser on top. | 198 s | 43 s | 17 | 26 | right |
+| [29 Dec 11:17](2026-12-29_111759.md) | Dump the cup out, stand all the dominoes up in a row, knock them over, and then place them back into the cup with the er | 1148 s | 690 s | 43 | 85 | four of five dominoes and the eraser in the cup, the fifth out of reach |
+| [29 Dec 11:44](2026-12-29_114407.md) | Put the last domino into the clear cup. | 40 s | 5 s | 6 | 9 | right |
+| [29 Dec 11:45](2026-12-29_114531.md) | Dump the cup out, stand all the dominoes up in a row, knock them over, and then place them back into the cup with the er | 378 s | 17 s | 22 | 52 | right |
+| [29 Dec 12:08](2026-12-29_120850.md) | Dump the cup out, stand all the dominoes up in a row, knock them over, and then place them back into the cup with the er | 224 s | 27 s | 8 | 29 | stopped after the row had fallen at the fourth domino |
+| [29 Dec 12:13](2026-12-29_121346.md) | Put all the dominoes back into the clear cup and lay the eraser on top. | 120 s | 13 s | 10 | 19 | right |
+| [29 Dec 12:17](2026-12-29_121729.md) | Dump the cup out, stand all the dominoes up in a row, knock them over, and then place them back into the cup with the er | 272 s | 3 s | 9 | 37 | right |
+| [29 Dec 12:26](2026-12-29_122622.md) | Dump the cup out, stand all the dominoes up in a row, knock them over, and then place them back into the cup with the er | 696 s | 77 s | 42 | 88 | right, after I had put three pieces back within its reach |
+| [29 Dec 12:40](2026-12-29_124030.md) | Dump the cup out, stand all the dominoes up in a row, knock them over, and then place them back into the cup with the er | 400 s | 78 s | 20 | 39 | right, after I had moved one piece away from its base |
 
 ## What we got out of reading them
 
