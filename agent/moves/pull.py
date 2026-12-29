@@ -30,18 +30,24 @@ def pull(n, to=285):
             if j not in (n, k) and meets(lane, other):
                 raise No(f"number {k} lies in its way, and would be pushed against number {j}. So that one has to go first", by=j)
     jaws(0)
+    if along:
+        print(f"number {along[0]} lies in front of it, too far out to be taken first: it is pushed along")
     for tilt in range(10, 71, 6):
         try:
             reach(*pol(far, w, 45), tilt)
             reach(*pol(far, w, 12), tilt)
+        except Exception as no:
+            why = no
+            continue
+        try:  # reach() leans further by itself where it has to, stroke() doesn't: then it needs more tilt
+            stroke([pol(q, w, z) for q, z in ((far, 12), (far, 4), (end, 4), (end, 45))], tilt=tilt, speed=40)
             break
         except Exception as no:
+            if "can't get to" not in str(no):
+                raise
             why = no
     else:
         raise RuntimeError(f"the fingertips don't get behind it: {why}")
-    if along:
-        print(f"number {along[0]} lies in front of it, too far out to be taken first: it is pushed along")
-    stroke([pol(q, w, z) for q, z in ((far, 12), (far, 4), (end, 4), (end, 45))], tilt=tilt, speed=40)
     for k in along:
         o = desk.things[k]
         gap = max(0, float((np.array([t["x"], t["y"]]) - (o["x"], o["y"])) @ on) - half - reaches(o, w))
