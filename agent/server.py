@@ -1343,6 +1343,9 @@ class Robot:
         source = {name: code for name, code in self.defined.items() if "def " in code}
         if skill.__name__ not in source or not skill.__doc__:
             raise Refused("keep() is for a function that you have written or changed, with a line that says what it does")
+        needs = lambda f: [p.name for p in inspect.signature(f).parameters.values() if p.default is p.empty]
+        if callable(known := self.given.get(skill.__name__)) and needs(known) != needs(skill):  # once it lost a move for dominoes to one for cups in that way
+            raise Refused(f"keep: there is another {skill.__name__}({', '.join(needs(known))}) already: {' '.join((known.__doc__ or '').split())[:160].rstrip('.')}. Give yours a name of its own")
         exec(source[skill.__name__], alone := dict(self.given))  # as all later programs will
         if lost := {i.argval for i in dis.get_instructions(skill) if i.opname == "LOAD_GLOBAL" and i.argval in skill.__globals__ and i.argval not in alone}:
             raise Refused(f"keep: a later program won't have {', '.join(sorted(lost))}: put that into the function")
