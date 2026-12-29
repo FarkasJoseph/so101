@@ -29,12 +29,15 @@ import eyes  # noqa: E402
 import server  # noqa: E402
 sys.modules["transformers"] = MagicMock()
 import names  # noqa: E402
+import kinematics  # noqa: E402
 import tasks  # noqa: E402
 from arm import ARM  # noqa: E402
 from kinematics import TIP  # noqa: E402
+from light import light  # noqa: E402
 from table import RGB, Thing, calibrated, side_camera  # noqa: E402
 
 HERE = Path(__file__).parent
+kinematics.MODEL = light(kinematics.MODEL)
 OFF = 1  # mm: how far off an outline is, each way
 LONE = .08  # how often a domino that stands by itself isn't known for one: 2 of 26 on the real arm since it tells that by drawing it (27 December), and 5 of 11 before
 SEES, ASKS, PLANS = dict(eye=2.2, wrist=.75), .15, .4  # s of the arm's time: for a new picture, for the words asked of it at once, and for working out the way to a place

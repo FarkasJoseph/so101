@@ -367,7 +367,7 @@ async def main():
             break
         except OSError:  # another job's turn
             await asyncio.sleep(2)
-    mind, copies = Mind(job["system"]), Imagination(3)  # each takes 0.6 GB, and the arm may be at the next job
+    mind, copies = Mind(job["system"]), Imagination(3)  # each takes 0.35 GB, and the arm may be at the next job
     try:
         async with Client(f"http://127.0.0.1:{args.port}/mcp", read_timeout_seconds=600) as arm:
             if job.get("story"):
