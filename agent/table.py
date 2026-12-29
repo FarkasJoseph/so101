@@ -71,16 +71,19 @@ def facing(back, up):
     return q
 
 
+CAMERAS = json.loads(Path(__file__).with_name("sim_cameras.json").read_text())  # how they sat on the real desk on 29 December 2026, for whoever has no calibration/
+
+
 def calibrated():
-    """How the real arm's cameras sit: the desk's as eyes.Eye takes it, the wrist's as eyes.carried() does. None until both are calibrated."""
+    """How the real arm's cameras sit: the desk's as eyes.Eye takes it, the wrist's as eyes.carried() does."""
     desk, wrist = [Path(__file__).parents[1] / "calibration" / name for name in ("eye.json", "wrist.json")]
-    return (json.loads(desk.read_text())["camera"], json.loads(wrist.read_text())) if desk.exists() and wrist.exists() else None
+    return (json.loads(desk.read_text())["camera"], json.loads(wrist.read_text())) if desk.exists() and wrist.exists() else (CAMERAS["eye"], CAMERAS["wrist"])
 
 
 def side_camera():
-    """Where the real arm's third camera stands, that looks along the desk, as eyes.Eye takes it: its lens is as good as straight. None without one."""
+    """Where the real arm's third camera stands, that looks along the desk, as eyes.Eye takes it: its lens is as good as straight."""
     file = Path(__file__).parents[1] / "calibration/side.json"
-    return json.loads(file.read_text())["camera"] if file.exists() else None
+    return json.loads(file.read_text())["camera"] if file.exists() else CAMERAS["side"]
 
 
 def bent(focal, bend):

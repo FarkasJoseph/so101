@@ -989,6 +989,7 @@ async def main():
     ap.add_argument("--helpers", type=int, default=0, help="how many more minds work out difficult steps in copies of the desk, while the arm goes on")
     ap.add_argument("--copies", type=int, help="how many copies of the desk it has for its imagination. Else as many as there is memory for")
     args = ap.parse_args()
+    LOG.parent.mkdir(exist_ok=True)
     async with Client(f"http://127.0.0.1:{args.port}/mcp", read_timeout_seconds=600) as arm:
         moves = (await arm.call_tool("moves", {})).content[0].text
         notes = (await arm.call_tool("learnt", dict(write=[], strike=[]))).content[0].text
