@@ -66,7 +66,7 @@ def closely(*ns):  # after a look at them from near, unless it has just had one:
 
 
 def name(n, what, stands=None, tipped=None):
-    "Tells the arm what number n really is, if the list calls it something else or doesn't know it. For what you see but has no number, n is the place (x, y) of its middle: it gets one then. From then on the arm knows what such a thing looks like. stands=True or False: if it's only wrong about whether that stands on its end. tipped: for an open thing like a cup that has fallen over, where its open end points, in deg from straight ahead towards the arm's left, or False once it stands again. Only you can see that."
+    "Tells the arm what number n really is, if the list calls it something else or doesn't know it. For what you see but has no number, or stands elsewhere than the list has it, n is the place (x, y) of its middle, as you see it: the list has it there then. From then on the arm knows what such a thing looks like. stands=True or False: if it's only wrong about whether that stands on its end. tipped: for an open thing like a cup that has fallen over, where its open end points, in deg from straight ahead towards the arm's left, or False once it stands again. Only you can see that."
     if tipped is not None:
         x, y = n if isinstance(n, (tuple, list)) else (numbered(n)["x"], numbered(n)["y"])
         n, measured = tips(what, x, y, None if tipped is False else tipped)

@@ -281,6 +281,8 @@ class Desk:
             n = was.get(i) or self.add({})
             if self.things[n].get("tipped"):  # its wall looks like a rim. So that it lies there only the mind can say
                 continue
+            if (said := self.things[n].get("told")) and apart(self.things[n], said) < NEAR < apart(cup, said):  # the mind has seen it there. A clear one is often taken for something else
+                continue
             self.things[n] = {**self.things[n], **cup, "holds": 0, "shows": []}
         inside = {}
         for f in found:

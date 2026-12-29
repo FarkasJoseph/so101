@@ -1430,8 +1430,13 @@ class Robot:
     def named(self, x, y, name):
         """What lies there is called that, whatever it looked like so far. By the wrist's camera, from where it is."""
         im, eye = self.still(), self.carried()
-        with self.names.other(im, eye):
-            self.names.called(name, eye.pixel([x, y, self.hands.high(x, y) + 6]))
+        try:
+            with self.names.other(im, eye):
+                self.names.called(name, eye.pixel([x, y, self.hands.high(x, y) + 6]))
+        except Refused:
+            if not OPEN & {*name.split()}:
+                raise
+            self.tips(name, x, y, None)  # a clear one often can't be made out as a whole. But somebody has seen it there
 
     def tips(self, name, x, y, way):
         """The brain has seen that an open thing of that name lies there on its side, and where its open end points (deg), or that it stands again (None). Returns its number, and whether its place is measured."""
@@ -1440,8 +1445,11 @@ class Robot:
         n = min(same, key=lambda n: np.hypot(things[n]["x"] - x, things[n]["y"] - y), default=None)
         if n is None:
             high, wide, _ = sorted(self.names.size(name) or (77, 91, 91))
-            n = self.desk.add(dict(name=name, long=wide, wide=wide, high=high, turn=0., open=True, whole=True, sure=1., beside=[]))
+            n = self.desk.add(dict(name=name, long=wide, wide=wide, high=high, turn=0., open=True, whole=True, sure=1., beside=[], holds=0, shows=[]))
         things[n] |= dict(x=float(x), y=float(y))
+        if way is None and (at := self.ring(x, y, things[n]["wide"], things[n]["high"])):  # by its rim, to some mm
+            things[n] |= dict(x=at[0], y=at[1])
+        things[n]["told"] = {k: things[n][k] for k in ("x", "y", "long")}
         self.desk.tips(n, way)
         return n, way is not None and self.desk.lies(things[n], self.eye, self.camera())
 
