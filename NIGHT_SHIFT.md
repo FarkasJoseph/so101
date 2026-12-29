@@ -22,11 +22,14 @@ Only in simulation, the arm is folded and its motors are off. Nothing of this ha
   | Carries a domino away from beside one that stands: that one is knocked over (0b7e5fd) | 8 of 47 | 0 of 47 |
   | Looks at the desk: something that still stands is gone from the list (f29924a, e103ae8) | 23 of 144 looks | 5 of 144 |
   | One look with the wrist camera, on 32 real ones of the last run (633c87c) | 0.72 s | 0.48 s, and the same things found |
+  | Pours the cup out (1ec0dec). It had looked at the whole desk seven times | 37 s, and in 2 of 9 the list then had the cup in a wrong place | 27 s, and 0 of 16 |
+  | One look of the trained reflex while the big recognition model is busy (59d9269) | 67 ms | 13 ms |
 
 - [x] **Helpers.** Six orders it had never had, each once alone and once with two more Opus that try ways out in the copies: 2 of 6 done either way. So they are off, and `--helpers 2` turns them on (6d68ceb). [SWARM.md](agent/SWARM.md) has all of it
 - [x] **Opus 5.5 against 5.6.** 5.6 stays. On one desk it took 268 s with five dominoes, 5.5 332 s with four. On another 5.5 wasn't done after 540 s
 - [x] **The harness of yesterday evening against tonight's.** The domino order on ten simulated desks, once each, cut off after about 560 s. On the six desks that I worked on, yesterday's got three done and tonight's five. On four that neither had seen, both got all four.
   Where both got there they took the same time, 327 and 328 s on average. So it fails less often, but in simulation it isn't faster. Tonight's was the version of 0b7e5fd
+- [x] **The whole test, with the cup dumped out first,** on three simulated desks with the last version: 237, 255 and 439 s. On the first two also with the pour as it was: 341 and 417 s
 - [x] **What the mind thinks, on the page.** Beside it the copies of the desk, moving, while something is tried out in them (47f94f8)
 - [x] **All recorded runs once more.** Of the evening's 7,916 s, 53 % went into doing something again or undoing it. The largest causes: trying on where nothing came nearer (827 s), the wrist camera's cable that tipped the cup over (746 s), ways that
   only worked in the copy (643 s), and its next step throwing over what already stood (577 s). In the older runs a quarter of the time went into decisions that were wrong by what Opus knew at that moment

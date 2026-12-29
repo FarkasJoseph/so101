@@ -9,7 +9,7 @@ The main thing is the harness in `agent/`: I say what I want done on my desk, an
 
 <!-- .claude/hooks/readme.py holds back a push until this section is as new as the code. Say how things are now, count only what the
 cameras showed, never what the arm says it did, and keep the table under nine rows by merging old ones. -->
-*Updated 29 December 2026, 09:25*
+*Updated 29 December 2026, 10:18*
 
 One Claude Opus has the whole job, from the first thing I say until it's done. It looks through three webcams and thinks while the
 arm is still moving, up to four moves ahead. The moves are plain code that feels its way and checks what came of it, and Opus picks
@@ -20,11 +20,12 @@ down what it learnt.
 
 Every version gets the same test: dump the cup out, stand five dominoes up in a row, knock them over, and put everything back in the
 cup with the eraser on top. The newest one took 6 min 20 s with nobody helping. The record is 5½ minutes and I want it under 5.
-About 80 seconds of the last run went into looking for things, so that's next.
 
-That was yesterday's version. Tonight's hasn't been on the real arm yet. On ten simulated desks, one try each, it got the
-domino job done on nine and yesterday's on seven. The difference is all on the six desks it was mended on, five against
-three. On four new ones both always got there. It isn't faster: about 5½ minutes for both.
+That was yesterday evening's version, and the arm hasn't tried tonight's yet. On ten simulated desks, one try each, tonight's got
+the domino job done on nine and yesterday's on seven. The difference is all on the six desks it was mended on, five against three.
+On four new ones both always got there. It isn't faster there, about 5½ minutes for both. On the arm it should be: about 80
+seconds of the last run went into looking for things, and by the log that's about half now. The whole test, cup included, took
+this morning's version 4, 4¼ and 7¼ minutes on three simulated desks.
 
 It has also turned a bottle over five times in a row, in 253 s the first time and 26 s the last. Its first wipe of the desk with the
 eraser took 172 s. It practised by itself after that, and wiping the other way took 83 s.
