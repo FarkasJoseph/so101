@@ -4,20 +4,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>The arm, live</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="live.css?8">  <!-- ?3: of the page before this one a browser may still have the files, and wouldn't ask for new ones -->
+<link rel="stylesheet" href="live.css?9">  <!-- ?3: of the page before this one a browser may still have the files, and wouldn't ask for new ones -->
 <script type="importmap">{"imports": {"three": "./three/three.module.min.js"}}</script>
-<script type="module" src="live.js?7"></script>
+<script type="module" src="live.js?8"></script>
 
 <body class="off">
-<section class="feed" id="high"><canvas width="1280" height="720"></canvas><canvas class="over" width="1280" height="720"></canvas><i></i></section>
+<section class="feed" id="high"><canvas width="1280" height="720"></canvas><canvas class="over" width="1280" height="720"></canvas><canvas class="ghost" width="1280" height="720"></canvas><i></i><p id="ahead"><span>imagined, 1.5 s ahead</span><button tabindex="-1"></button></p></section>
 <details id="twin" open><summary></summary><div></div><button tabindex="-1">larger</button></details>
 <main>
-  <ol id="talk"></ol>
+  <div id="back"><ol id="talk"></ol><ol id="past"></ol></div>
   <div id="strip">
-    <b>you</b><b>brain</b><b>arm</b><b>eyes</b><b>reflex</b><b>notebook</b>
+    <b>you</b><b>brain</b><b>arm</b><b>eyes</b><b>reflex</b><b>notebook</b><b>practice</b>
     <div><ol id="said"></ol><div><ol id="thoughts"></ol><ol id="did"></ol><ol id="looks"></ol><ol id="reflex"></ol></div><i></i><ol id="then"></ol></div>
     <p>say what you want, at any time</p><p>one AI, Claude Opus: it remembers everything, chooses each move, and thinks ahead while the arm moves</p><p>makes one short move after another, and checks each</p><p>three cameras: they find and number each thing, and see whether it stands straight</p><p>a small network trained in simulation: it has the hand for the last seconds of a grip or a set-down</p><p>what the brain has learnt so far, for another day</p>
     <div id="notes"><span></span><small></small></div>
+    <small id="practice"></small>
   </div>
   <div id="need" hidden><p></p><button id="go" tabindex="-1"></button></div>
   <div id="say">
@@ -33,12 +34,11 @@
   <section class="feed" id="low"><canvas width="1280" height="720"></canvas><i></i></section>
   <section class="feed" id="side" hidden><canvas width="1280" height="720"></canvas></section>
   <div id="map" hidden><svg viewBox="-.7 -.6 15.4 5.2"></svg></div>
-  <ol id="past"></ol>
   <section id="mind">
     <h2>the brain sees<time id="thinks"></time></h2><p id="sees"></p>
-    <h2>the arm<span id="last"></span><time id="takes"></time></h2><p id="does"></p><p id="why"></p><p id="else"></p>
-    <div id="dreamt"><h2><span></span><time></time></h2><ol id="dreams"></ol></div>
+    <h2>the arm<em id="kind"></em><span id="last"></span><time id="takes"></time></h2><p id="does"></p><p id="why"></p><p id="else"></p>
     <h2>next<span id="because"></span></h2><ol id="next"></ol>
+    <div id="dreamt"><h2><span></span><time></time></h2><ol id="dreams"></ol></div>
   </section>
   <ol id="layers">
     <li><b>Code</b><time></time><small>system 0, a program: finds things, moves, checks</small><p></p></li>

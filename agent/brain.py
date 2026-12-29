@@ -46,6 +46,8 @@ SHAKEN = 3  # more copies that it goes through each program in, with all of the 
 LOOKS = "see(", "name(", "snap(", "print("  # moves that change nothing on the desk
 MOST = 500  # pictures that one conversation can hold. After that it starts a new one, with the story so far in words
 LOG = HERE / "logs" / "brain.jsonl"
+FILMS = HERE / "logs" / "dreams"  # what it imagines, for the page: twin.py draws them, and the newest MANY stay
+MANY = 300
 KNOWN = HERE.parent / "calibration" / "desk.txt"
 PAGE = "127.0.0.1", int(os.environ.get("LIVE_PORT", 8020)) + 1  # live.py
 BRAIN = """You are the brain of a robot arm at a desk, and the only one who decides. You remember this whole conversation: everything that the arm has done here, how that went and what you thought. As soon as something has happened you are told, mostly while the arm is already at its next move. So you think ahead, and it needn't wait for you.
@@ -124,14 +126,15 @@ Answer with one line of JSON and nothing else: {{"strike": [3, 5], "write": ["..
 class Mind:
     """One Opus that stays open and remembers all that it has been told."""
 
-    def __init__(self, system, model="opus", effort="low"):
+    def __init__(self, system, model="opus", effort="low", kept=None):
+        """kept: a file for each question with its pictures, its answer, and how long that took, to ask it again another way."""
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".txt", delete=False) as f:  # with a full notebook it is too long for a command line
             f.write(system)
         self.file = Path(f.name)
         self.p = subprocess.Popen([shutil.which("claude"), "-p", "--model", model, "--effort", effort, "--system-prompt-file", f.name, "--tools", "", "--strict-mcp-config", "--setting-sources", "",
                                    "--no-session-persistence", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", cwd=tempfile.gettempdir())
-        self.system, self.shown, self.size, self.busy = system, 0, 0, threading.Lock()  # how many pictures it has seen, and how long the conversation is (tokens)
+        self.kept, self.system, self.shown, self.size, self.busy = kept, system, 0, 0, threading.Lock()  # how many pictures it has seen, and how long the conversation is (tokens)
 
     def ask(self, text, pictures=(), hears=lambda words: None):
         """Its answer. hears: gets what there is of it, again and again while it is being written."""
@@ -140,11 +143,15 @@ class Mind:
             content = [*[dict(type="image", source=dict(type="base64", media_type=p.mime_type, data=p.data)) for p in pictures], dict(type="text", text=text)]
             self.p.stdin.write(json.dumps(dict(type="user", message=dict(role="user", content=content))) + "\n")
             self.p.stdin.flush()
-            words = ""
+            words, asked, first = "", time.time(), None
             for line in self.p.stdout:
                 said = json.loads(line)
                 if said["type"] == "stream_event" and (more := said["event"].get("delta", {}).get("text")):
+                    first = first or time.time() - asked
                     hears(words := words + more)
+                if self.kept and said["type"] == "result":
+                    with open(self.kept, "a", encoding="utf-8") as f:
+                        f.write(json.dumps(dict(at=asked, first=first, took=time.time() - asked, usage=said.get("usage"), answer=said.get("result"), content=content)) + "\n")
                 if said["type"] == "result":
                     if said.get("is_error"):
                         raise RuntimeError(said.get("result") or "Claude couldn't answer")
@@ -299,7 +306,7 @@ class Brain:
             f.write(json.dumps(line) + "\n")
         self.show(**line)
         print(words := f"{line['t']:6.1f}  {what:5}  " + "  ".join(f"{v}" for v in more.values() if v != ""), flush=True)
-        self.lines += [words[:700]] * (what != "dream")
+        self.lines += [words[:700]] * (what not in ("dream", "ahead"))
 
     def show(self, **line):
         """On the arm's page, with the plan as it is now. That is one packet: it waits for nobody, and is lost if there is no page."""
@@ -480,17 +487,20 @@ class Brain:
         """What the mind has once defined stays, also if the arm never gets to that program. A move of the arm's own is only altered by change()."""
         self.written = self.written | {name: code for program in programs for name, code in definitions(program).items() if f"\n{name}(" not in f"\n{self.moves}"}
 
-    async def through(self, which, program, desk, later=0):
+    async def through(self, which, program, desk, later=0, ahead=False):
         """Goes through a program in a copy of the desk. Returns what came of it, also in words."""
-        began, came = time.time(), await asyncio.wrap_future(self.imagination.run(desk, program, later))
-        words = in_words(came)
+        began, film = time.time(), FILMS / f"{time.time_ns()}.webp"
+        came = await asyncio.wrap_future(self.imagination.run(desk | dict(film=str(film)), program, later))
+        words, shown = in_words(came), dict(film=film.name, lasts=came.get("took", 0)) if "error" not in came else {}
         if which:
-            self.note("dream", which=which, took=f"{time.time() - began:.1f} s", came=(line := " / ".join(words.splitlines()))[:700] + line[700:][-300:])
+            self.note("dream", which=which, **shown, took=f"{time.time() - began:.1f} s", there=f"{came.get('seconds')} s, {came.get('worked')} s of them at work", came=(line := " / ".join(words.splitlines()))[:700] + line[700:][-300:])
+        if ahead and shown:
+            self.note("ahead", **shown)
         return came, words
 
     async def foresee(self, move, desk, own):
         """What the arm has just begun. The copy is faster than the arm, so it may still help. Returns how things will be after that. own: the mind has written that program itself, so it hears of it if something goes wrong there."""
-        came, words = await self.through("what the arm has just begun" * own, move, desk)
+        came, words = await self.through("what the arm has just begun" * own, move, desk, ahead=True)
         if own and "error" not in came and any(trouble in words for trouble in ("tips over", "slips out", "ended there", "ran into")):
             self.tell(f"In your imagination this comes of what the arm has just begun:\n{words}\nThe sheet of six pictures of that is among the first pictures.", [types.SimpleNamespace(mime_type="image/jpeg", data=came["sheet"])])
         return None if "ended there" in came.get("said", "ended there") else came["after"]
@@ -669,6 +679,7 @@ async def main():
     ap.add_argument("--port", type=int, default=8013)
     ap.add_argument("--model", default="opus")
     ap.add_argument("--effort", default="low", help="how long it thinks: low, medium or high")
+    ap.add_argument("--record", type=Path, help="a folder for each question to the mind, with its pictures and its answer")
     ap.add_argument("--learn", action="store_true", help="after a job, work on its moves in the background by what has happened in it, and try them in the copy of the desk")
     ap.add_argument("--since", type=float, help="time.time() from which on it answers for what somebody has said, if that was before it began")
     ap.add_argument("--most", type=float, default=900, help="s after which it ends in any case, unless it stays")
@@ -677,8 +688,13 @@ async def main():
         moves = (await arm.call_tool("moves", {})).content[0].text
         notes = (await arm.call_tool("learnt", dict(write=[], strike=[]))).content[0].text
         system = BRAIN.replace("MOVES", moves).replace("KNOWN", args.known).replace("NOTEBOOK", notes or "(still empty)")
-        LOG.parent.mkdir(exist_ok=True)
-        brain = Brain(arm, lambda: Mind(system, args.model, args.effort), args.stay, voice() if args.aloud else None, args.port, moves, args.learn, args.since)
+        FILMS.mkdir(parents=True, exist_ok=True)
+        for old in sorted(FILMS.glob("*.webp"))[:-MANY]:
+            old.unlink()
+        if args.record:
+            args.record.mkdir(parents=True, exist_ok=True)
+            (args.record / f"{time.time():.0f}_system.txt").write_text(system, "utf-8")
+        brain = Brain(arm, lambda: Mind(system, args.model, args.effort, args.record and args.record / f"{time.time():.0f}.jsonl"), args.stay, voice() if args.aloud else None, args.port, moves, args.learn, args.since)
         if args.order:
             await arm.call_tool("order", dict(words=args.order))  # that also ends an old stop
         await brain.go(args.most)

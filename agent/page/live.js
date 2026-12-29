@@ -8,6 +8,9 @@ const put = (el, text) => { if (el.textContent !== text) el.textContent = text; 
 const make = (tag, props = {}, ...inside) => { const el = Object.assign(document.createElement(tag), props); el.append(...inside); return el; };
 const svg = (tag, props, ...inside) => { const el = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(props)) el.setAttribute(k, v); el.append(...inside); return el; };
 const NOW = "#f0b04f", NO = "#ff8273";  // as in live.css
+// What the brain says and writes, without what only a programmer would understand
+const plain = text => text.replace(/(?:\b(?:at|near|about) )*\(-?\d+, -?\d+\)/g, "here").replace(/(?:\bthe )?\b(outline|cup) \d+\b/gi, (_, what) => `the ${what.toLowerCase()}`).replace(/ ?\bdeg\b/g, "°").replace(/(?<=[a-z])_(?=[a-z])/g, " ").replace(/\b(?:the )?list\b/gi, "its desk map").replace(/\bcopies\b/g, "imagined desks").replace(/\b([a-z]+(?: [a-z]+)?)\((?:[^()]|\([^()]*\))*\)/g, "$1").replace(/^./, c => c.toUpperCase());
+const merged = (all, same) => all.reduce((out, one) => (out.length && same(out.at(-1)[0]) === same(one) ? out.at(-1)[1]++ : out.push([one, 1]), out), []);  // the same several times in a row is one
 const secs = s => s < 59.5 ? `${s.toFixed(s < 9.95 ? 1 : 0)} s` : `${Math.floor((s + .5) / 60)}:${`${Math.floor((s + .5) % 60)}`.padStart(2, 0)} min`;
 let last = null, line = null;
 const tell = what => line.send(JSON.stringify(what));
@@ -16,7 +19,7 @@ const tell = what => line.send(JSON.stringify(what));
 
 const twin = new Twin($("#twin div"), name), places = [$("#high"), $("#low"), $("#side")], busy = [];
 const own = [-Infinity, -Infinity, -Infinity];  // when the robot's own pictures came last, from the desk, its wrist and the side: these go before the webcams'
-let webcams = [{}, {}];
+let webcams = [{}, {}], seenDesk = false;
 const robots = place => performance.now() - own[place] < (webcams[place]?.wrong === "isn't used" ? 1e9 : 2000);
 async function picture(data) {
   const i = new Uint8Array(data, 0, 1)[0], place = i > 1 ? i - 2 : i === 0 && webcams[1].lent ? 1 : i;
@@ -26,6 +29,7 @@ async function picture(data) {
   try {
     const im = await createImageBitmap(new Blob([new Uint8Array(data, 1)], { type: "image/jpeg" })), g = $("canvas", places[place]).getContext("2d", { willReadFrequently: true });
     g.drawImage(im, 0, 0, 1280, 720);  // drawn by the CPU: 300 MB less than by the GPU
+    seenDesk ||= !place;
     im.close();
     if (i === 2) (brain ? marks : aims)(g);
   } catch { /* half a picture: the next one is on its way */ }
@@ -317,7 +321,8 @@ function tick({ now, state: s, awake }) {  // the clocks, what waits, who is at 
 const NOBODY = { works: false, done: false, over: false, sees: "", ok: true, why: "", latest: 0, heard: [], thoughts: [], moves: [], eyes: [], reflex: [], next: [], instead: [] };
 let brain = null, zero = 0, chosen = {};  // what live.py made of its notes last, when the strip begins, and what stands under "next"
 const ROWS = document.querySelectorAll("#strip ol:not(#then)"), SECOND = 64 / 60, lines = (...all) => all.filter(Boolean).join("\n");
-const all = ({ program, why, note, came }) => lines(program, why, note, came.replaceAll(" / ", "\n"));  // for the mouse
+const all = ({ does, why, note }) => plain(lines(does, why, note));  // for the mouse
+const times = (words, n) => n > 1 ? `${words}, ${n}x` : words;
 const small = words => words.replace(/^./, c => c.toLowerCase());
 function bar(from, to, props, ...inside) {  // on the strip, where the last minute has 64 % of the width. What isn't over yet goes on and on, and the now line cuts it off
   const li = make("li", props, ...inside);
@@ -335,49 +340,122 @@ function thought(b) {
   brain = b;
   if (!b) return;
   zero ||= b.latest;
+  const moves = b.moves.filter(move => move.does);  // without words it only sees to its own notes
   $("#strip").className = b.works || b.heard.length ? "" : "new";
   fill($("#said"), b.heard, ([at, words]) => bar(at, undefined, { textContent: `“${words}”` }));
-  fill($("#thoughts"), b.thoughts, ({ began, ended, sees, why, ok, wrote }) => bar(began, ended, { className: !ended ? "now" : ok ? "" : "no", textContent: wrote && "✎", title: lines(ended && `thought for ${secs(ended - began)}`, sees, why, wrote && `into the notebook: ${wrote}`) }));
-  fill($("#did"), b.moves, move => bar(move.began, move.ended, { className: move.how || "now", title: all(move) }, make("span", { textContent: move.does })));
-  const { dreams = [], checks = [] } = b, open = dreams.filter(dream => !dream.ended);  // a live.py from before that has none
+  fill($("#thoughts"), b.thoughts, ({ began, ended, sees, why, ok, wrote }) => bar(began, ended, { className: !ended ? "now" : ok ? "" : "no", textContent: wrote && "✎", title: plain(lines(ended && `thought for ${secs(ended - began)}`, sees, why, wrote && `into the notebook: ${wrote}`)) }));
+  fill($("#did"), moves, move => bar(move.began, move.ended, { className: move.how || "now", title: all(move) }, make("span", { textContent: move.does })));
+  const { checks = [] } = b;  // a live.py from before that has none
   fill($("#looks"), [...b.eyes, ...checks.map(check => [check.began, check.ended, all(check), check.how])], ([began, ended, title, className = ""]) => bar(began, ended, { title, className }));
   fill($("#reflex"), b.reflex, ([began, ended, title]) => bar(began, ended, { title }));
-  fill($("#then"), b.next, ([textContent]) => make("li", { textContent }));
-  put($("#dreamt span"), open.length ? `the brain imagines ${open.length} program${open.length > 1 ? "s" : ""}` : "the brain imagined");
-  lasting(open[0]?.began ?? Math.max(0, ...dreams.map(dream => dream.ended)), 0, $("#dreamt time")).className = open.length ? "now" : "ago";
-  fill($("#dreams"), dreams.slice(-4), dream => make("li", { className: dream.how, title: all(dream) }, make("b", { textContent: dream.which }), dream.ended ? dream.note : make("i", { textContent: dream.does })));
-  const past = [...checks.slice(-4), ...b.moves.filter(move => move.ended && (move.note || !move.program.startsWith("see(")))].reverse().sort((one, other) => other.ended - one.ended);
-  fill($("#past"), past, move => make("li", { className: move.how, title: all(move) }, move.does, ...move.note ? [make("small", { textContent: move.note })] : []));
+  fill($("#then"), merged(b.next.filter(([does]) => does), one => one[0]), ([[does], n]) => make("li", { textContent: times(does, n) }));
+  put($("#practice"), b.practice ?? ""), $("#practice").title = b.practice ?? "";
+  const past = [...checks.slice(-4), ...moves.filter(move => move.ended && (move.note || !move.program.startsWith("see(")))].reverse().sort((one, other) => other.ended - one.ended);
+  fill($("#past"), merged(past, move => `${move.how} ${move.does} ${move.note}`), ([move, n]) => make("li", { className: move.how, title: all(move) },
+    times(move.does, n), ...move.kind ? [make("em", { textContent: move.kind })] : [], ...move.note ? [make("small", { textContent: move.note })] : []));
 }
 function mind({ now, status: [which, , todo], state }) {
   if (!brain) return;
-  const { works, done, over, moves, thoughts, next, instead, latest, sees, ok, why, began, ended } = brain, move = moves.at(-1), before = moves.at(-2), runs = move && !move.ended && (!over || state?.busy);
+  const { works, done, over, thoughts, latest, sees, ok, began, ended } = brain, moves = brain.moves.filter(move => move.does), present = brain.moves.at(-1), before = moves.at(-2);
+  const runs = present && !present.ended && (!over || state?.busy), thinking = runs && !present.does, move = runs && !thinking ? present : moves.at(-1), why = plain(brain.why);
+  const next = brain.next.filter(([does]) => does), instead = brain.instead.filter(does => does);
+  shownDreams(now);
   const dreams = brain.dreams?.some(dream => !dream.ended);
   const thought = thoughts.at(-1), thinks = thought && !thought.ended, t = which !== "off" && (runs || thinks || dreams) ? now : Math.min(now, latest + 5);  // the strip stands still while nobody does anything
   for (const ol of ROWS) ol.style.transform = `translateX(${(zero - t) * SECOND}cqw)`;
   const [does, because, kind] = /off|lost|bumped/.test(which) ? [which === "bumped" ? "Stopped" : "Offline", todo || "The arm's server isn't running", "no"]
     : which === "stopped" ? ["Stopped", "Nothing moves until you say something", "no"]
     : move?.how === "broken" && (runs || works) ? [`✕ ${move.does}`, "The brain has broken that off", "no"]
-    : runs ? [move.does, move.why, "now"]
+    : thinking ? ["Thinking", plain(present.why), "now"]
+    : runs ? [move.does, plain(move.why), "now"]
     : done ? ["Done", `${moves.filter(move => move.began >= began).length} moves in ${secs(ended - began)}`, "yes"]
-    : over ? ["Ended", "brain.py isn't running any more", ""]
+    : over ? ["Ended", "The brain isn't running any more", ""]
     : !works ? ["Waits for you", "Hold F8 and say what it should do, or write it below", ""]
     : move?.how === "failed" ? [`✕ ${move.does}`, `That didn't work: ${move.note}`, "no"] : ["Waits", dreams ? "First the brain imagines how that would go" : "The brain is choosing the next move", ""];
   put($("#does"), does), $("#does").className = kind, put($("#why"), because);
   put($("#else"), kind === "now" && instead.length ? `if that fails: ${small(instead.join(", then "))}` : "");
+  put($("#kind"), kind === "now" && !thinking || move?.how === "failed" || move?.how === "broken" ? move?.kind ?? "" : "");
   const hand = kind === "now" && brain.reflex.at(-1)?.[1] === null;
-  put($("#last"), hand ? "the reflex has the hand" : kind === "now" && before?.note ? `another way, after ✕ ${small(before.does)}` : ""), $("#last").className = hand ? "reflex" : "", put($("#takes"), kind === "now" ? secs(now - move.began) : "");
-  put($("#sees"), sees), $("#sees").className = ok ? "" : "no";
+  put($("#last"), hand ? "the reflex has the hand" : kind === "now" && before?.note ? `another way, after ✕ ${small(before.does)}` : ""), $("#last").className = hand ? "reflex" : "", put($("#takes"), kind === "now" ? secs(now - present.began) : "");
+  put($("#sees"), plain(sees)), $("#sees").className = ok ? "" : "no";
   put($("#thinks"), thinks ? `thinking ${secs(now - thought.began)}` : thought && works ? `thought for ${secs(thought.ended - thought.began)}` : ""), $("#thinks").className = thinks ? "now" : "";
-  const plan = works ? next.slice(0, 3).map(([does]) => does) : [], [first] = plan, at = move?.began, other = first && chosen.first && chosen.first !== first && at === chosen.at;  // it has changed its mind
+  const plan = works ? merged(next, one => one[0]).slice(0, 3).map(([[does], n]) => times(does, n)) : [], [first] = plan, at = present?.began, other = first && chosen.first && chosen.first !== first && at === chosen.at;  // it has changed its mind
   if (works && !first && kind) plan.push(kind === "no" ? "Another way" : thinks ? "It thinks about that" : "First see how this one ends");
   if (chosen.plan !== `${plan}`) $("#next").replaceChildren(...plan.map((textContent, i) => make("li", { textContent }, ...other && !i ? [make("s", { textContent: chosen.first })] : [])));
   chosen = { plan: `${plan}`, first, at };
   put($("#because"), why !== because ? why : "");
-  const notes = state?.notes ?? [], newest = notes.at(-1)?.replace(/^\d+\. /, "") ?? "", was = $("#notes span");
+  const notes = state?.notes ?? [], newest = plain(notes.at(-1)?.replace(/^\d+\. /, "") ?? ""), was = $("#notes span");
   if (was.textContent !== newest) was.replaceWith(make("span", { textContent: newest, title: notes.join("\n"), className: was.textContent && "new" }));
   put($("#notes small"), notes.length ? `${notes.length} line${notes.length > 1 ? "s" : ""}` : "still empty");
 }
+
+// --- what the brain imagines: a card for each program, and the arm's own move as a ghost on the desk picture, 1.5 s ahead ---
+
+const films = new Map();  // name → the picture of 8 x 4 frames, and whether it has come
+function film(name) {
+  if (films.has(name)) return films.get(name);
+  const one = { img: new Image(), ok: false, tries: 0 };
+  one.img.onload = () => { one.ok = true; };
+  one.img.onerror = () => { if (++one.tries < 20) setTimeout(() => { one.img.src = `/dreams/${name}?${one.tries}`; }, 500); };  // it may be there a second or two later
+  one.img.src = `/dreams/${name}`;
+  films.set(name, one);
+  for (const old of [...films.keys()].slice(0, -12)) films.delete(old);  // each is 10 MB
+  return one;
+}
+
+const cards = new Map();  // key → its li
+function card() {
+  const still = make("canvas", { width: 480, height: 270 }), frame = make("i"), letter = make("b"), does = make("span"), note = make("p");
+  return Object.assign(make("li", {}, make("div", {}, still, frame), make("div", {}, letter, does), note), { still, frame, letter, does, note, from: performance.now() / 1000 });
+}
+function shownDreams(now) {
+  const fresh = (brain.dreams ?? []).filter(d => d.ended ? now - d.ended < 60 : now - d.began < 90);
+  let shown = fresh.filter(d => d.which.length === 1);
+  if (!shown.length) shown = fresh;  // else what it has just begun, or a later step
+  shown = shown.slice(-4);
+  const keys = shown.map(d => `${d.which} ${d.began ?? d.ended}`), ol = $("#dreams");
+  for (const [key, li] of cards) if (!keys.includes(key)) li.remove(), cards.delete(key);
+  shown.forEach((d, i) => {
+    let li = cards.get(keys[i]);
+    if (!li) cards.set(keys[i], li = card());
+    if (ol.children[i] !== li) ol.insertBefore(li, ol.children[i] ?? null);
+    li.dream = d, li.className = `${d.how}${d.ended ? "" : " open"}${d.note === "it couldn't imagine that" ? " unsure" : ""}`, li.title = plain([d.does, d.note].filter(Boolean).join(": "));
+    put(li.letter, d.which.length === 1 ? d.which : "");
+    put(li.does, plain(d.does || (d.which === "now" ? "the move it has just begun" : d.which === "then" ? "a later step of the plan" : "another way")));
+    put(li.note, d.ended ? plain(d.note) : "imagining it");
+  });
+  const open = shown.filter(d => !d.ended);
+  put($("#dreamt span"), open.length ? `the brain is imagining ${shown.length > 1 ? `${shown.length} ways` : "how it goes"}` : "the brain imagined");
+  lasting(open[0]?.began ?? Math.max(0, ...shown.map(d => d.ended)), 0, $("#dreamt time")).className = open.length ? "now" : "ago";
+}
+
+const sheet = i => [i % 8, Math.floor(i / 8)];
+let clock = 0, ghost = localStorage.ghost !== "off", drawnGhost = "";  // clock: the server's time less this page's
+function ghostButton() { put($("#ahead button"), ghost ? "hide imagined arm" : "show imagined arm"); }
+$("#ahead button").onclick = () => { ghost = !ghost, localStorage.ghost = ghost ? "on" : "off", ghostButton(); };
+ghostButton();
+setInterval(() => {
+  const t = performance.now() / 1000;
+  for (const li of cards.values()) {
+    if (li.still && seenDesk) li.still.getContext("2d").drawImage($("#high canvas"), 0, 0, 480, 270), li.still = null;  // the desk as it is when the idea arrives
+    const { film: name, lasts } = li.dream;
+    if (!name) continue;
+    const { ok, img } = film(name), loop = Math.max(2.5, Math.min(7, lasts / 3)), [x, y] = sheet(Math.min(31, Math.floor((t - li.from) % (loop + .8) / loop * 32)));
+    if (!ok) continue;
+    if (li.frame.name !== name) li.frame.name = name, li.frame.style.backgroundImage = `url("${img.src}")`;
+    li.frame.style.backgroundPosition = `${x / 7 * 100}% ${y / 3 * 100}%`;
+  }
+  const move = brain?.moves.at(-1), runs = move && !move.ended && move.does && move.film && (!brain.over || last?.state?.busy) && last?.status[0] !== "stopped";
+  const at = runs ? t + clock - move.began + 1.5 : 0, one = runs && film(move.film), on = !!(ghost && one?.ok && at < move.lasts);
+  const g = $("#high .ghost");
+  g.classList.toggle("on", on), $("#ahead span").classList.toggle("on", on);
+  if (!on) return;
+  const [x, y] = sheet(Math.max(0, Math.min(31, Math.floor(at / move.lasts * 32)))), sum = `${move.film} ${x} ${y}`;
+  if (sum === drawnGhost) return;
+  drawnGhost = sum;
+  const c = g.getContext("2d");
+  c.clearRect(0, 0, 1280, 720), c.drawImage(one.img, 384 * x, 216 * y, 384, 216, 0, 0, 1280, 720);
+}, 66);
 
 const TINT = /("""[^]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(#.*)|\b\w+(?=\()/g;
 function code(text, bad) {  // bad: the line that it ended at
@@ -494,7 +572,7 @@ function connect() {
     if (m.webcams) return webcams = m.webcams, missing();
     if (m.talk) return conversation(m.talk);
     if ("brain" in m) return thought(m.brain);
-    last = m, heard = performance.now();
+    last = m, heard = performance.now(), clock = m.now - heard / 1000;
     if (!brain && m.status[0] === "off" || brain === NOBODY && m.status[0] !== "off") thought(brain ? null : NOBODY);  // until the arm is on, the page says who does what
     header(m), boxed(m), tick(m), mind(m), missing(), text(m), map(m), outlines(m);
     if (!m.state) return;

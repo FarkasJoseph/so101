@@ -11,9 +11,11 @@ import contextlib
 import hmac
 import json
 import os
+import re
 import secrets
 import subprocess
 import time
+import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -23,7 +25,7 @@ import numpy as np  # noqa: E402
 import uvicorn  # noqa: E402
 from starlette.applications import Starlette  # noqa: E402
 from starlette.requests import HTTPConnection  # noqa: E402
-from starlette.responses import FileResponse, PlainTextResponse  # noqa: E402
+from starlette.responses import FileResponse, PlainTextResponse, Response  # noqa: E402
 from starlette.routing import Route, WebSocketRoute  # noqa: E402
 from starlette.websockets import WebSocketDisconnect  # noqa: E402
 from websockets.asyncio.client import connect  # noqa: E402
@@ -50,7 +52,9 @@ def slim(m):
                           | dict(parts=[{k: p[k] for k in ("layer", "text", "thinks", "code", "says", "began", "ended", "over")}
                                         | dict(came=p["came"] and dict(text=p["came"][1][-900:], wrong=p["came"][3])) for p in e["parts"]]) for e in m["talk"]])
     if b := m.get("brain"):
-        return dict(brain={k: b[k] for k in ("works", "done", "over", "sees")} | dict(next=[does for does, _ in b["next"][:1]], moves=b["moves"][-20:]))
+        return dict(brain={k: b[k] for k in ("works", "done", "over", "sees")} | dict(
+            practice=b.get("practice", ""), next=[does for does, _ in b["next"] if does][:1], moves=[m for m in b["moves"] if m["does"] or not m["ended"]][-20:],
+            dreams=[{k: d.get(k) for k in ("which", "does", "began", "ended", "how", "note", "film", "lasts")} for d in b.get("dreams", [])]))
     if "status" in m:
         s = m["state"] or {}
         return dict(status=m["status"], now=round(m["now"]), busy=m["busy"], awake=m["awake"], asks=m["asks"], names=s.get("names"), real=s.get("real"), button=s.get("button"),
@@ -133,6 +137,15 @@ def site(key, url):
         await ws.accept()
         await relay(ws, url)
 
+    async def film(request):
+        """What brain.py imagines, as live.py has it."""
+        name = request.path_params["name"]
+        if re.fullmatch(r"[0-9]+\.webp", name):
+            with contextlib.suppress(OSError):
+                got = await asyncio.to_thread(lambda: urllib.request.urlopen(f"{url}/dreams/{name}", timeout=3).read())
+                return Response(got, media_type="image/webp", headers={"Cache-Control": "max-age=3600"})
+        return PlainTextResponse("no such film", 404)
+
     async def stop(request):
         """Stop once more, on a connection of its own: it works even if the phone's other one has just died."""
         try:
@@ -142,7 +155,7 @@ def site(key, url):
             return PlainTextResponse("the arm's page isn't running", 503)
         return PlainTextResponse("sent")
 
-    pages = Starlette(routes=[Route("/", page), WebSocketRoute("/feed", feed), Route("/stop", stop, methods=["POST"])])
+    pages = Starlette(routes=[Route("/", page), WebSocketRoute("/feed", feed), Route("/stop", stop, methods=["POST"]), Route("/dreams/{name}", film)])
 
     async def app(scope, receive, send):
         if scope["type"] == "lifespan":

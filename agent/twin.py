@@ -43,6 +43,8 @@ EVERY = .05  # s of that between two notes of where everything is
 TIPS = 12  # deg off upright: from there on a thing is tipping over
 PINCH = 10  # mm: with the two fingers no further apart than that they have a wall between them. Else it has to bend
 FINGERS = "finger_fixed", "finger_fixed_back", "finger_moving", "finger_moving_back"
+FRAMES, ACROSS, SMALL = 32, 8, (384, 216)  # the page's film: how many moments of it, how many of them side by side, and how large each
+SHINE = .35, .75, 1, 1  # what clear plastic looks like there
 TALL, FROM = .24, 3  # m that a picture shows from top to bottom, and from how far off: so there is hardly any perspective in it
 
 
@@ -462,6 +464,26 @@ class Twin:
             tiles.append(np.full_like(tiles[0], 255))
         return cv2.imencode(".jpg", np.vstack([np.hstack(tiles[:3]), np.hstack(tiles[3:])]), [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
 
+    def film(self, file, began):
+        """For the page: the arm and the things as the camera above the desk would see them, at FRAMES moments from beginning to end, side by side in one picture that is see-through elsewhere."""
+        m, d, pen, eye, world = self.bus.m, self.bus.d, self.pen, self.bus.m.camera("eye").id, self.bus.m.geom_bodyid == 0
+        m.geom_rgba[(m.geom_rgba[:, 3] < .9) & ~world] = SHINE  # clear plastic would hardly be seen
+        m.geom_rgba[world, 3] = 0  # the desk is in the real picture
+        (wide, tall), times, tiles = SMALL, [note[0] - began for note in self.notes], []
+        rect, im, far = mujoco.MjrRect(0, 0, wide, tall), np.zeros((tall, wide, 3), np.uint8), np.zeros((tall, wide), np.float32)
+        for s in np.linspace(times[0], times[-1], FRAMES):
+            d.qpos[:] = self.notes[min(np.searchsorted(times, s), len(times) - 1)][1]
+            mujoco.mj_forward(m, d)
+            pen.update_scene(d, eye, self.robot.bus.glass)
+            pen.scene.flags[mujoco.mjtRndFlag.mjRND_SHADOW] = pen.scene.flags[mujoco.mjtRndFlag.mjRND_SKYBOX] = 0
+            mujoco.mjr_render(rect, pen.scene, pen._mjr_context)  # Renderer has no way to ask for the colours and the depth of one picture, and it takes a second for both
+            mujoco.mjr_readPixels(im, far, rect, pen._mjr_context)
+            shine = im[..., 2] > im[..., 0].astype(int) + 60
+            tiles.append(np.dstack([im[..., ::-1], np.where(far > 0, np.where(shine, 130, 255), 0).astype(np.uint8)])[::-1])
+        new = Path(file).with_suffix(".new")
+        new.write_bytes(cv2.imencode(".webp", np.vstack([np.hstack(tiles[i:i + ACROSS]) for i in range(0, FRAMES, ACROSS)]), [cv2.IMWRITE_WEBP_QUALITY, 70])[1].tobytes())
+        new.replace(file)  # the page never gets half of one
+
     def tile(self, s, size=(480, 360)):
         m, d = self.bus.m, self.bus.d
         if not hasattr(self, "pen"):
@@ -499,22 +521,31 @@ class Twin:
         self.log.cleanup()
 
 
-def answer(line):
-    began = time.perf_counter()
+def answer(line, tell=lambda came: None):
+    """What has come of a program in a copy of the desk. tell: hears that before the film for the page is drawn, or the brain would have to wait for it."""
+    began, worked, came = time.perf_counter(), time.process_time(), None
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             twin = Twin(line)
             try:
+                since = twin.bus.t
                 words, sheet = twin.run(line["program"])
+                came = words | dict(sheet=base64.b64encode(sheet).decode(), seconds=round(time.perf_counter() - began, 1), worked=round(time.process_time() - worked, 1))
+                tell(came)
+                if line.get("film"):
+                    twin.film(line["film"], since)
             finally:
                 twin.close()
-        return words | dict(sheet=base64.b64encode(sheet).decode(), seconds=round(time.perf_counter() - began, 1))
     except Exception as no:
-        import traceback
-        return dict(error=repr(no)[:300], where=traceback.format_exc()[-900:])
+        if not came:
+            import traceback
+            came = dict(error=repr(no)[:300], where=traceback.format_exc()[-900:])
+            tell(came)
+    return came
 
 
 if __name__ == "__main__":
+    out = sys.stdout
     for line in sys.stdin:
-        print(json.dumps(answer(json.loads(line))), flush=True)
+        answer(json.loads(line), lambda came: print(json.dumps(came), file=out, flush=True))
         gc.collect()  # each desk takes 0.5 GB, and now nobody waits for it

@@ -42,6 +42,21 @@
   #act:empty { display: none; }
 
   #talk { flex: 1 1 0; min-height: 0; overflow: hidden auto; padding: 4px 14px 14px; overflow-wrap: anywhere; }
+  #ideas { flex: none; display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 14px; padding: 10px 14px 6px; border-bottom: 1px solid var(--line); }
+  #ideas figure { flex: none; width: 66vw; max-width: 300px; scroll-snap-align: start; font-size: 14px; line-height: 19px; white-space: nowrap; }
+  #ideas figure > div { position: relative; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: var(--field); }
+  #ideas :is(canvas, i) { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #ideas i { background-size: 800% 400%; }
+  #ideas :is(b, figcaption span) { overflow: hidden; text-overflow: ellipsis; display: block; font-weight: 400; }
+  #ideas figcaption span { color: var(--go); }
+  #ideas .no span { color: var(--no); }
+  #ideas .no > div { box-shadow: 0 0 0 1px var(--no); }
+  #ideas :is(.open, .unsure) span { color: var(--dim); }
+  #ideas .open canvas { opacity: .4; }
+  #ideas .open > div::after { content: ""; position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px; border: 2px solid var(--line); border-top-color: var(--now); border-radius: 50%; animation: turns 1.1s linear infinite; }
+  @keyframes turns { to { transform: rotate(1turn); } }
+  @media (max-height: 560px) { #ideas { display: none; } }
+  .practice { margin-top: 12px; font-size: 14px; color: var(--dim); }
   h2 { margin: 12px 0 2px; font-size: 14px; font-weight: 600; color: var(--dim); }
   details { border-bottom: 1px solid #2a2724; }
   summary { min-height: 48px; padding: 9px 0; display: grid; grid-template-columns: 22px 1fr auto; column-gap: 8px; cursor: pointer; list-style: none; font-size: 16px; line-height: 1.4; }
@@ -84,6 +99,7 @@
   <p id="why"></p>
   <p id="act"></p>
 </section>
+<div id="ideas" hidden></div>
 <div id="talk"></div>
 <div id="foot">
   <p id="warn" hidden></p>
@@ -111,17 +127,63 @@ $("#eyes").onclick = () => {  // the next one is the large one then
   views.forEach((img, i) => img.classList.toggle("small", i !== next));
 };
 
+// --- what the brain imagines: the same cards as on the big page, in a row to swipe ---
+const cards = new Map();  // key → its card
+const seenOnes = new IntersectionObserver(all => all.forEach(({ target, isIntersecting }) => { target.shows = isIntersecting; }), { root: $("#ideas") });  // only those load their film
+function load(li, name) {
+  const img = li.img = new Image();
+  let tries = 0;
+  img.onload = () => { li.frame.style.backgroundImage = `url("${img.src}")`; };
+  img.onerror = () => { if (++tries < 20) setTimeout(() => { img.src = `dreams/${name}?${tries}`; }, 500); };  // it may be there a second or two later
+  img.src = `dreams/${name}`, li.name = name;
+}
+function ideas() {
+  const now = state && state.now + (Date.now() - heardState) / 1000;
+  const fresh = (now && brain?.dreams || []).filter(d => d.ended ? now - d.ended < 60 : now - d.began < 90);
+  let shown = fresh.filter(d => d.which.length === 1);
+  if (!shown.length) shown = fresh;
+  shown = shown.slice(-4);
+  const keys = shown.map(d => `${d.which} ${d.began ?? d.ended}`), row = $("#ideas");
+  for (const [key, li] of cards) if (!keys.includes(key)) seenOnes.unobserve(li), li.remove(), cards.delete(key);
+  shown.forEach((d, i) => {
+    let li = cards.get(keys[i]);
+    if (!li) {
+      const still = make("canvas", { width: 480, height: 270 }), frame = make("i"), words = make("b"), note = make("span");
+      cards.set(keys[i], li = Object.assign(make("figure", {}, make("div", {}, still, frame), make("figcaption", {}, words, note)), { still, frame, words, note, from: Date.now() }));
+      seenOnes.observe(li);
+    }
+    if (row.children[i] !== li) row.insertBefore(li, row.children[i] ?? null);
+    li.dream = d, li.className = `${d.how}${d.ended ? "" : " open"}${d.note === "it couldn't imagine that" ? " unsure" : ""}`;
+    const does = d.does || (d.which === "now" ? "the move it has just begun" : d.which === "then" ? "a later step of the plan" : "another way");
+    li.words.textContent = `${d.which.length === 1 ? `${d.which}  ` : ""}${plain(does)}`, li.note.textContent = d.ended ? plain(d.note) : "imagining it";
+  });
+  row.hidden = !shown.length;
+}
+setInterval(() => {
+  for (const li of cards.values()) {
+    if (li.still && views[0].complete && views[0].naturalWidth) li.still.getContext("2d").drawImage(views[0], 0, 0, 480, 270), li.still = null;  // the desk as it is when the idea arrives
+    const { film, lasts } = li.dream;
+    if (!film || !li.shows) continue;
+    if (li.name !== film) load(li, film);
+    const loop = Math.max(2.5, Math.min(7, lasts / 3)), n = Math.min(31, Math.floor((Date.now() - li.from) / 1000 % (loop + .8) / loop * 32));
+    li.frame.style.backgroundPosition = `${n % 8 / 7 * 100}% ${Math.floor(n / 8) / 3 * 100}%`;
+  }
+}, 66);
+
 // --- what has happened: of each order the steps, the newest first ---
+// What the brain says, without what only a programmer would understand: as on the big page
+const plain = text => text.replace(/(?:\b(?:at|near|about) )*\(-?\d+, -?\d+\)/g, "here").replace(/(?:\bthe )?\b(outline|cup) \d+\b/gi, (_, what) => `the ${what.toLowerCase()}`).replace(/ ?\bdeg\b/g, "°")
+  .replace(/(?<=[a-z])_(?=[a-z])/g, " ").replace(/\b(?:the )?list\b/gi, "its desk map").replace(/\bcopies\b/g, "imagined desks").replace(/\b([a-z]+(?: [a-z]+)?)\((?:[^()]|\([^()]*\))*\)/g, "$1").replace(/^./, c => c.toUpperCase());
 const secs = s => s < 60 ? `${Math.max(1, Math.round(s))} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
 const doing = what => what.replace(/^(\w+?)e?\b/, (_, verb) => `${verb}${/^(put|grab)$/.test(verb) ? verb.at(-1) : ""}ing`).replace(/ look$/, " looking");  // as on the big page
 const short = text => text.split(/(?<=[.!?])\s/).find(s => s.length > 28) ?? text;  // its first sentence that isn't only "Thanks, going on."
-const plain = text => text.replace(/^go on: /i, "").replace(/^./, c => c.toUpperCase());
+const cased = text => text.replace(/^go on: /i, "").replace(/^./, c => c.toUpperCase());
 function reason(came) {  // why a program ended early, in as few words as that takes
   if (/Somebody stopped/.test(came)) return "Somebody pressed Stop.";
   if (/ran into something/.test(came)) return "The arm ran into something.";
   const last = came.match(/Line \d+[^:]*: (.*?)\.? The program ended there/s)?.[1] ?? "It didn't work.";
   if (/^(Name|Type|Syntax|Index|Key|Attribute|Value|UnboundLocal)Error/.test(last)) return "A slip in its own program. It corrects that.";
-  return plain(last.replace(/^\w+\((['"])(.*)\1\)$/s, "$2")) + ".";
+  return cased(last.replace(/^\w+\((['"])(.*)\1\)$/s, "$2")) + ".";
 }
 function steps(e) {
   const out = [];
@@ -134,7 +196,7 @@ function steps(e) {
       else why = p.text;
     } else if (p.code) {
       const last = out.at(-1), more = [...why !== short(why) ? [["All it said", why]] : [], ...thoughts ? [["What it thought", thoughts]] : [], ...p.came ? [["What the arm reported", p.came.text]] : [], ["Program", p.code.trimEnd(), true]];
-      const step = !why && p.layer === 2 && last?.layer === 2 ? last : { title: short(why || plain(p.says)), from, layer: p.layer, more: [] };  // without a word it is still at the same
+      const step = !why && p.layer === 2 && last?.layer === 2 ? last : { title: short(why || cased(p.says)), from, layer: p.layer, more: [] };  // without a word it is still at the same
       if (step !== last) out.push(step);
       Object.assign(step, { to: p.over, why: p.came?.wrong ? reason(p.came.text) : "", failed: p.came?.wrong, runs: !p.came && !e.ended });
       step.more.push(...more);
@@ -151,12 +213,17 @@ function fold(key, kind, title, time, under, more, open) {
 function draw() {
   const all = [...entries.values()], turn = all.findLast(e => e.kind === "order" && e.began), open = new Set([...talk.querySelectorAll("details[open]")].map(d => d.id));
   const each = e => steps(e).map((s, i) => fold(`${e.id}.${i}`, s.runs ? "runs" : s.failed ? "failed" : "", s.title, s.to ? secs(s.to - s.from) : "", s.why, s.more, open.has(`${e.id}.${i}`))).reverse();
-  const next = all.filter(e => e.kind === "order" && !e.began).map(e => fold(`w${e.id}`, "waits", plain(e.text), "", "Waits until this is done", [make("button", { className: "drop", textContent: "Never mind", onclick: () => tell({ drop: e.id }) })], open.has(`w${e.id}`)));
-  const moves = brain?.moves.filter(m => m.ended && (m.note || !m.program.startsWith("see("))).map(m => fold(`m${m.began}`, m.note ? "failed" : "worked", m.does, secs(m.ended - m.began), m.note, [["Why", m.why], ["What the arm reported", m.came], ["Program", m.program, true]].filter(([, text]) => text), open.has(`m${m.began}`))).reverse();
+  const next = all.filter(e => e.kind === "order" && !e.began).map(e => fold(`w${e.id}`, "waits", cased(e.text), "", "Waits until this is done", [make("button", { className: "drop", textContent: "Never mind", onclick: () => tell({ drop: e.id }) })], open.has(`w${e.id}`)));
+  const moves = brain?.moves.filter(m => m.does && m.ended && (m.note || !m.program.startsWith("see("))).reverse().reduce((out, m) => {  // the same several times in a row is one
+    const last = out.at(-1)?.[0];
+    last && last.does === m.does && last.note === m.note && last.how === m.how ? out.at(-1)[1]++ : out.push([m, 1]);
+    return out;
+  }, []).map(([m, n]) => fold(`m${m.began}`, m.note ? "failed" : "worked", n > 1 ? `${m.does}, ${n}x` : m.does, [m.kind, secs(m.ended - m.began)].filter(Boolean).join(", "), plain(m.note), [["Why", plain(m.why)], ["What the arm reported", m.came], ["Program", m.program, true]].filter(([, text]) => text), open.has(`m${m.began}`)));
   const now = moves ?? (turn ? each(turn).filter(el => el.querySelector("b").textContent !== $("#why").textContent) : []), past = all.filter(e => e !== turn && e.ended && e.kind === "order").reverse()
-    .map(e => fold(`o${e.id}`, "past", plain(e.text) === plain(turn?.text ?? "") ? "The same order, before that" : plain(e.text), e.at, short(e.answer), [make("p", { textContent: e.answer }), ...each(e)], open.has(`o${e.id}`)));
+    .map(e => fold(`o${e.id}`, "past", cased(e.text) === cased(turn?.text ?? "") ? "The same order, before that" : cased(e.text), e.at, short(e.answer), [make("p", { textContent: e.answer }), ...each(e)], open.has(`o${e.id}`)));
   const list = (title, what) => what.length ? [make("h2", { textContent: title }), ...what] : [];
-  talk.replaceChildren(...list("Next", next), ...list("Steps, newest first", now), ...list("Earlier orders", past));
+  const practice = brain?.practice ? [make("p", { className: "practice", textContent: `Between jobs it ${brain.practice}` })] : [];
+  talk.replaceChildren(...list("Next", next), ...list("Steps, newest first", now), ...list("Earlier orders", past), ...practice);
 }
 function conversation(news) {
   for (const e of news) e.kind === "dropped" ? entries.delete(e.id) : entries.set(e.id, e);
@@ -170,25 +237,27 @@ function show() {
   const [which, word, todo, order] = off ? ["off", silent ? "No link to the computer" : "The arm is switched off", "", ""] : state.status;
   const turn = [...entries.values()].findLast(e => e.kind === "order" && e.began), works = turn && !turn.ended, p = turn?.parts.at(-1);
   const last = works && turn.parts.findLast(p => p.text && !p.thinks && !p.code && !/hands it over/.test(p.text))?.text, offer = which === "you" && state.button;
-  const move = brain?.moves.at(-1), runs = move && !move.ended && (!brain.over || state?.doing != null);
+  const present = brain?.moves.at(-1), runs = present && !present.ended && (!brain.over || state?.doing != null);
+  const move = present?.does ? present : brain?.moves.findLast(m => m.does), thinking = runs && !present.does;  // without words it only sees to its own notes
   const thinks = brain ? brain.works && !runs : works && p && !p.ended && state?.doing == null;
-  const [title, why] = off || ["late", "lost"].includes(which) ? [plain(word), todo]
+  const [title, why] = off || ["late", "lost"].includes(which) ? [cased(word), todo]
     : offer ? ["Waiting for you", "Look at the arm. If nothing is in its way, press the green button. It moves at once."]
     : which === "you" ? ["It asks you something", todo]
     : which === "bumped" ? ["It ran into something", todo]
     : which === "stopped" ? ["Stopped", works || brain ? "Somebody pressed Stop. Nothing moves until you press Go on or write something." : todo]
-    : brain ? runs || brain.works && move?.note ? [`${move.note ? "✕ " : ""}${move.does}`, move.how === "broken" ? "The brain has broken that off." : move.note || move.why] : thinks ? ["Thinking", ""] : [brain.done ? "Done" : brain.over ? "Ended" : "Listening", brain.done ? "" : brain.over ? "The brain isn't running any more." : turn?.answer || "Tell it what to do."]
-    : state.doing != null ? ["Moving", last && short(last) || plain(doing(state.doing || "start"))]
+    : brain ? thinking ? ["Thinking", plain(present.why)] : runs || brain.works && move?.note ? [`${move.note ? "✕ " : ""}${move.does}`, move.how === "broken" ? "The brain has broken that off." : plain(move.note || move.why)] : thinks ? ["Thinking", ""] : [brain.done ? "Done" : brain.over ? "Ended" : "Listening", brain.done ? "" : brain.over ? "The brain isn't running any more." : turn?.answer || "Tell it what to do."]
+    : state.doing != null ? ["Moving", last && short(last) || cased(doing(state.doing || "start"))]
     : thinks ? ["Thinking", last ? "About the next step." : "About how to do that."]
     : works ? ["Working", last || ""] : [turn?.answer.match(/^(Done|Not done)\b/)?.[0] ?? "Ready", turn?.answer.replace(/^(Done|Not done)[:,.]? */, "").replace(/^./, c => c.toUpperCase()) || "Tell it what to do."];
   $("#card").className = `${title === "Not done" ? "stopped" : which} ${state?.doing != null ? "moves" : thinks ? "thinks" : ""}`;
-  $("#asked").textContent = turn && !off ? `“${plain(turn.text)}”` : "";
+  $("#asked").textContent = turn && !off ? `“${cased(turn.text)}”` : "";
   $("#now span").textContent = title;
-  $("#now time").textContent = !turn || off ? "" : brain ? runs ? "for " + secs(state.now + (Date.now() - heardState) / 1000 - move.began) : "" : works ? "for " + secs(state.now + (Date.now() - heardState) / 1000 - turn.began) : `took ${secs(turn.ended - turn.began)}`;
+  $("#now time").textContent = !turn || off ? "" : brain ? runs ? "for " + secs(state.now + (Date.now() - heardState) / 1000 - present.began) : "" : works ? "for " + secs(state.now + (Date.now() - heardState) / 1000 - turn.began) : `took ${secs(turn.ended - turn.began)}`;
   if ($("#why").textContent !== why) $("#why").textContent = why, draw();
   $("#asked").onclick = () => $("#asked").classList.toggle("all");
-  $("#act").textContent = brain ? [runs && brain.reflex?.at(-1)?.[1] === null && "The reflex has the hand", brain.sees && `Sees: ${brain.sees}`, runs && brain.next.length && `Next: ${brain.next[0]}`].filter(Boolean).join("\n") : title === "Moving" && last ? `Right now: ${doing(state.doing || "start")}` : "";
+  $("#act").textContent = brain ? [runs && brain.reflex?.at(-1)?.[1] === null && "The reflex has the hand", runs && !thinking && move.kind && (move.kind === "new" ? "A move it has just made up" : "A move it has learnt before"), brain.sees && `Sees: ${plain(brain.sees)}`, runs && brain.next.length && `Next: ${brain.next[0]}`].filter(Boolean).join("\n") : title === "Moving" && last ? `Right now: ${doing(state.doing || "start")}` : "";
 
+  ideas();
   if (which === "stopped") pressed = 0;
   const deaf = pressed && Date.now() - pressed > 1500 && Date.now() - pressed < 8000 && which !== "stopped";
   const warn = silent ? "STOP can't reach the arm. Pull its 12 V plug if it still moves." : off ? "STOP may not work. Pull its 12 V plug if it still moves."
