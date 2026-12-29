@@ -19,10 +19,14 @@ Only in simulation, the arm is folded and its motors are off. Nothing of this ha
   | Stands a domino up beside another: the other one is knocked over (76852d1) | 3 of 15 | 0 of 15 |
   | Brings a domino from 29 to 35 cm out: it lands where it should (e41632c) | 37 of 45 | 58 of 58 |
   | Takes a domino 3 to 6 cm from one that stands: that one is knocked over (8a54b30) | 4 of 28 | 0 of 28. But it refuses more: it gets 17 of them, before 23 |
+  | Carries a domino away from beside one that stands: that one is knocked over (0b7e5fd) | 8 of 47 | 0 of 47 |
+  | Looks at the desk: something that still stands is gone from the list (f29924a, e103ae8) | 23 of 144 looks | 5 of 144 |
+  | One look with the wrist camera, on 32 real ones of the last run (633c87c) | 0.72 s | 0.48 s, and the same things found |
 
 - [x] **Helpers.** Six orders it had never had, each once alone and once with two more Opus that try ways out in the copies: 2 of 6 done either way. So they are off, and `--helpers 2` turns them on (6d68ceb). [SWARM.md](agent/SWARM.md) has all of it
 - [x] **Opus 5.5 against 5.6.** 5.6 stays. On one desk it took 268 s with five dominoes, 5.5 332 s with four. On another 5.5 wasn't done after 540 s
-- [x] **The harness of yesterday evening against tonight's.** The domino order on the same four simulated desks, cut off after about 560 s: yesterday's got one done, in 302 s. Tonight's got three done, in 271, 285 and 412 s
+- [x] **The harness of yesterday evening against tonight's.** The domino order on ten simulated desks, once each, cut off after about 560 s. On the six desks that I worked on, yesterday's got three done and tonight's five. On four that neither had seen, both got all four.
+  Where both got there they took the same time, 327 and 328 s on average. So it fails less often, but in simulation it isn't faster. Tonight's was the version of 0b7e5fd
 - [x] **What the mind thinks, on the page.** Beside it the copies of the desk, moving, while something is tried out in them (47f94f8)
 - [x] **All recorded runs once more.** Of the evening's 7,916 s, 53 % went into doing something again or undoing it. The largest causes: trying on where nothing came nearer (827 s), the wrist camera's cable that tipped the cup over (746 s), ways that
   only worked in the copy (643 s), and its next step throwing over what already stood (577 s). In the older runs a quarter of the time went into decisions that were wrong by what Opus knew at that moment
@@ -30,6 +34,7 @@ Only in simulation, the arm is folded and its motors are off. Nothing of this ha
 - [x] **README and how the harness works,** as it is now. And the whole harness runs at a simulated desk with one command, without an arm: `agent/simulated.py` (d627b2c)
 
 Also: the copies of the desk take a third of the memory and a short program runs in 0.8 s instead of 2.2, so there can be twelve of them (7a3168d).
+The simulator was too hard on the arm: it charged 0.4 s for planning each move, and its gripper overheated. By the real arm's logs it's 0.07 s (5508437), and the gripper never got above 52 °C (8020643).
 
 **Decisions I made for you**
 
