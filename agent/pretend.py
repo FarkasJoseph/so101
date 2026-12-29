@@ -40,7 +40,7 @@ HERE = Path(__file__).parent
 kinematics.MODEL = light(kinematics.MODEL)
 OFF = 1  # mm: how far off an outline is, each way
 LONE = .08  # how often a domino that stands by itself isn't known for one: 2 of 26 on the real arm since it tells that by drawing it (27 December), and 5 of 11 before
-SEES, ASKS, PLANS = dict(eye=2.2, wrist=.75), .15, .4  # s of the arm's time: for a new picture, for the words asked of it at once, and for working out the way to a place
+SEES, ASKS, PLANS = dict(eye=2.2, wrist=.75), .15, .07  # s of the arm's time: for a new picture, for the words asked of it at once, and for working out the way to a place
 SET = 1.5  # and how far off the cameras are set, for one desk
 ZEROS = [0, 1.5, 1.6, -2.9, 0]  # deg that its joints are off what it takes for straight. With these the desk slopes in its numbers as in the real arm's, and its level hand is 3 mm lower than it reads
 AROUND = json.loads(f.read_text()) if (f := HERE.parent / "calibration" / "around.json").exists() else [[0, 999]]  # see beside()
