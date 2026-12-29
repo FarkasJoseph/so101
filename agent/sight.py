@@ -599,7 +599,7 @@ class Sight:
         """How high what the camera sees there is (mm over the desk). The bare desk tells how to read the network, which also takes it for a little bent.
         If the network doesn't even see how that slopes away, it hasn't understood the picture, and everything counts as flat."""
         desk, x, y = self.bare & self.inside, self.x / 300, self.y / 300
-        if np.corrcoef(near[desk], 1 / self.ahead[desk])[0, 1] < .7:
+        if not np.corrcoef(near[desk], 1 / self.ahead[desk])[0, 1] >= .7:  # nor is there anything to go by in the dark
             return np.zeros(SHAPE)
         high = (1 if self.sim else READS) * self.eye.at[2] * (1 - 1 / self.ahead / np.polyval(np.polyfit(near[desk], 1 / self.ahead[desk], 1), near))
         bend = np.stack([x ** 0, x, y, x * x, x * y, y * y], -1)
