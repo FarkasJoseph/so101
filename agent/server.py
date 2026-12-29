@@ -895,7 +895,7 @@ class Robot:
         """grip: the jaws are about to close. Only then it matters how warm the gripper is: it may still go and look, and it has to get clear of what it has just let go of."""
         hot, C = max([t for t in self.bus.sync_read("Present_Temperature", num_retry=3).items() if grip or t[0] != "gripper"], key=lambda t: t[1])
         if C >= HOT:
-            raise Refused(f"the {hot} servo is at {C} C: give it a few minutes")
+            raise Refused(f"the {hot} servo is at {C} C. This goes on below {HOT}, and it cools by about 1 C in 40 s" + ". What needs no grip can be done now" * (hot == "gripper"))
 
     def aim(self, move, *points, shapes=(), then=""):
         """Shows on the page what it is going for, and with --ask waits until somebody lets it. then: see begin()."""

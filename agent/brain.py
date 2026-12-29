@@ -381,7 +381,7 @@ class Brain:
             await self.ask()
         while not self.over:
             try:
-                await asyncio.wait_for(self.news.wait(), EVERY)
+                await asyncio.wait_for(self.news.wait(), 6 * EVERY if self.now.startswith("wait(") else EVERY)
             except TimeoutError:
                 if not self.now or not self.next:  # there it wants to see how that ends, and then it should be free at once
                     continue
