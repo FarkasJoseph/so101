@@ -111,6 +111,12 @@ def covers(eye, places, long, wide, high):
     return [cv2.convexHull(c) for c in np.float32(eye.pixel(np.stack(corners, -1)))]
 
 
+def shows(eye, place, *box):
+    """How much of a box that rests there is in the picture, 0 to 1."""
+    shape, = covers(eye, [place], *box)
+    return cv2.intersectConvexConvex(shape, np.float32([(0, 0), (eye.size[0], 0), eye.size, (0, eye.size[1])]))[0] / max(cv2.contourArea(shape), 1)
+
+
 def seen(t, eye):
     """The part of a picture from there (pixels) that something on the list covers, or None if it isn't in front of that camera."""
     if (np.array([t["x"], t["y"], 0]) - eye.at) @ eye.R[:, 2] < 100:
@@ -380,12 +386,21 @@ class Desk:
         def went(t, f):
             """The only one of its kind that it knew, and it isn't where it lay any more: so it has been moved."""
             return f["name"] == t["name"] and sum(o["name"] == t["name"] for o in known.values()) == 1 and bare([(t["x"], t["y"])])[0]
-        for _, far, n, i in sorted((bool(t.get("stands")) != bool(f.get("stands")), (apart(t, f) + 30 * (t["name"] != f["name"])) * (1 if t.get("by_hand") else 3), n, i)
-                                   for n, t in known.items() for i, f in enumerate(found) if (f.get("stands") or not t.get("stands")) and f.get("foot") == t.get("foot")):
-            far /= 1 if known[n].get("by_hand") else 3  # what a look has shown before is at most some mm off, what the hand has just set down up to 2 cm
-            if n not in same and i not in same.values() and (far < NEAR or went(known[n], found[i])):
+
+        def far(t, f):
+            """How far f is from where t was, or infinity if it can't be that one."""
+            if f.get("stands") or not t.get("stands"):
+                return apart(t, f)
+            off = np.inf if f.get("lies") or not f.get("end") else np.hypot(f["end"][0] - t["x"], f["end"][1] - t["y"])  # as if it stood: from there that can't be told, or only a part of it shows
+            return off if off < NEAR / 2 else np.inf
+        for _, off, n, i in sorted((bool(t.get("stands")) != bool(f.get("stands")), (far(t, f) + 30 * (t["name"] != f["name"])) * (1 if t.get("by_hand") else 3), n, i)
+                                   for n, t in known.items() for i, f in enumerate(found) if f.get("foot") == t.get("foot")):
+            off /= 1 if known[n].get("by_hand") else 3  # what a look has shown before is at most some mm off, what the hand has just set down up to 2 cm
+            if n not in same and i not in same.values() and (off < NEAR or off < np.inf and went(known[n], found[i])):
                 same[n] = i
         for n, i in same.items():
+            if known[n].get("stands") and not found[i].get("stands"):
+                continue  # so it is still there, and that look says nothing better about it
             if known[n].get("well") and not found[i].get("well") and apart(known[n], found[i]) < NEAR / 2:
                 continue  # it has been seen better, and nothing has come near it since
             if found[i]["whole"] or not known[n]["whole"]:
@@ -420,8 +435,11 @@ class Desk:
         flat, end = ways["flat"][0], ways["end"][0]
         out = dict(end=ways["end"][1:], seen={k: f[k] for k in ("x", "y", "turn", "long", "wide", "high")})
         expected = any(t.get("stands") and np.hypot(t["x"] - out["end"][0], t["y"] - out["end"][1]) < NEAR for t in self.things.values())
-        if not f["whole"] and not (expected and f.get("size") and max(end, flat) > .8 and abs(end - flat) > CLEAR):  # else it can be told all the same whether what shall stand there does
-            return out
+        if not f["whole"]:  # it can be told all the same whether what shall stand there does, if most of it is in the picture
+            high, wide, long = sorted(f.get("size") or (0, 0, 0))
+            way, box = ("end", (wide, high, long)) if end > flat else ("flat", (long, wide, high))
+            if not (expected and long and max(end, flat) > .8 and abs(end - flat) > CLEAR and shows(eye, ways[way][1:], *box) > .75):
+                return out
         out["whole"] = True
         if not f.get("size"):
             return out | erect(f, eye)
