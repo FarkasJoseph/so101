@@ -103,6 +103,14 @@ def moves_of(folder):
     return ours
 
 
+def looking():
+    """Whether the real arm stands there and looks, see quiet() in server.py. If its server has ended in the middle of that, the file stays."""
+    try:
+        return time.time() - (Path(__file__).parent / "logs" / "looking").stat().st_mtime < 4
+    except OSError:
+        return False
+
+
 class Twin:
     def __init__(self, state):
         """state: what the server's belief() says. inside: what the cup holds, if that is something else than most of the desk's things. For learn.py also off: by how much the list
@@ -135,6 +143,14 @@ class Twin:
         self.context = pretend.robot_at(lambda rng: things, 0, self.log.name, left=110, moves=self.moves and moves_of(self.moves))
         self.robot = r = self.context.__enter__()
         self.bus, self.kin = r.bus, r.hands.kin
+        step = self.bus.clock.run
+
+        def run(dt):
+            self.ticks = getattr(self, "ticks", 0) + 1
+            while self.ticks % 10 == 0 and looking():
+                time.sleep(.01)
+            step(dt)
+        self.bus.clock.run = run
         self.eye = eyes.Eye(table.calibrated()[0], [0, 0, 0], r.eye.size)  # the camera above the desk as it really stands in the copy. r.eye is what the arm makes of it, see there()
         self.kin.lo[0], self.kin.hi[0], self.kin.lo[4], self.kin.hi[4] = -110, 65, -135, 50
         self.truth = {n: t for n, t in state["things"].items()}

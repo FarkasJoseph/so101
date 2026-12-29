@@ -129,10 +129,13 @@ class Policy(Driver):
             raise Refused("policy: it has to hold the block already" if ask == "stand" else "it is holding something: put that down first")
         past, first, left, rests, began = deque([demo.goal(hands)] * 4, maxlen=4), None, None, 0, bench.pitch(kin, demo.state(hands))
         sent = deque([past[-1][:5]], maxlen=HZ // 5)
-        for _ in range(lessons.MOST[ask] // lessons.AGAIN):
+        for k in range(lessons.MOST[ask] // lessons.AGAIN):
             now = demo.state(hands)
             tip = kin.fk(now[:5])[0].copy()
             if lessons.over(ask, now, past[-1], tip, left):
+                break
+            if ask == "grip" and k > 12 and not hands.grip.closed:  # of 104 good grips on the real arm all had begun to close by then
+                say("policy: it hesitates")
                 break
             first = tip if first is None else first
             if np.linalg.norm(tip - first) > STRAYS[0] or abs(bench.pitch(kin, now) - began) > STRAYS[1]:

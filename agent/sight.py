@@ -209,7 +209,7 @@ class Sight:
         def busy():
             x, until = torch.rand(2048, 2048, device="cuda", dtype=torch.float16), time.monotonic() + 1.5
             with torch.inference_mode():
-                while time.monotonic() < until and not self.looking.locked():
+                while time.monotonic() < until and not self.looking.locked() and self.im is not None:  # look() has none until it is through
                     (x @ x).sum().item()
         if torch.cuda.is_available():
             threading.Thread(target=busy, daemon=True).start()
@@ -229,7 +229,7 @@ class Sight:
         for o in self.every():  # the camera sees right through a clear cup
             if o["name"] and o["sure"] > SURE and self.size(o["name"]):
                 self.high[o["seen"]] = np.maximum(self.high[o["seen"]], min(self.size(o["name"])))
-        self.im = im
+        self.im, self.again = im, (im, self.known, self.single, self.spoken)  # all_round() mostly asks about the same picture next
         return True
 
     def steady(self, im):

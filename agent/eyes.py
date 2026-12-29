@@ -214,6 +214,8 @@ def settled(views, near, shape, round_=False):
         """How well its outline and its lines fit at these places, turned like that."""
         lines, sure = shape(turn), 0
         pixels = eye.pixel(np.concatenate(lines)[None] + np.c_[at, level(eye.desk, at[:, 0], at[:, 1])][:, None])
+        if not np.isfinite(pixels).all():  # that is beside the camera's lens
+            return np.zeros(len(at))
         around = cv2.convexHull(np.float32(pixels[len(at) // 2]), returnPoints=False)[:, 0]
         ends = np.cumsum([len(line) for line in lines])
         for points, much in [(around, 1), *((np.arange(end - len(line), end), .6) for line, end in zip(lines, ends))]:

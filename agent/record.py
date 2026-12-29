@@ -230,11 +230,16 @@ class Desk:
             return of
         ways = "lies", "up", "down"
         turns = [at[2] + off for off in range(-45, 46, 15)] if told and was == "lies" else range(-180, 180, 15)  # its foot and its open end look alike, and somebody has said which is which
-        fits = plain.fits(views, [(lines(how), turns if how == "lies" else (0,), at if how != "lies" or was == "lies" else None) for how in ways], at[:2], reach)
+        shapes = [(lines(how), turns if how == "lies" else (0,), at if how != "lies" or was == "lies" else None) for how in ways]
+        fits = plain.fits(views, shapes, at[:2], reach)
         found = [(got[0] + more * (how == was), how, got) for how, got in zip(ways, fits) if got and got[0] > 0]
         if not found:
             return False
-        _, how, (_, x, y, way) = max(found)
+        _, how, (sure, x, y, way) = max(found)
+        if sure < CLEAR and (how != was or how == "up"):  # with others around it one shape fits about as badly as the next. And of one that stands its rim says better where
+            return False
+        if how != was and how != max((got[0] if got else -1, way) for got, way in zip(plain.fits(views[:1], shapes, at[:2], reach), ways))[1]:  # what stands behind it for the camera at the side made one that stands look as if it didn't
+            return False
         if how != was or how == "lies":
             rested(t, (way + 180) % 360 - 180 if how == "lies" else "down" if how == "down" else None)
         t.update(x=x, y=y)
