@@ -32,7 +32,7 @@ from pathlib import Path
 import numpy as np
 from mcp.client import Client
 
-from brain import LOG, Imagination, Mind, answer_in, shaken
+from brain import LOG, Imagination, Mind, answer_in, in_words, shaken
 from record import Known
 
 HERE = Path(__file__).parent
@@ -40,6 +40,7 @@ DESKS = 24  # imagined ones for each try of a move
 GOOD = .75  # of them where it has to work, to be kept
 DONE = .35  # the same for what the arm has done already: the copy knows what can be reached, but is often wrong about what holds
 ROUNDS = 6  # so often it is written, and twice as often as long as that makes it better
+IDEAS = 10  # so often it can imagine up to six ways before it writes a move, or writes it anew
 TURN = 8035  # a port that only one of these has at a time, so that they come one after the other
 SIZES = .5, 1.5  # times as large as what it was made for
 RULES = """- It works for every thing for which that can work, wherever it is and however large. So it takes places and sizes from numbered(n) and from what the hand feels, and works out heights and openings from them. No number from today's desk stands in it. What has proved itself on the arm stays: the order of things, how the hand gets away, how much room it leaves.
@@ -74,6 +75,13 @@ Write it as one function. Think about what the hand can reach, and what else cou
 """ + RULES + """
 Answer with one line of JSON and nothing else: {{"code": "def ...", "from": [0, 1], "call": "turn_over(2)"}}
 from: which of these desks it is for, as many as you can. The jaws are empty there. call: what does it there: other moves first, if it takes any to bring the thing to where the new one can begin, and then the new one."""
+FIRST = """
+If you don't know yet how that can be done, or no longer believe in your way, find out first. Then answer with {"imagine": [[3, "..."], ...]} instead: up to six programs, each whole in itself, with the number of the desk above that it begins with. You hear what came of each, with pictures. Make them as different from each other as they can be: another place to hold the thing, pushing, rolling or turning it before it is held, holding it by what is strong in it, letting the desk or another thing help. What a move of yours does already it can do there too."""
+DREAMT = """This came of them, with the sheets of six pictures in the same order:
+{}
+
+Go on like that, with what came nearest or with other ways, or write the move once you know how. Answer with one line of JSON as before, with "imagine" or with "code"."""
+OTHER = """That was one way, and there is all the time. So don't leave it at that: which ways have nothing in common with it? Answer with {"imagine": [[3, "..."], ...]}, six of them. Only if you have gone through a dozen, and none gets anywhere, {"code": ""}."""
 CAME = """{name}() has been tried on {many} imagined desks. It did what it gives on {good} of them.{why}
 {table}
 {sheets}
@@ -253,21 +261,37 @@ def learn(ask, imagine, programs, sources, note=print, wish=""):
     own = "\n".join(source for source in sources.values() if "gives:" in source)
     told = f"{written(programs)}\n\n".lstrip() + "\n".join(f"{i}. {program}\n   The desk then: " + "; ".join(f"{n}: {t['name']}, {'stands' if t.get('stands') else 'open' if t.get('open') else 'lies'} at ({t['x']:.0f}, {t['y']:.0f})" for n, t in belief["things"].items())
                      + (f". In the jaws: {belief['held'][0]['name']}" if belief["held"] else "") for i, (program, belief, *_) in enumerate(programs))
-    said, best = answer_in(ask((WISH if wish else WRITE).format(told=told, many=DESKS, wish=wish, own=own and OWN.format(own)), ())) or {}, None
+    ideas = pushed = 0
+
+    def answer(text, pictures=()):
+        """What the mind answers once it has imagined all that it wants to know before."""
+        nonlocal ideas
+        said = answer_in(ask(text, pictures)) or {}
+        while not said.get("code") and ideas < IDEAS and (tries := [t for t in said.get("imagine") or [] if isinstance(t, list) and len(t) == 2 and t[0] in range(len(programs))][:6]):
+            ideas += 1
+            with ThreadPoolExecutor(3) as pool:
+                came = [*pool.map(lambda t: imagine(programs[t[0]][1], t[1]), tries)]
+            note(f"has imagined {len(tries)} ways")
+            said = answer_in(ask(DREAMT.format("\n\n".join(f"{k + 1}. {in_words(one)}" for k, one in enumerate(came))), [types.SimpleNamespace(mime_type="image/jpeg", data=one["sheet"]) for one in came if one.get("sheet")])) or {}
+        return said
+    said, best = answer((WISH if wish else WRITE).format(told=told, many=DESKS, wish=wish, own=own and OWN.format(own)) + FIRST), None
     better = 0
     for again in range(2 * ROUNDS):
         if again >= ROUNDS and again > better + 2:
             break
         code, at, done = said.get("code") or "", said.get("from"), not wish and said.get("proved", True)
         if not code:
-            break
+            if not again or pushed:  # there was nothing to learn, or it has looked for other ways already
+                break
+            pushed, said = True, answer(OTHER)
+            continue
         try:
             name, (needs, gives) = (skill := ast.parse(code).body[-1]).name, promises(ast.get_docstring(skill))
             beliefs = [programs[k][1] for k in (at if isinstance(at, list) else [at])]
             if not needs or not gives or not beliefs or any(belief["held"] for belief in beliefs) or name not in said["call"]:
                 raise ValueError("it needs a docstring with needs: and gives:, a desk with empty jaws, and a call of it")
         except Exception as no:
-            said = answer_in(ask(f"That can't be tried: {no!r}. The same line of JSON again, put right.", ())) or {}
+            said = answer(f"That can't be tried: {no!r}. The same line of JSON again, put right.")
             continue
         began, seen = time.time(), practise(imagine, code, said["call"], beliefs, DESKS // 4, 100 * again)
         if any(r["ok"] for r in seen):  # else it is told of these at once
@@ -281,9 +305,9 @@ def learn(ask, imagine, programs, sources, note=print, wish=""):
         if fits:
             break
         bad = sorted((r for r in seen if r["ok"] is False and r.get("sheet")), key=lambda r: r["story"][-1:])[::max(1, (len(met) - good) // 3)][:3]
-        said = answer_in(ask(CAME.format(name=name, many=len(seen), good=good, why=f" But on {idle} what it gives was so already before it began, so that says nothing: give something that only the move brings about." * bool(idle), least=round(GOOD * DESKS), table="\n".join(row(r) for r in seen),
+        said = answer(CAME.format(name=name, many=len(seen), good=good, why=f" But on {idle} what it gives was so already before it began, so that says nothing: give something that only the move brings about." * bool(idle), least=round(GOOD * DESKS), table="\n".join(row(r) for r in seen),
                                          sheets="The sheets show, from the side, how it went on " + "; ".join(row(r)[:60] for r in bad) + "." if bad else ""),
-                             [types.SimpleNamespace(mime_type="image/jpeg", data=r["sheet"]) for r in bad])) or {}
+                             [types.SimpleNamespace(mime_type="image/jpeg", data=r["sheet"]) for r in bad])
     if best and best[1] >= (DONE if done else GOOD) * best[2]:
         return best
 

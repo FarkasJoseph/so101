@@ -212,6 +212,11 @@ def shaken(belief, rng):
     return belief | dict(off={n: rng.normal(0, (4, 4, 1.5)).tolist() for n in belief["things"]}, smooth=float(rng.uniform(.6, 1.3)), heavy=float(rng.uniform(.6, 1.8)))
 
 
+def in_words(came):
+    """What has come of a program in the imagination."""
+    return came.get("error") or "\n".join([*came["story"], "At the end:", *came["ends"], *[f"How hard a finger pressed on things at worst: {came['pressed']}"] * bool(came["pressed"]), f"It said: {came['said'][-600:] or 'nothing'}"])
+
+
 def otherwise(came, more):
     """In words, how a program ended in more copies of the desk, against the first one."""
     lines, first = [], dict(line.split(": ", 1) for line in came["ends"])
@@ -451,7 +456,7 @@ class Brain:
     async def through(self, which, program, desk):
         """Goes through a program in a copy of the desk. Returns what came of it, also in words."""
         began, came = time.time(), await asyncio.wrap_future(self.imagination.run(desk, program))
-        words = came.get("error") or "\n".join([*came["story"], "At the end:", *came["ends"], *[f"How hard a finger pressed on things at worst: {came['pressed']}"] * bool(came.get("pressed")), f"It said: {came['said'][-600:] or 'nothing'}"])
+        words = in_words(came)
         if which:
             self.note("dream", which=which, took=f"{time.time() - began:.1f} s", came=(line := " / ".join(words.splitlines()))[:700] + line[700:][-300:])
         return came, words
