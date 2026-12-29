@@ -43,6 +43,7 @@ EVERY = 5  # s: while a move takes longer than that and nothing else happens, it
 SETTLES = .9  # s after the jaws have moved, until one sees what has come of it
 COPIES = 6  # of the desk that can be at a program at once. Each takes 0.6 GB
 SHAKEN = 3  # more copies that it goes through each program in, with all of the desk a little otherwise
+LOOKS = "see(", "name(", "snap(", "print("  # moves that change nothing on the desk
 MOST = 500  # pictures that one conversation can hold. After that it starts a new one, with the story so far in words
 LOG = HERE / "logs" / "brain.jsonl"
 KNOWN = HERE.parent / "calibration" / "desk.txt"
@@ -178,8 +179,8 @@ class Imagination:
         return subprocess.Popen([sys.executable, str(HERE / "twin.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
                                 env=os.environ | dict(CUDA_VISIBLE_DEVICES="", PYTHONUTF8="1", OPENBLAS_NUM_THREADS="1"), creationflags=getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
 
-    def run(self, belief, program, later=False):
-        """What will come of that program, once one of them is free: {story, ends, said, sheet} or {error}. later: all others come first."""
+    def run(self, belief, program, later=0):
+        """What will come of that program, once one of them is free: {story, ends, said, sheet} or {error}. later: all that isn't so late comes first."""
         self.jobs.put((later, next(self.n), json.dumps(belief | dict(program=program)), came := Future()))
         return came
 
@@ -278,6 +279,7 @@ class Brain:
         self.arm, self.wake, self.mind, self.stay, self.aloud, self.began = arm, wake, wake(), stay, aloud, time.time()
         self.imagination, self.dreams, self.dreamt = Imagination(), set(), set()  # what it is imagining right now, and all programs that it has imagined
         self.ahead = None  # a task: how things will be once the present move is over
+        self.playing, self.played, self.warned = None, None, set()  # a task: the copy goes on with the rest of the plan. Which plan that is, and of which of its moves the mind has heard already that they go wrong there
         self.written, self.doubts = {}, []  # {name: source} of what these have defined and the arm doesn't know yet. And (program, what is being found out about how sure it is)
         self.story, self.told, self.sheets = [], 0, []  # all that has happened, in words, how much of that the mind has been told, and the pictures of what it hasn't
         self.now, self.since, self.next, self.instead = "", time.time(), [], []  # what the arm is at, since when, what comes then, and what if that fails: (move, why)
@@ -448,14 +450,39 @@ class Brain:
             self.note("stop", why=said["see"])
             self.enough = True
             await self.arm.call_tool("enough", {})
+        self.play_on()
+
+    def play_on(self):
+        """The copy goes on with the rest of the plan, while the arm is still at the first step of it."""
+        if (plan := (len(self.begun), *(move for move, _ in self.next))) == self.played:
+            return
+        if self.playing:
+            self.playing.cancel()
+        self.played, self.playing = plan, asyncio.create_task(self.play(plan[1:], self.ahead)) if self.ahead and self.next else None
+
+    async def play(self, moves, ahead):
+        desk = await asyncio.shield(ahead)
+        for k, move in enumerate(moves, 2):
+            if not desk:
+                return
+            if move.startswith(LOOKS):
+                continue
+            came, words = await self.through(f"step {k} of the plan", move, desk | dict(defined=desk["defined"] | self.written), later=1)
+            if "error" in came:
+                return
+            if "ended there" in came["said"] and move not in self.warned:
+                self.warned.add(move)
+                self.tell(f"The copy has played your plan on, from how things will be then. Step {k} goes wrong there, {move.splitlines()[-1]}:\n{words}\nThe arm isn't there yet, so there is time to do that another way.\nThe sheet of six pictures of that is among the first pictures.",
+                          [types.SimpleNamespace(mime_type="image/jpeg", data=came["sheet"])])
+            desk = None if "ended there" in came["said"] else came["after"]
 
     def keep(self, *programs):
         """What the mind has once defined stays, also if the arm never gets to that program. A move of the arm's own is only altered by change()."""
         self.written = self.written | {name: code for program in programs for name, code in definitions(program).items() if f"\n{name}(" not in f"\n{self.moves}"}
 
-    async def through(self, which, program, desk):
+    async def through(self, which, program, desk, later=0):
         """Goes through a program in a copy of the desk. Returns what came of it, also in words."""
-        began, came = time.time(), await asyncio.wrap_future(self.imagination.run(desk, program))
+        began, came = time.time(), await asyncio.wrap_future(self.imagination.run(desk, program, later))
         words = in_words(came)
         if which:
             self.note("dream", which=which, took=f"{time.time() - began:.1f} s", came=(line := " / ".join(words.splitlines()))[:700] + line[700:][-300:])
@@ -503,7 +530,7 @@ class Brain:
             good += [one for one in new if "error" not in one[3] and "ended there" not in one[3]["said"]]
         if not good:
             return
-        runs = [[self.imagination.run(shaken(desk, np.random.default_rng(k)), program, later=True) for k in range(SHAKEN)] for _, program, desk, _, _ in good]
+        runs = [[self.imagination.run(shaken(desk, np.random.default_rng(k)), program, later=2) for k in range(SHAKEN)] for _, program, desk, _, _ in good]
         self.doubts = [(program, run) for (_, program, *_), three in zip(good, runs) for run in three]
         more = [await asyncio.gather(*map(asyncio.wrap_future, three), return_exceptions=True) for three in runs]
         sure = [f"{which}: {otherwise(came, some)}" for (which, _, _, came, _), three in zip(good, more) if (some := [m for m in three if isinstance(m, dict) and "ends" in m])]
@@ -576,7 +603,8 @@ class Brain:
         self.note("move", move=move.replace("\n", " / "), why=why)
         self.tell(f"The arm begins {move}")
         own = len(move) > 60 and any(small in move for small in ("reach(", "jaws(", "stroke(")) or any(f"{name}(" in move for name in belief["defined"])
-        self.ahead = ahead = None if move.startswith(("see(", "name(", "snap(", "print(")) else asyncio.create_task(self.foresee(move, belief, own and move not in self.dreamt))
+        self.ahead = ahead = None if move.startswith(LOOKS) else asyncio.create_task(self.foresee(move, belief, own and move not in self.dreamt))
+        self.play_on()
         known, self.written = self.written, {}
         text, *own = (await self.arm.call_tool("act", dict(program=move, known=known))).content[:-1]  # the last one is of the desk, and it gets a newer one
         said = text.text

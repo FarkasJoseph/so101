@@ -11,7 +11,7 @@ import contextlib
 import gc
 import io
 import json
-import re
+import shutil
 import sys
 import tempfile
 import time
@@ -112,6 +112,9 @@ class Twin:
         r.names.wake, r.names.by_hand = lambda: None, lambda *a: None
         r.desk.went.extend(state.get("went", []))
         r.defined, r.worked_out = dict(state.get("defined", {})), dict(state.get("known", {}))
+        self.moves = state.get("moves")  # where the arm keeps what it has learnt
+        if self.moves:
+            shutil.copytree(self.moves, r.moves, dirs_exist_ok=True)
         for name, code in state.get("skill", {}).items():
             (r.moves / f"{name}.py").write_text(code, "utf-8")
         m, d = self.bus.m, self.bus.d
@@ -365,7 +368,7 @@ class Twin:
         self.bus.watch = None
         said, told = [s for s in r.said], self.story(began)
         self.survey()  # or the list wouldn't know what the program has pushed
-        return dict(after=json.loads(r.belief()) | dict(bare=self.free), said="\n".join(said)[-3000:], trials=r.trials, story=told[0], ends=self.end(), pressed=self.hard(), poses={n: [self.listed(p, abs(R[2, 0]) > .9 and not self.cup(n)), R.tolist()] for n in self.names for p, R in [self.pose(n)]}, took=round(self.bus.t - began, 1)), self.sheet(began, told[1])
+        return dict(after=json.loads(r.belief()) | dict(bare=self.free, moves=self.moves), said="\n".join(said)[-3000:], trials=r.trials, story=told[0], ends=self.end(), pressed=self.hard(), poses={n: [self.listed(p, abs(R[2, 0]) > .9 and not self.cup(n)), R.tolist()] for n in self.names for p, R in [self.pose(n)]}, took=round(self.bus.t - began, 1)), self.sheet(began, told[1])
 
     def story(self, began):
         """What happened to each thing, and at which moments that was."""

@@ -636,7 +636,7 @@ class Robot:
         small = {k: v for k, v in self.worked_out.items() if len(repr(v)) < 20000}
         bare = getattr(self.names, "bare", None)
         return json.dumps(dict(things={n: made(t) for n, t in [*self.desk.things.items()]}, held=[made(t) for t in self.desk.held], joints=[heard[j] for j in arm.ARM], wide=self.hands.wide if self.hands.held else 40,
-                               n=self.desk.n, went=[*self.desk.went], defined=self.defined, known=small, bare=bare is not None and base64.b64encode(zlib.compress(np.packbits(bare).tobytes())).decode()), default=lambda v: v.tolist() if hasattr(v, "tolist") else str(v))
+                               n=self.desk.n, went=[*self.desk.went], moves=str(self.moves), defined=self.defined, known=small, bare=bare is not None and base64.b64encode(zlib.compress(np.packbits(bare).tobytes())).decode()), default=lambda v: v.tolist() if hasattr(v, "tolist") else str(v))
 
     def shaped(self, name, parts):
         """Keeps what a thing of that name is made of, for other days too."""
@@ -2018,7 +2018,7 @@ def serve(robot, pool):
             anew = lambda f: ast.parse(file.read_text("utf-8")).body[-1] if (file := robot.moves / f"{f.name}.py").exists() else f
             built_in = "\n".join(f"{f.name}({ast.unparse(f.args)}): {ast.get_docstring(f)}" for f in ast.parse((HERE / "acts.py").read_text("utf-8")).body
                                  if isinstance(f, ast.FunctionDef) and ast.get_docstring(f) for f in [anew(f)])
-            return built_in + (f"\nAnd these you have worked out yourself on other days, and practised in your imagination:\n{own}" if (own := learn.moves(robot.moves, practised)) else "")
+            return built_in + (f"\nAnd these you have worked out yourself on other days, and practised in your imagination. why, also and fails are what you have found out then, so that you can use one for something it wasn't made for, or a piece of it:\n{own}" if (own := learn.moves(robot.moves, practised)) else "")
 
         @mcp.tool()
         async def sources():
