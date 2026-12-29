@@ -1468,12 +1468,17 @@ class Robot:
             self.save_eye()
 
     def standing(self):
-        """What the hand could knock over, for Hands.knocks()."""
-        things = {n: block(t, self.hands.high(t["x"], t["y"])) for n, t in [*self.desk.things.items()] if t.get("open") or t.get("stands")}
-        if not self.desk.held or not self.hands.held:
-            return things, None
-        t = self.desk.held[0]
-        return things, ((t["wide"], t["long"]) if abs(t["rel"] % 180 - 90) < 45 else (t["long"], t["wide"])) + (t["high"], t["off"][1])
+        """What the hand could knock over, for Hands.knocks(), and how large that is what it holds."""
+        now = [*self.desk.things.items()]
+        things = {n: block(t, self.hands.high(t["x"], t["y"])) for n, t in now if (t.get("open") or t.get("stands")) and not t.get("inhand")}
+        if self.hands.held and self.desk.held:
+            t = self.desk.held[0]
+            return things, ((t["wide"], t["long"]) if abs(t["rel"] % 180 - 90) < 45 else (t["long"], t["wide"])) + (t["high"], t["off"][1])
+        for _, t in now if self.hands.held else ():  # a move is still at it, and says only at its end that it holds something
+            if t.get("inhand") and not any(t.get(k) for k in ("open", "tipped", "hollow")):
+                at, turn = t["inhand"]
+                return things, (*np.abs(turn) @ (t["long"], t["wide"], t["high"]), at[1])
+        return things, None
 
     def passes(self, q):
         """Ten times a second as the arm moves: what the hand, or what it holds, comes within 1 cm of may lie elsewhere from then on, and so may what touches that. A look has to show it again."""

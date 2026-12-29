@@ -459,12 +459,13 @@ class Hands:
         things, load = self.standing()
         if not things:
             return None
-        poses = [rows[0], *[p for a, b in zip(rows, rows[1:]) for p in np.linspace(a, b, int(np.abs(np.subtract(b, a)).max() / 3) + 2)[1:]]]
-        near, wide = [], max(0, self.width())
-        for q in poses:
-            near.append(self.around.near(q, wide, [(*t[:6], t[6] + SAGS, t[7]) for t in things.values()], load))
-        near = np.array(near)
+        near = self.apart(rows, max(0, self.width()), things, load)
         return next((n for n, bad in zip(things, (near < np.minimum(np.minimum(near[0], near[-1]), 3) - 3).any(0)) if bad), None)
+
+    def apart(self, rows, wide, things, load):
+        """How near the hand comes to each of these things (mm, up to 50), at many places from one of these poses to the next. wide, load: see Around.near()."""
+        poses = [rows[0], *[p for a, b in zip(rows, rows[1:]) for p in np.linspace(a, b, int(np.abs(np.subtract(b, a)).max() / 3) + 2)[1:]]]
+        return np.array([self.around.near(q, wide, [(*t[:6], t[6] + SAGS, t[7]) for t in things.values()], load) for q in poses])
 
     def in_the_way(self, rows):
         """What the arm itself would run into from one of these poses to the next, if anything. Where it is already, it may leave."""

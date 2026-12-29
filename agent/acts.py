@@ -736,17 +736,25 @@ def aimed(x, y, tilt=90, lies=False):  # where the hand has to think that it is 
     return plan.aimed(x, y, tilt, lies, desk.astray())
 
 
-def way_in(x, y, lean, wide):  # from how far beside it, seen from the base (deg), the level hand can swing in there with what it holds. Found before it takes anything
+def way_in(x, y, lean, wide, load=None):  # from how far beside it, seen from the base (deg), the level hand can swing in there with what it will hold. Found before it takes anything. load: see Hands.standing()
     from hands import Refused
-    far, way = np.hypot(x, y), bearing(x, y)
+    far, way, room = np.hypot(x, y), bearing(x, y), {}
     for off in (-15, 15, -10, 10, -5, 5, 0):
         try:
             over, beside, there = [hands.pose(np.array(pol(r, way + off * k, 0)[:2]), z, tilt, -90, wide) for r, k, z, tilt in ((200, 1, 130, 0), (far, 1, 110, 90 + lean), (far, 0, 110, 90 + lean))]
-            hands.path(over, beside), hands.path(beside, there)
-            return off
+            rows = [over, *hands.path(over, beside), *hands.path(beside, there)]
         except Refused as no:
             why = no
-    raise RuntimeError(f"the level hand can't get in there from any side: {why}")
+            continue
+        if not (things := hands.standing()[0]):
+            return off
+        near = hands.apart(rows, wide, things, load)
+        room[off] = near.min()
+        if room[off] > min(20, near[-1].min() - 2):  # they are up to 15 mm from where the list has them. At its place it may have to be nearer to one
+            return off
+    if not room or max(room.values()) < 0:
+        raise RuntimeError(f"the level hand can't get in there from any side: {'it would knock something over' if room else why}")
+    return max(room, key=room.get)
 
 
 def stand(n, x, y, lean=0, careful=False):
@@ -780,7 +788,7 @@ def stand(n, x, y, lean=0, careful=False):
     lying = {k: (o["x"], o["y"], hands.high(o["x"], o["y"]), o["turn"], o["long"], o["wide"], o["high"], False) for k, o in desk.things.items() if k != n and not o.get("stands") and not o.get("open")}
     if under := [k for k, near in zip(lying, hands.around.near(q, t["wide"] + 15, lying.values(), None)) if near < -2]:  # what it only brushes far behind doesn't hold its foot off the desk
         raise No(f"the level hand would come down on number {under[0]} there: that has to go elsewhere first", by=under[0])
-    swing = way_in(*aimed(x, y), lean, t["wide"])
+    swing = way_in(*aimed(x, y), lean, t["wide"], (t["wide"], t["long"], t["high"], min(0, t["long"] / 2 - 41.5)))
     by_cup = any(o.get("open") and np.hypot(o["x"] - t["x"], o["y"] - t["y"]) < o["wide"] / 2 + 50 for o in desk.things.values())  # a finger would come down on its rim
     out = np.array(pol(1, bearing(t["x"], t["y"]), 0)[:2])
     a = np.radians(t["turn"])
