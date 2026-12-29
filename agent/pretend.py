@@ -118,8 +118,8 @@ class Robot(server.Robot):
 def beside(self, q):
     """Hands.hits(), told what stands around the desk as the real arm's server is: calibration/around.json says how far out it may go which way, [[deg, mm], ...]."""
     x, y, _ = self.kin.fk(q)[0]
-    if np.hypot(x, y) > np.interp(np.degrees(np.arctan2(y, x)), *np.transpose(AROUND)):
-        return "something stands there, so it would run into that"
+    if np.hypot(x, y) > (free := np.interp(way := np.degrees(np.arctan2(y, x)), *np.transpose(AROUND))):
+        return f"it would run into what stands around the desk: towards {way:.0f} deg that is free for {free:.0f} mm from the base"
     return type(self).hits(self, q)
 
 
@@ -208,9 +208,9 @@ def calibrate(robot, bent, rng):
 
 
 @contextlib.contextmanager
-def robot_at(things, seed, log, left=42):
+def robot_at(things, seed, log, left=42, moves=None):
     """The simulated arm at a desk where these things lie about. things(): what they are. Both of its cameras and its joints are a mm or two off, another way at each desk,
-    or a skill would learn to make up for that."""
+    or a skill would learn to make up for that. moves: a folder with its moves that is for nobody else."""
     rng, real = np.random.default_rng(seed), calibrated()
     Outlines.rng = rng
     tasks.TASKS["practice"] = "", lambda: things(rng), {}, lambda table: False
@@ -230,7 +230,7 @@ def robot_at(things, seed, log, left=42):
     robot.hands.bend = 7  # mm: the fingers give way that much, and the real arm knows by how much its own do
     robot.names.met = {kind(name): dict(note="", size=[float(v) for v in thing.size]) for name, thing in bus.named.items()}  # as the real arm knows its things
     robot.names.album.add = lambda name, look: None
-    robot.moves = Path(shutil.copytree(server.HERE / "moves", Path(log) / "moves"))  # what is kept in here is for nobody else
+    robot.moves = moves or Path(shutil.copytree(server.HERE / "moves", Path(log) / "moves"))
     try:
         yield robot
     finally:

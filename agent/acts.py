@@ -45,15 +45,17 @@ def see(x=None, y=None):
     if x is None:
         return survey(wrist=False)
     reach(*pol(np.clip(np.hypot(x, y) - 60, 150, 285), np.clip(bearing(x, y), -60, 90), 130))
-    known = {id(t) for t in desk.things.values()}
     survey()
-    desk.near = {n for n, t in desk.things.items() if id(t) not in known and t["whole"] and np.hypot(t["x"] - x, t["y"] - y) < 60}, hands.clock.perf_counter()  # what it has just seen well, and when
 
 
-def closely(*ns):  # after a look at them from near, unless it has just had one: they may be a bit elsewhere than was thought
+def sure(t):  # whether a look has shown it well in the last minute, and nothing has come near it since. Then another one shows nothing new
+    return bool(t.get("well")) and hands.clock.perf_counter() - t["well"] < 60
+
+
+def closely(*ns, look=False):  # after a look at them from near, unless it is sure where they are: they may be a bit elsewhere than was thought
     were = {n: numbered(n) for n in ns}
     x, y = np.mean([(t["x"], t["y"]) for t in were.values()], axis=0)
-    if not desk.near or not {*ns} <= desk.near[0] or hands.clock.perf_counter() - desk.near[1] > 10:
+    if look or not all(map(sure, were.values())):
         others = {*desk.things}
         see(x, y)
         for n, was in were.items():  # it may have got another number, if it lies further off than the list allows for
@@ -66,12 +68,13 @@ def closely(*ns):  # after a look at them from near, unless it has just had one:
 
 
 def name(n, what, stands=None, tipped=None):
-    "Tells the arm what number n really is, if the list calls it something else or doesn't know it. For what you see but has no number, or stands elsewhere than the list has it, n is the place (x, y) of its middle, as you see it: the list has it there then. From then on the arm knows what such a thing looks like. stands=True or False: if it's only wrong about whether that stands on its end. tipped: for an open thing like a cup that has fallen over, where its open end points, in deg from straight ahead towards the arm's left, or False once it stands again. Only you can see that."
+    "Tells the arm what number n really is, if the list calls it something else or doesn't know it. For what you see but has no number, or stands elsewhere than the list has it, n is the place (x, y) of its middle, as you see it: the list has it there then. From then on the arm knows what such a thing looks like. stands=True or False: if it's only wrong about whether that stands on its end. tipped: for an open thing like a cup that has fallen over, where its open end points, in deg from straight ahead towards the arm's left, 'down' if it stands upside down, on its open end, or False once it stands on its foot again. What you say you see stays on the list, also if the cameras can't make it out: move it with desk.things[n]['x'], or take it off with desk.things.pop(n). Returns the number."
     if tipped is not None:
         x, y = n if isinstance(n, (tuple, list)) else (numbered(n)["x"], numbered(n)["y"])
         n, measured = tips(what, x, y, None if tipped is False else tipped)
         t = desk.things[n]
-        return print(f"number {n} {'lies on its side' if t.get('tipped') else 'stands'} now in the list, at ({t['x']:.0f}, {t['y']:.0f})" + f", its open end towards {t['turn']:.0f}" * bool(t.get("tipped")) + (": measured by the camera above the desk, to some mm" if measured else ", as you say: that camera can't make it out"))
+        print(f"number {n} {'lies on its side' if t.get('tipped') else 'stands upside down' if t.get('hollow') else 'stands'} now in the list, at ({t['x']:.0f}, {t['y']:.0f})" + f", its open end towards {t['turn']:.0f}" * bool(t.get("tipped")) + (": measured by the camera above the desk, to some mm" if measured else ", as you say: that camera can't make it out"))
+        return n
     what, _, how = what.partition(",")  # "domino, stands on its end" is no name: every flat one that looks like it would be called that from then on
     stands = "stands" in how if how and stands is None else stands
     t = None
@@ -79,13 +82,19 @@ def name(n, what, stands=None, tipped=None):
         see(*n)
         x, y = n
     else:
-        t, = closely(n)
+        t, = closely(n, look=True)
         x, y = t["x"], t["y"]
     if not t or stands is None or t["name"] != what:
         named(x, y, what)
         survey()
-    if t and stands is not None and n in desk.things and bool(desk.things[n].get("stands")) != stands:
+    if not t:
+        n = min((k for k, o in desk.things.items() if o["name"] == what), key=lambda k: np.hypot(desk.things[k]["x"] - x, desk.things[k]["y"] - y), default=None)
+        if n is None or np.hypot(desk.things[n]["x"] - x, desk.things[n]["y"] - y) > 45:
+            n = by_word(x, y, what, bool(stands))
+            print(f"the cameras can't make it out there. So the list has it where you say, as number {n}")
+    if stands is not None and n in desk.things and bool(desk.things[n].get("stands")) != stands:
         desk.told(n, stands)
+    return n
 
 
 def shape(n, parts, top=None):
@@ -347,6 +356,8 @@ def way_to(n, t, size, now, goal, to, turn, rod, floor, failed, vias=()):  # the
         k = max({*blocked}, key=blocked.count)
         raise No(f"{why if why and why.by == k else f'the fingers do not get around number {n}'}. So number {k} has to go first", by=k, helps=None if desk.things[k].get("open") else lambda: aside(k, to))
     far = np.hypot(*at)
+    if not len(plan.grips(tuple(size), rod, desk.astray())):
+        raise No(f"number {n} is too wide for that: {min(size):.0f} mm whichever way the jaws close on it as a whole, and further open than {plan.WIDEST} mm they squeeze a thing out. What it is made of may be narrower somewhere, or have a wall or a rim to take it by, but that takes a program of your own")
     if why is None and next(plan.ways(size, now, t["turn"], at, plan.FACES, at, None, round_=rod, most=1), None) is None:  # it can't even take it
         raise No(f"number {n} lies {far:.0f} mm out, where the hand can't take it as it lies", helps=(lambda: pull(n)) if far > 280 else (lambda: outwards(n)) if far < 150 else None)
     would = []
@@ -622,7 +633,7 @@ def hold(n, how="across"):
         raise No(f"{no}. What lies beside it, number {min(beside, key=beside.get)}, has to go first", by=min(beside, key=beside.get))
     want = one["long"] if how == "ends" else one["wide"]
     if read <= want - 12 and len(things) > 1:  # it has lost the others
-        several, things, one, want, desk.near = several[:1], things[:1], things[0], things[0]["long" if how == "ends" else "wide"], None
+        several, things, one, want = several[:1], things[:1], things[0], things[0]["long" if how == "ends" else "wide"]
         print(f"only has one of them, and takes it for number {several[0]}. The others still lie on the desk")
     shut = np.radians(hands.held.turn)
     askew = ((0 if how == "ends" else 90) - one["turn"] + hands.held.turn + 90) % 180 - 90
@@ -686,15 +697,20 @@ def fingertips():
 
 
 def rim(cup):  # where the rim of that open thing of the list is, (x, y), by the wrist's camera from over it, and how high the hand is there
-    at = np.array([cup["x"], cup["y"]])
+    at, known = np.array([cup["x"], cup["y"]]), sure(cup)
     for over in (135, 120, 105):
         try:
-            reach(*at * (1 - 25 / np.hypot(*at)), over, roll=0)  # from there that camera sees all of it
+            reach(*at * (1 - (0 if known else 25) / np.hypot(*at)), over, roll=0)  # from there that camera sees all of it
             break
         except Exception:
             if over == 105:
                 raise
-    return ring(*at, cup["wide"], cup["high"]), over
+    if known:
+        return at, over
+    at = ring(*at, cup["wide"], cup["high"])
+    if at:
+        cup["well"] = hands.clock.perf_counter()
+    return at, over
 
 
 def into(n):
@@ -703,8 +719,12 @@ def into(n):
     if not hands.holding():
         raise RuntimeError("it holds nothing")
     at, over = rim(cup)
-    cup["x"], cup["y"] = at = at or (cup["x"], cup["y"])  # a finger or the cable may have pushed it since the last look
+    cup["x"], cup["y"] = at = tuple(map(float, at)) if at is not None else (cup["x"], cup["y"])  # a finger or the cable may have pushed it since the last look
     reach(*at, cup["high"] + 14, roll=0)
+    wait(0)
+    if not hands.holding():
+        desk.held = []
+        raise RuntimeError("it has lost it on the way")
     jaws(min(wide + 22, 66))
     reach(*at, over, roll=0)
     cup["holds"], desk.held = cup.get("holds", 0) + len(desk.held), []
@@ -910,7 +930,6 @@ def nudge(n, dx, dy):
     t.update(x=float(at[0] + dx), y=float(at[1] + dy), whole=False)  # about there, and it may have turned. So any look says it better
     for o in desk.things.values():
         o["beside"] = []
-    desk.near = None
 
 
 def pull(n, to=285):
@@ -1005,8 +1024,9 @@ def aside(n, keep=None):
 
 
 def those(name, standing=False):
-    "The numbers of all things of that name, or with that word in it, that lie on the desk, by the list as it is at that moment, the nearest to the arm first. standing=True: of those that stand on their end."
-    return sorted((k for k, t in desk.things.items() if name in (t["name"], *(t["name"] or "").split()) and bool(t.get("stands")) == standing and not t.get("inhand")), key=lambda k: np.hypot(desk.things[k]["x"], desk.things[k]["y"]))
+    "The numbers of all things of that name, or with that word in it, that lie on the desk, not in something open, by the list as it is at that moment, the nearest to the arm first. standing=True: of those that stand on their end."
+    return sorted((k for k, t in desk.things.items() if name in (t["name"], *(t["name"] or "").split()) and bool(t.get("stands")) == standing and not t.get("inhand") and not any(
+        o.get("open") and o is not t and np.hypot(o["x"] - t["x"], o["y"] - t["y"]) < .35 * o["wide"] for o in desk.things.values())), key=lambda k: np.hypot(desk.things[k]["x"], desk.things[k]["y"]))
 
 
 def nearer(n, mm):

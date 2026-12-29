@@ -49,7 +49,7 @@ SIZES = .5, 1.5  # times as large as what it was made for
 RULES = """- It works for every thing for which that can work, wherever it is and however large. So it takes places and sizes from numbered(n) and from what the hand feels, and works out heights and openings from them. No number from today's desk stands in it. What has proved itself on the arm stays: the order of things, how the hand gets away, how much room it leaves.
 - What your moves do already it leaves to them. It is short, 40 lines or so: what hardly ever happens raises RuntimeError, and isn't seen to.
 - Into it goes what you had to find out by trying, like how the thing has to be held, how high and how fast. What a person decides is an argument, with today's way as its default: with which thing, where, along which path, which way round, how often. Rather one argument that allows anything, like a list of points, than several that only allow today's pattern.
-- numbered(n) is a dict: name; x, y, of its middle; long, wide, high, in mm, as it lies or stands (long is its height if it stands); stands and open, True if it does or is; tipped, True if it is open but has fallen over: turn is then where its open end points; turn, in deg, for what lies: the way from its foot to its top end; top, only for what stands: "up" or "down". A thing's two ends can only be told apart by turn and top.
+- numbered(n) is a dict: name; x, y, of its middle; long, wide, high, in mm, as it lies or stands (long is its height if it stands); stands and open, True if it does or is; tipped, True if it is open but has fallen over: turn is then where its open end points; hollow, True if it is open but upside down, and then it stands and its top is "down"; turn, in deg, for what lies: the way from its foot to its top end; top, only for what stands: "up" or "down". A thing's two ends can only be told apart by turn and top.
 - If things aren't as it needs them it raises RuntimeError with the reason, before it takes anything. It returns the number that the thing has in the list afterwards.
 - Its docstring says in at most 40 words what it does, for somebody who has never seen it. Then come two lines, each with one Python expression:
 needs: what has to be so before
@@ -115,21 +115,26 @@ BOTH = """{why}
 Answer with the same line of JSON as before, with the whole function and the trial, or {{"code": ""}} if it isn't worth more."""
 
 
-def promises(doc):
+def promises(doc, words=("needs", "gives")):
     """What such a docstring says has to be so before, and is so afterwards. None: it doesn't say."""
-    return [found and found[1].strip() for found in (re.search(rf"^\s*{word}:(.+)$", doc or "", re.M) for word in ("needs", "gives"))]
+    return [found and found[1].strip() for found in (re.search(rf"^\s*{word}:(.+)$", doc or "", re.M) for word in words)]
 
 
-def so(words, given, now, before, came=None):
-    """Is that so? given: the move's arguments by name. now, before: the things by number, and what the jaws hold as "held". came: what the move has returned."""
+def so(*what):
+    """Is that so? See worth()."""
+    return bool(worth(*what))
+
+
+def worth(words, given, now, before, came=None):
+    """What such an expression comes to, None if it can't be told. given: the move's arguments by name. now, before: the things by number, and what the jaws hold as "held". came: what the move has returned."""
     first = next(iter(given.values()), None)
     pick = lambda things, *numbers: Known(dict(pressed=0) | next((things[n] for n in numbers if type(n) is int and n in things), things.get("held") or {}))
     t = pick(now, came, first)
     things, was = [{n: Known(o) for n, o in list_.items() if n != "held"} for list_ in (now, before)]
     try:
-        return bool(eval(words, dict(np=np), given | dict(t=t, was=pick(before, first), things=things, before=was, held=bool(now.get("held")) and t == now["held"])))
+        return eval(words, dict(np=np), given | dict(t=t, was=pick(before, first), things=things, before=was, held=bool(now.get("held")) and t == now["held"]))
     except Exception:
-        return False
+        return None
 
 
 def moves(folder, counts=lambda file: "", which="*"):
@@ -177,7 +182,7 @@ def varied(belief, n, rng):
         kind = rng.choice(["as it was", "round", "square"])  # one that has the same shape, a rod, or a box
         made = t.get("parts") or [("square", t["wide"], t["high"], t["long"])]
         t.update(long=t["long"] * long, wide=t["wide"] * wide, high=t["high"] * deep)
-        hollow = t.get("open") or t.get("tipped")  # that it stays, and round
+        hollow = t.get("open") or t.get("tipped") or t.get("hollow")  # that it stays, and round
         if kind != "as it was" and not hollow:
             t["high"] = min(t["wide"], t["wide"] * rng.uniform(.4, 1.2)) if kind == "square" else t["wide"]
         t["parts"] = None if hollow else [(k, across * wide, high * deep, tall * long) for k, across, high, tall in made] if kind == "as it was" else [(kind, t["wide"], t["high"], t["long"])]

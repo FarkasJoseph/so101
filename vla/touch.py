@@ -136,6 +136,8 @@ class Policy(Driver):
             first = tip if first is None else first
             if np.linalg.norm(tip - first) > STRAYS[0] or abs(bench.pitch(kin, now) - began) > STRAYS[1]:
                 yield dict(zip(ARM, now[:5]))
+                if ask != "stand":  # the open hand has touched nothing, so that is only a miss
+                    raise Refused("policy: the hand went astray and found nothing")
                 raise Bumped("policy: the hand went astray, so the arm holds there")
             rows = self(0, None, self.pictures(), lessons.feel(kin, now, past[-1], past[0], ask, along, about))
             rests = rests + 1 if lessons.keeps(ask, rows) else 0

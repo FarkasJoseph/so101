@@ -42,6 +42,7 @@ DOWN = 60  # mm/s
 PARK = np.array([0, -75, 60, 60, 0.])  # folded back over its own base
 LIGHT = 1, 1.5  # s of full squeeze at each grip, at least and at most. With 5 s the servo was at its limit of 55 C after ten minutes, and only a cup's rim or a lid needs that much
 BOARD = 0, 75, 55  # mm from the tip, along the gripper: the wrist camera's board, which the model of the arm hasn't got
+CABLE = (0, 68, 46), (8, 28, 18)  # mm: where the middle of that and of the loop of its cable is, seen like that, and half of how large they are. The loop has pulled a cup over twice. None once it is taped down
 UP = -40, 0, 60  # deg: lift, elbow and wrist with the tip 29 cm over the desk, to swing round over tall things
 OVER, LOW = 80, 12  # mm over the desk: where the tip travels, and where it stops to correct itself before the last bit
 LEVEL = 45  # mm over the desk: a level hand gets no lower
@@ -51,6 +52,7 @@ GENTLY, TOUCH = 25, 3  # mm/s that the jaws shut when they mustn't crush anythin
 PRESS = 3  # mm below the desk that it aims for, so that it surely gets there. The servos give: that is about 1 N
 NEAR, FAR = 5, 12  # mm between a thing and the finger that stays, and the one that closes, as they come down around it
 FINGER = 1.5  # mm from the tip, the middle of the fixed finger's end, to the side that touches things
+SHUTS, FULL, GIVES = 60, 6, 3  # they feel something they don't know: at so many mm/s, at full force the motor is so many mm further behind than on nothing, and it gives way if it goes on by so many more than the fingers bend
 WIDEST, LEAST = 72, 3  # mm: what fits between the jaws, and what counts as holding something
 STUCK = 12  # mm the jaws are behind when they won't open. The motor's own lag makes that up to 8
 BLOCKED = 15  # mm the tip hangs behind on its way down when it has landed on something. Friction alone makes that up to 9
@@ -128,10 +130,12 @@ class Around:
         spec, box, tube = kin.drawing(), mujoco.mjtGeom.mjGEOM_BOX, mujoco.mjtGeom.mjGEOM_CYLINDER
         for name, kind in (("box", box), ("tube", tube), ("held", box)):
             spec.worldbody.add_geom(name=name, type=kind, size=[.01, .01, .01], contype=0, conaffinity=0)
+        if CABLE:
+            spec.body("gripper").add_geom(name="cable", type=box, pos=TIP + np.array(CABLE[0]) / 1000, size=np.array(CABLE[1]) / 1000, contype=0, conaffinity=0)
         self.kin, self.m = kin, spec.compile()
         self.d = mujoco.MjData(self.m)
         self.box, self.tube, self.held = [self.m.geom(name).id for name in ("box", "tube", "held")]
-        self.parts = [g for g in range(self.m.ngeom) if self.m.geom_contype[g] and self.m.body(self.m.geom_bodyid[g]).name in ("wrist", "gripper", "moving_jaw_so101_v1")]
+        self.parts = [g for g in range(self.m.ngeom) if self.m.geom_contype[g] and self.m.body(self.m.geom_bodyid[g]).name in ("wrist", "gripper", "moving_jaw_so101_v1")] + ([self.m.geom("cable").id] if CABLE else [])
 
     def near(self, q, wide, things, load):
         """mm from the hand at q, its jaws `wide` mm apart, to each of these things: (x, y, z of its foot, turn, long, wide, high, is it round). Below 0 if it is in it.
@@ -160,13 +164,17 @@ class Hands:
         setup(bus)
         torque_on(bus)
         self.bus, self.kin, self.clock, self.watch = bus, kin, clock, watch
+        self.passes = lambda q: None  # the same for whoever keeps the list of the desk
         self.tape = None  # called after every tick, while vla/demo.py records
         half = np.array([half_range(bus, j) for j in ARM])
         kin.lo, kin.hi = np.maximum(kin.lo, -half), np.minimum(kin.hi, half)
         self.ends = half + MARGIN_DEG - .1  # a servo ignores goals past these
+        self.behind = 2.3  # mm: how far the jaws' motor is behind on nothing, as firm() shuts them. It finds that out as it goes
         self.grip, self.stopped, self.enough = Gripper(bus), False, False  # enough: end the program as soon as the arm is up
         self.extra = np.zeros(5)  # deg added to every goal, from settle()
         self.desk, self.shut = np.zeros(3), 0.  # the desk's height, for level(), and what the jaws read shut on nothing (mm)
+        self.knows = lambda: None  # says whether what is between the jaws is "hard" or "soft", None if nobody knows
+        self.gave = False  # whether what they have shut on last gave way
         self.bend = 0.  # mm that the fingers give as they squeeze something. In simulation they don't
         self.held, self.wide = None, 0  # or a Held, and how wide the last thing was that it held (mm)
         self.opening = False  # the jaws may still have hold of something thin then, like the rim of a cup
@@ -190,7 +198,7 @@ class Hands:
         self.runs, self.opening = self.runs + 1, False
         tick, k, lost = self.clock.perf_counter(), 0, 0
         while not self.stopped:
-            if self.enough and not self.opening and (self.held or not self.grip.closed) and self.tip()[2] > OVER - 20:  # not with the fingers down among the things
+            if self.enough and not self.opening and self.tip()[2] > OVER - 20 and (self.held or not self.grip.closed or self.width() < LEAST):  # not with the fingers down among the things
                 skill.close()
                 raise Left
             try:
@@ -209,6 +217,7 @@ class Hands:
                 self.trail.append(read_arm(self.bus))
                 if self.watch:
                     self.watch(self.trail[-1])
+                self.passes(self.trail[-1])
             if self.tape:
                 self.tape()
             k += 1
@@ -427,12 +436,14 @@ class Hands:
         """From one place over the desk to another: straight there, or else up, round and down again, or straight up from between things that stand close and straight
         down again, or both of that. The first of them on which it wouldn't run into itself or the desk, and wouldn't knock anything over. Refused if something is in all of these ways,
         unless it must."""
-        over, clear, knocks = [np.r_[was[0], UP, was[4]], np.r_[q[0], UP, q[4]], q], [], None
+        over, clear, knocks, tall = [np.r_[was[0], UP, was[4]], np.r_[q[0], UP, q[4]], q], [], None, ""
         up, down = self.column(was), [*self.column(q)[::-1], q]
         for way in ([q], over, [*up, *down], [*up, *over[:2], *down]):
             tips = [self.kin.fk(p)[0].copy() for a, b in zip([was, *way], way) for p in np.linspace(a, b, 15)]
             ends = np.array([tips[0], tips[-1]])[:, :2]  # they are fine, and so is straight up from there: it is there, and it was or can be there
-            if all(self.clear(x, y, z - self.high(x, y)) or np.linalg.norm(ends - (x, y), axis=1).min() < 10 for x, y, z in tips[3:-3]):
+            if at := next(((x, y) for x, y, z in tips[3:-3] if not self.clear(x, y, z - self.high(x, y)) and np.linalg.norm(ends - (x, y), axis=1).min() >= 10), None):
+                tall = f"something tall is in the way near ({at[0]:.0f}, {at[1]:.0f})"
+            else:
                 if self.in_the_way([was, *way]):
                     clear.append(way)
                 elif not (n := self.knocks([was, *way])):
@@ -441,7 +452,7 @@ class Hands:
                     knocks = n
         if must or clear and not knocks:
             return [*clear, over][0]
-        raise Refused(f"on the way there the hand would knock against number {knocks}" if knocks else "something tall is in the way")
+        raise Refused(f"on the way there the hand would knock against number {knocks}" if knocks else tall or "something is in the way")
 
     def knocks(self, rows):
         """The number of what the hand would knock against from one of these poses to the next, if anything. It may come as near to that as it is at the first and the last."""
@@ -543,12 +554,49 @@ class Hands:
         self.grip.full = FULL_S if thin else LIGHT
         self.grip.toggle()
 
+    def firm(self):
+        """Shuts the jaws at a steady pace until they press with nearly all they have, and feels how far what is between them gives way. Returns False if that is further than the fingers bend, and stops there:
+        a cup held out to 8 mm, and cracked at 13. They have met something when they get slower than that pace. As soon as they are as fast again it hasn't pushed back any harder: it has only turned until it
+        lies flat between them. And slower with the motor no further behind than on nothing, it is only getting going."""
+        now = lambda: gap(self.grip.read("Present_Position"), self.grip.cal)
+        start, began, met, seen = now(), self.clock.perf_counter(), None, deque(maxlen=HZ // 20)
+        going = False  # it takes the motor a moment
+        while (goal := start - SHUTS * (self.clock.perf_counter() - began)) > self.shut - 1:
+            self.grip.goal(steps(goal, self.grip.cal))
+            yield {}
+            seen.append((self.clock.perf_counter(), now(), goal))
+            (t0, was, _), (t1, at, _) = seen[0], seen[-1]
+            pace = (was - at) / max(t1 - t0, 1e-3) / SHUTS
+            going = going or pace > .9 or t1 - began > .2
+            if len(seen) < seen.maxlen or not going:
+                continue
+            push = at - goal - self.behind
+            if .95 < pace < 1.1:
+                self.behind += .1 * push
+            if pace > .95 or met is None and (pace > .88 or push < .5):
+                met = None
+                continue
+            met = met or was
+            if met - at - max(push, 0) * self.bend / FULL > GIVES:
+                return False
+            if push > FULL:
+                break
+        return True
+
     def clamp(self, gently=False, thin=False):
-        """squeeze(), until they stop. gently: shuts them slowly until something holds them back a little, and squeezes no more than that."""
+        """squeeze(), until they stop. gently: shuts them slowly until something holds them back a little, and squeezes no more than that. What is soft always gets that, and what nobody knows is felt first."""
         if not self.grip.closed:
             self.moments.append((time.monotonic(), "closed"))
-        if gently and not self.grip.closed:
             self.taken = read_arm(self.bus)
+            how = "hard" if thin else "soft" if gently else self.knows()
+            gently = how == "soft"
+            self.gave = how is None and not (yield from self.firm())
+            if self.gave:
+                self.grip.least = steps(self.shut - 1, self.grip.cal)
+                self.grip.hold()
+                yield from self.wait(.2)
+                return
+        if gently and not self.grip.closed:
             goal, late = gap(self.grip.read("Present_Position"), self.grip.cal), 0
             while late < HZ // 10 and goal > self.shut - 1:
                 goal -= GENTLY / HZ
@@ -560,7 +608,6 @@ class Hands:
             yield from self.wait(.2)
             return
         if not self.grip.closed:
-            self.taken = read_arm(self.bus)
             self.squeeze(thin)
         seen = deque(maxlen=HZ // 10)
         for k in range(2 * HZ):

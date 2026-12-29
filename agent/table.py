@@ -16,6 +16,7 @@ from scipy.spatial.transform import Rotation
 
 sys.path[:0] = [str(Path(__file__).parents[1]), str(Path(__file__).parents[1] / "labs")]
 from arm import ARM, Steady  # noqa: E402
+from hands import CABLE  # noqa: E402
 from kinematics import TIP  # noqa: E402
 from sim_arm import SimBus  # noqa: E402
 from typist import KEYS, PLAIN, typed  # noqa: E402
@@ -133,6 +134,14 @@ class Table(Steady, SimBus):
                 pos, size = ([-.0108, 0, -.0942], [.004, .0055, .010]) if name == "fixed" else ([-.0105, -.0727, .0188], [.004, .010, .0055])
             on, pos = (finger, pos - root) if name == "fixed" else (spec.body(body), pos)
             on.add_geom(name=f"finger_{name}", type=box if "back" in name else geom.mjGEOM_ELLIPSOID, pos=pos, size=size, euler=tilt, friction=[STICKY if name.startswith("fixed") else SMOOTH, .0007, .0001], **grip)
+        if self.camera == "real" and CABLE:  # the wrist camera's cable hangs out in a loop. It gives a little, and takes things along
+            loop = spec.body("gripper").add_body(name="cable")
+            (_, y, z), (_, wide, high) = np.array(CABLE) / 1000
+            for k, (a, b) in enumerate((((-1, -1), (1, -.7)), ((1, -.7), (1, .7)), ((1, .7), (-1, 1)))):
+                loop.add_geom(name=f"cable {k}", type=geom.mjGEOM_CAPSULE, fromto=[*(TIP + [0, y + a[0] * wide, z + a[1] * high]), *(TIP + [0, y + b[0] * wide, z + b[1] * high])], size=[.0025, 0, 0],
+                              friction=[.4, .005, .0001], group=3, solref=[.03, 1], mass=1e-4)
+            for name in ("base", "shoulder", "upper_arm", "lower_arm", "wrist", "moving_jaw_so101_v1"):
+                spec.add_exclude(bodyname1="cable", bodyname2=name)
         tack = spec.add_actuator(name="tack", trntype=mujoco.mjtTrn.mjTRN_BODY, target="finger")
         tack.set_to_adhesion(gain=TACK)
         tack.ctrllimited, tack.ctrlrange = True, [0, 1]

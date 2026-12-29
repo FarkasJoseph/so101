@@ -83,15 +83,19 @@ def shift(before, now):
     return 2 * np.hypot(*cv2.phaseCorrelate(*small)[0])
 
 
-def ring(im, eye, near, rim, foot, high, reach=60):
-    """Where an open cup stands that one can look through, by the faint lines of its rim and its foot: (how sure, (x, y) mm), the best within `reach` mm of `near`.
-    rim, foot: how wide they are (mm), foot 0: something in there may hide it, so go by the rim. high: how high the rim is. Over .8 it is that, if it has that size:
-    on a night's pictures a cup said to be 5 mm lower than it was came out up to 10 cm off."""
+def faint(im):
+    """How steep a picture is across and down, with the lines of clear plastic about as strong as those of what lies in it: for ring()."""
     grey = cv2.GaussianBlur(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY), (0, 0), 1.2).astype(np.float32)
     slopes = np.stack([cv2.Sobel(grey, cv2.CV_32F, 1, 0), cv2.Sobel(grey, cv2.CV_32F, 0, 1)], -1)
     steep = np.linalg.norm(slopes, axis=2)
     usual = cv2.blur(steep, (31, 31)) + 4  # what lies in it has far stronger edges than the cup
-    slopes *= (np.minimum(1, 2.5 * usual / np.maximum(steep, .001)) / usual)[..., None]
+    return slopes * (np.minimum(1, 2.5 * usual / np.maximum(steep, .001)) / usual)[..., None]
+
+
+def ring(slopes, eye, near, rim, foot, high, reach=60):
+    """Where an open cup stands that one can look through, by the faint lines of its rim and its foot: (how sure, (x, y) mm), the best within `reach` mm of `near`. slopes: faint(picture).
+    rim, foot: how wide they are (mm), foot 0: something in there may hide it, so go by the rim. high: how high the rim is. Over .8 it is that, if it has that size:
+    on a night's pictures a cup said to be 5 mm lower than it was came out up to 10 cm off."""
     w = np.linspace(0, 2 * np.pi, 60, endpoint=False)
     round_, best = np.c_[np.cos(w), np.sin(w)], np.asarray(near, float)
     for step, far in ((2, reach), (.7, 3)):
@@ -123,10 +127,10 @@ def close_up(im, eye, tip):
     return im
 
 
-def lean(pictures, eye, foot, parts, held=None):
+def lean(pictures, eye, foot, parts, held=None, room=(26, 26)):
     """How far something upright leans: its top towards the arm (deg), and how sure that is (1: not at all). By its outline on two sides, in pictures by the side camera that show the same. foot:
     where the middle of its foot should be. parts: what it is made of from its foot up, [(round or square, how wide across the way out from the arm, how thick along it, how long)] (mm).
-    held: how high fingertips hide a bit of it."""
+    held: how high fingertips hide a bit of it. room: no further than that away from the arm, and towards it (deg): there something stands."""
     x, y = foot
     out, base = np.array([x, y, 0]) / np.hypot(x, y), np.array([x, y, level(eye.desk, x, y)])
     beside, sight = np.array([-out[1], out[0], 0]), (base - eye.at) * [1, 1, 0]
@@ -137,7 +141,7 @@ def lean(pictures, eye, foot, parts, held=None):
     tall = tall[np.linspace(0, len(tall) - 1, 24).astype(int)][:, None]
     of = [parts[min(k, len(parts) - 1)] for k in np.searchsorted(ends, tall[:, 0])]
     round_, wide, high = np.array([[p[0] == "round"] for p in of]), np.array([[p[1] / 2] for p in of]), np.array([[p[2] / 2] for p in of])
-    degs, sides = np.arange(-26, 27), []
+    degs, sides = np.arange(-round(room[0]), round(room[1]) + 1), []
     for a in np.radians(degs):
         up, along = np.array([0, 0, np.cos(a)]) - np.sin(a) * out, np.array([0, 0, np.sin(a)]) + np.cos(a) * out
         rim = eye.pixel(np.array([base + tall * up + np.where(round_, j * wide * (square_on - square_on @ up * up), i * high * along + j * wide * beside) for i in (-1, 1) for j in (-1, 1)]))
