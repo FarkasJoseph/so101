@@ -54,7 +54,7 @@ PRESS = 3  # mm below the desk that it aims for, so that it surely gets there. T
 NEAR, FAR = 5, 12  # mm between a thing and the finger that stays, and the one that closes, as they come down around it
 SPARE, LEAST_SPARE = 15, 2  # mm that the hand keeps from what stands if it can, and that it has to keep from that with nothing in its jaws
 FINGER = 1.5  # mm from the tip, the middle of the fixed finger's end, to the side that touches things
-SHUTS, FULL, GIVES = 60, 6, 3  # they feel something they don't know: at so many mm/s, at full force the motor is so many mm further behind than on nothing, and it gives way if it goes on by so many more than the fingers bend
+SHUTS, FULL, GIVES = 60, 6, 5  # they feel something they don't know: at so many mm/s, at full force the motor is so many mm further behind than on nothing, and it gives way if it goes on by so many more than the fingers bend. Getting going, the motor looks like up to 4
 WIDEST, LEAST = 72, 3  # mm: what fits between the jaws, and what counts as holding something
 STUCK = 12  # mm the jaws are behind when they won't open. The motor's own lag makes that up to 8
 BLOCKED = 15  # mm the tip hangs behind on its way down when it has landed on something. Friction alone makes that up to 9
@@ -177,7 +177,7 @@ class Hands:
         half = np.array([half_range(bus, j) for j in ARM])
         kin.lo, kin.hi = np.maximum(kin.lo, -half), np.minimum(kin.hi, half)
         self.ends = half + MARGIN_DEG - .1  # a servo ignores goals past these
-        self.behind = 2.3  # mm: how far the jaws' motor is behind on nothing, as firm() shuts them. It finds that out as it goes
+        self.behind = 3.2  # mm: how far the jaws' motor is behind on nothing, as firm() shuts them. It finds that out as it goes
         self.grip, self.stopped, self.enough = Gripper(bus), False, False  # enough: end the program as soon as the arm is up
         self.extra = np.zeros(5)  # deg added to every goal, from settle()
         self.desk, self.shut = np.zeros(3), 0.  # the desk's height, for level(), and what the jaws read shut on nothing (mm)
@@ -587,7 +587,11 @@ class Hands:
         a cup held out to 8 mm, and cracked at 13. They have met something when they get slower than that pace. As soon as they are as fast again it hasn't pushed back any harder: it has only turned until it
         lies flat between them. And slower with the motor no further behind than on nothing, it is only getting going."""
         now = lambda: gap(self.grip.read("Present_Position"), self.grip.cal)
-        start, began, met, seen = now(), self.clock.perf_counter(), None, deque(maxlen=HZ // 20)
+        start, was = now(), 0
+        while start > was + .2:  # they may still be opening
+            yield {}
+            start, was = now(), start
+        began, met, seen = self.clock.perf_counter(), None, deque(maxlen=HZ // 20)
         going = False  # it takes the motor a moment
         while (goal := start - SHUTS * (self.clock.perf_counter() - began)) > self.shut - 1:
             self.grip.goal(steps(goal, self.grip.cal))
@@ -613,7 +617,10 @@ class Hands:
 
     def clamp(self, gently=False, thin=False):
         """squeeze(), until they stop. gently: shuts them slowly until something holds them back a little, and squeezes no more than that. What is soft always gets that, and what nobody knows is felt first."""
-        if not self.grip.closed:
+        again = self.grip.closed and self.grip.gentle  # they hold something soft. Or it has slipped out, and they stand open where it was
+        if again:
+            self.gave, gently = False, True
+        elif not self.grip.closed:
             self.moments.append((time.monotonic(), "closed"))
             self.taken = read_arm(self.bus)
             how = "hard" if thin else "soft" if gently else self.knows()
@@ -624,7 +631,7 @@ class Hands:
                 self.grip.hold()
                 yield from self.wait(.2)
                 return
-        if gently and not self.grip.closed:
+        if gently and (again or not self.grip.closed):
             goal, late = gap(self.grip.read("Present_Position"), self.grip.cal), 0
             while late < HZ // 10 and goal > self.shut - 1:
                 goal -= GENTLY / HZ

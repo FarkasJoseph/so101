@@ -734,7 +734,7 @@ def rim(cup):  # where the rim of that open thing of the list is, (x, y), by the
             if over == 105:
                 raise
     if known:
-        return at, over
+        return tuple(at.tolist()), over
     at = ring(*at, cup["wide"], cup["high"])
     if at:
         cup["well"] = hands.clock.perf_counter()
