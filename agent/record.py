@@ -24,6 +24,12 @@ class Known(dict):
         return None
 
 
+class Things(dict):
+    """The list: {number: a Known}."""
+    def __setitem__(self, n, thing):
+        super().__setitem__(n, thing if type(thing) is Known else Known(thing))
+
+
 FOOT = .27  # how far from its middle line the wall of a cup is at its foot, by how wide its rim is: measured on the real one
 
 
@@ -191,7 +197,7 @@ def hides(t, camera):
 
 class Desk:
     def __init__(self):
-        self.things, self.held, self.n = {}, [], 0  # held: what it has in its jaws, as it lay before
+        self.things, self.held, self.n = Things(), [], 0  # held: what it has in its jaws, as it lay before
         self.ever = {}  # all that has ever been in there, as it was when the last program began
         self.gone = []  # what they have just let go of, as it is now, of what they had in held
         self.sides = -180, 180  # how far round to its right and to its left the arm's base turns (deg)

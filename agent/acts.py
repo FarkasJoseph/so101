@@ -4,7 +4,7 @@ plain words if that didn't work. None decides what comes next. server.py runs th
 
 import contextlib
 
-from record import Known, top
+from record import top
 
 LEANS = 3.5  # deg: what leans more than that as the jaws open often falls over. Under 4 deg 3 of 33 dominoes did on film, from 4 to 7 deg 8 of 18, and beyond that all 8
 ABOVE = 16  # mm over the desk: from there the small model sets a thing down by its eyes. The real hand hangs lower than its servos say, so by them alone it presses the thing on the desk, and that springs as the jaws open
@@ -23,8 +23,6 @@ HELD = "rel", "off", "up", "inhand", "on", "foot"  # what is only true of a thin
 def numbered(n):
     if n not in desk.things:
         raise RuntimeError(f"nothing has the number {n} now. There are: {', '.join(map(str, desk.things)) or 'none'}")
-    if type(desk.things[n]) is dict:
-        desk.things[n] = Known(desk.things[n])
     return desk.things[n]
 
 

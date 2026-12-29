@@ -176,7 +176,9 @@ class Twin:
         self.bus.seen = np.degrees(d.qpos[self.bus.j])
         mujoco.mj_forward(m, d)
         r.out = self.bus.clock.perf_counter()
-        r.desk.things = {int(n): t | dict(well=t.get("well") and self.bus.clock.perf_counter()) for n, t in state["things"].items()}
+        r.desk.things.clear()
+        for n, t in state["things"].items():
+            r.desk.things[int(n)] = t | dict(well=t.get("well") and self.bus.clock.perf_counter())
         r.desk.n, r.desk.ever = max([state.get("n", 0), *map(int, state["things"])]), dict(r.desk.things)
         if inhand:
             self.grip(inhand, state["wide"])
