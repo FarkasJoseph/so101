@@ -59,7 +59,7 @@ def lift_flat(thing, others=(), across_long=(False, True)):
     for z in () if held is not None else (low + thing["high"] + 1, low) if on_another else (low,):  # or it would take both at once
         if sink(z, tilt) > z + thing["high"] + 10:
             reach(*m, 90, tilt, roll)
-            raise RuntimeError(f"something stops the hand before it gets down to what lies at ({thing['x']:.0f}, {thing['y']:.0f}), maybe its cable up there")
+            raise RuntimeError(f"something stops the hand before it gets down to what lies at ({thing['x']:.0f}, {thing['y']:.0f}): maybe its cable, or a finger, on what stands beside it")
         held = jaws(0, gently=thing.get("soft", False))
         if held or z == low:
             break
