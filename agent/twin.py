@@ -126,9 +126,10 @@ class Twin:
                     things.append(Thing(self.names[m], "white", size, t["x"], t["y"], 57 * k, 5 + size[2] / 2 + (size[2] + 1) * k))
             else:
                 things.append(self.thing(name, t))
-        for k, t in enumerate(state.get("held", [])):
-            self.names[2000 + k] = f"{t['name'] or 'thing'} {2000 + k}"
-            things.append(self.thing(self.names[2000 + k], t))
+        held = dict(enumerate(state.get("held", []), max([1999, *map(int, state["things"])]) + 1))  # has no number in the list yet. One from 2000 on is there already if a copy has worked that list out
+        for n, t in held.items():
+            self.names[n] = f"{t['name'] or 'thing'} {n}"
+            things.append(self.thing(self.names[n], t))
         self.log = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.moves = state.get("moves")  # where the arm keeps what it has learnt
         self.context = pretend.robot_at(lambda rng: things, 0, self.log.name, left=110, moves=self.moves and moves_of(self.moves))
@@ -137,7 +138,7 @@ class Twin:
         self.eye = eyes.Eye(table.calibrated()[0], [0, 0, 0], r.eye.size)  # the camera above the desk as it really stands in the copy. r.eye is what the arm makes of it, see there()
         self.kin.lo[0], self.kin.hi[0], self.kin.lo[4], self.kin.hi[4] = -110, 65, -135, 50
         self.truth = {n: t for n, t in state["things"].items()}
-        self.shaped = {int(n) for n, t in state["things"].items() if t.get("parts")} | {2000 + k for k, t in enumerate(state.get("held", [])) if t.get("parts")}  # somebody has said what they are made of
+        self.shaped = {int(n) for n, t in state["things"].items() if t.get("parts")} | {n for n, t in held.items() if t.get("parts")}  # somebody has said what they are made of
         self.called = {n: n for n in self.names}  # by which number the list has it now: what the arm lets go of gets a new one
         r.known = self.true
         r.room, self.free = self.room, state.get("bare")
@@ -168,7 +169,7 @@ class Twin:
                 turn, up = solid(t | dict(turn=t["turn"] + more))
                 self.put(self.names[int(n)], [*self.there(t["x"] + x, t["y"] + y, t.get("stands") and not t.get("hollow")), t.get("foot", 0) + up + .3], turn)
         q = np.array(state["joints"], float)
-        inhand = {2000 + k: t for k, t in enumerate(state.get("held", [])) if t.get("inhand")} | {int(n): t for n, t in state["things"].items() if t.get("inhand")}
+        inhand = {n: t for n, t in held.items() if t.get("inhand")} | {int(n): t for n, t in state["things"].items() if t.get("inhand")}
         d.qpos[self.bus.j[:5]], d.qpos[self.bus.j[5]] = np.radians(q + self.bus.true), (state["wide"] + 8 * bool(inhand) - 14.5) / 73
         d.qvel[:] = 0
         self.bus.goal = {i: self.bus._raw(i) for i in MOTORS}
