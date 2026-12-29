@@ -2,6 +2,9 @@ def wipe(n, path=None, rounds=1, speed=60, roll=-90):
     '''Takes number n, like an eraser or a sponge, and rubs it over the bare desk along path, a list of (x, y); without one, side to side in lanes in front of the arm. Lays it down where the path ends.
     needs: not t['stands'] and not t['open'] and t['wide'] <= 50
     gives: not held and not t['stands'] and ((t['x'] - was['x']) ** 2 + (t['y'] - was['y']) ** 2) ** 0.5 > 25
+    why: A lying, graspable thing held firmly keeps its underside on the surface; feeling for contact first, then stroking at that height, gives steady light rubbing without jamming or losing grip.
+    also: Maybe dusting, polishing, spreading a spill with a cloth pad, sweeping crumbs along a custom path, rubbing out marks with rounds=3 and lower speed, or scouting whether a lane is free.
+    fails: Things too wide, standing or open; neighbours near the path; points out of reach. Tall or slippery things may tilt or slip: watch jaw width shrinking. Rubbing itself is never verified.
     '''
     import math
     t = dict(numbered(n))

@@ -2,6 +2,9 @@ def wipe_upright(n, path=None, rounds=1, press=2, lean=0, to=None, turn=0):
     '''Takes number n, like an eraser, stands it on its end and rubs that end over the desk along path, a list of (x, y) 275 to 370 mm out, never letting go; without path, in close lanes ahead. Then lays it down at to.
     needs: not t['stands'] and not t['open'] and not held and t['wide'] <= 50 and 40 <= t['long'] <= 110
     gives: not held and not t['stands'] and ((t['x'] - was['x']) ** 2 + (t['y'] - was['y']) ** 2) ** 0.5 > 25
+    why: A stiff thing gripped upright by a level hand keeps its end flat; pressing 2 mm below touch, in small reach() steps, keeps contact, whereas stroke() lets the hand tilt.
+    also: Scrubbing with a sponge, spreading or dabbing with a block, sweeping crumbs using path; rounds=3 for stubborn marks, lean for an edge, to= for putting it away afterwards.
+    fails: Refuses things wide over 50, or not 40 to 110 long, crowded ground, paths outside 275 to 370 mm. Soft, slippery or top-heavy things may slip: jaws(0) reads under 3.
     '''
     import math
     t = dict(numbered(n))

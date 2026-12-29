@@ -2,6 +2,9 @@ def unstack(n, to=None, turn=0):
     '''Takes number n, which lies on another thing or leans on it, off that without dragging the pile, and lays it on bare desk at to, (x, y), with its long side at turn. Without to it finds a free place itself.
     needs: not t['stands'] and not t['open'] and not held and min(t['wide'], t['long'] or t['wide']) <= 75
     gives: not held and not t['stands'] and ((t['x'] - was['x']) ** 2 + (t['y'] - was['y']) ** 2) ** 0.5 > 25
+    why: Jaws grip the narrow side above whatever lies beneath, then lift straight up from the actual grip point, so friction never drags the pile; leaning things need a low grip, stacked ones high.
+    also: Clearing a cover before taking what is under it, sorting a heap piece by piece, spreading things to be seen, or setting one aside squarely with to and turn before stacking.
+    fails: Thin, slippery or wide things, wrongly listed heights or outlines, crowded neighbours, no bare place. Signs: jaw width far from its width, or jaws closing further after lifting; too low drags the pile.
     '''
     import math
 
