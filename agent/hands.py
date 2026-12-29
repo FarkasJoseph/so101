@@ -51,6 +51,7 @@ CLOSE = 1.5  # mm that the tip may be off once it has settled. More goes only ma
 GENTLY, TOUCH = 25, 3  # mm/s that the jaws shut when they mustn't crush anything, and how many mm something holds them back by then: 1 mm is about 12% of the motor's load
 PRESS = 3  # mm below the desk that it aims for, so that it surely gets there. The servos give: that is about 1 N
 NEAR, FAR = 5, 12  # mm between a thing and the finger that stays, and the one that closes, as they come down around it
+SPARE, LEAST_SPARE = 5, 2  # mm that the hand keeps from what stands if it can, and that it has to keep from that with nothing in its jaws
 FINGER = 1.5  # mm from the tip, the middle of the fixed finger's end, to the side that touches things
 SHUTS, FULL, GIVES = 60, 6, 3  # they feel something they don't know: at so many mm/s, at full force the motor is so many mm further behind than on nothing, and it gives way if it goes on by so many more than the fingers bend
 WIDEST, LEAST = 72, 3  # mm: what fits between the jaws, and what counts as holding something
@@ -434,9 +435,9 @@ class Hands:
 
     def way(self, was, q, must=False):
         """From one place over the desk to another: straight there, or else up, round and down again, or straight up from between things that stand close and straight
-        down again, or both of that. The first of them on which it wouldn't run into itself or the desk, and wouldn't knock anything over. Refused if something is in all of these ways,
-        unless it must."""
-        over, clear, knocks, tall = [np.r_[was[0], UP, was[4]], np.r_[q[0], UP, q[4]], q], [], None, ""
+        down again, or both of that. The first of them on which it wouldn't run into itself or the desk, and wouldn't knock anything over, or come near it if that can be helped. Refused if
+        something is in all of these ways, unless it must."""
+        over, clear, tight, knocks, tall = [np.r_[was[0], UP, was[4]], np.r_[q[0], UP, q[4]], q], [], [], None, ""
         up, down = self.column(was), [*self.column(q)[::-1], q]
         for way in ([q], over, [*up, *down], [*up, *over[:2], *down]):
             tips = [self.kin.fk(p)[0].copy() for a, b in zip([was, *way], way) for p in np.linspace(a, b, 15)]
@@ -446,21 +447,40 @@ class Hands:
             else:
                 if self.in_the_way([was, *way]):
                     clear.append(way)
-                elif not (n := self.knocks([was, *way])):
+                    continue
+                n, near = self.knocks([was, *way])
+                if not near:
                     return way
-                else:
-                    knocks = n
+                knocks = n or knocks
+                tight += [way] * (not n)
+        if tight:
+            return tight[0]
         if must or clear and not knocks:
             return [*clear, over][0]
         raise Refused(f"on the way there the hand would knock against number {knocks}" if knocks else tall or "something is in the way")
 
     def knocks(self, rows):
-        """The number of what the hand would knock against from one of these poses to the next, if anything. It may come as near to that as it is at the first and the last."""
+        """The number of what the hand would knock against from one of these poses to the next, if anything, and whether it comes within SPARE mm of something. It may come as near to that as it is
+        at the first and the last, but see beside()."""
         things, load = self.standing()
         if not things:
+            return None, False
+        near, beside = self.apart(rows, max(0, self.width()), things, load), self.beside(rows[-1])
+        ends = np.minimum(near[0], near[-1]) - 3
+        for n, first, last, least, end in zip(things, near[0], near[-1], near.min(0), ends):
+            if least < min(end, 0) or n == beside and last < first - 3:
+                return n, True
+        return None, (near.min(0) < np.minimum(ends, SPARE)).any()
+
+    def beside(self, q, wide=None, spare=LEAST_SPARE):
+        """The number of what stands within `spare` mm of the empty hand at q, if anything: the list has it some mm off, and it falls over at a touch. Not what the hand goes there to take."""
+        things = {n: t for n, t in self.standing()[0].items() if not t[7]}
+        if self.held or not things:
             return None
-        near = self.apart(rows, max(0, self.width()), things, load)
-        return next((n for n, bad in zip(things, (near < np.minimum(np.minimum(near[0], near[-1]), 3) - 3).any(0)) if bad), None)
+        wide = max(0, self.width() if wide is None else wide)
+        middle = self.kin.fk(q)[0] + (wide / 2 + FINGER) * self.turn()[:, 0]
+        near = self.apart([q, q], wide, things, None)[0]
+        return next((n for (n, t), mm in zip(things.items(), near) if mm < spare and np.hypot(*np.subtract(t[:2], middle[:2])) > 15), None)
 
     def apart(self, rows, wide, things, load):
         """How near the hand comes to each of these things (mm, up to 50), at many places from one of these poses to the next. wide, load: see Around.near()."""
@@ -794,6 +814,8 @@ class Hands:
                 break
             q = there
             rows.append(q)
+        if rows and (n := self.beside(q)) is not None:
+            raise Refused(f"down there the hand would be right beside number {n}, and knock it over")
         *most, last = rows or [None]
         blocked = False
         if most:  # friction has it drift by some mm on the way: it corrects that before the fingers are down beside the thing

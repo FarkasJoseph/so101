@@ -5,7 +5,11 @@ def lift_flat(thing, others=(), across_long=(False, True)):
     dirs = lambda deg: np.array([np.cos(np.radians(deg)), np.sin(np.radians(deg))])
     box = lambda o, more=0: ((float(o["x"]), float(o["y"])), (float(o["long"]) + more, float(o["wide"]) + more), float(o["turn"]))
 
-    def grips():
+    def beside(m, tilt, roll, wide, spare):  # would the hand be that near to what stands?
+        with contextlib.suppress(Exception):  # where it can't get to at all shows below
+            return hands.beside(hands.pose(m, 4, tilt, roll, wide), wide, spare) is not None
+
+    def grips(spare):
         for wide_way in across_long:  # across its long side only if its neighbours leave nothing else
             size, other, turn = (thing["long"], thing["wide"], thing["turn"] + 90) if wide_way else (thing["wide"], thing["long"], thing["turn"])
             for along in (0, 8, -8) if wide_way else (0, 8, -8, 16, -16):
@@ -25,11 +29,11 @@ def lift_flat(thing, others=(), across_long=(False, True)):
                         wide = span + 2 * room
                         across = way + 90 if tilt else way + roll
                         ends = [((m + s * (wide / 2 + 5) * dirs(across)).tolist(), (12, 18), across) for s in (-1, 1)]
-                        if wide < 76 and not any(cv2.rotatedRectangleIntersection(e, box(o))[0] for e in ends for o in others):
+                        if wide < 76 and not any(cv2.rotatedRectangleIntersection(e, box(o))[0] for e in ends for o in others) and not beside(m, tilt, roll, wide, spare):
                             yield m, tilt, roll, wide, span
                             break
     swings = False
-    for m, tilt, roll, wide, span in grips():
+    for m, tilt, roll, wide, span in (g for spare in (5, 2) for g in grips(spare)):
         if hangs(m, tilt, roll, span) > thing["high"] - 5:
             swings = True
             continue

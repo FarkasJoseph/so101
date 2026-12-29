@@ -629,6 +629,9 @@ def hold(n, how="across"):
             raise No(f"{no}. So far out pull({n}) helps: it brings it nearer first", helps=lambda: pull(n))
         if np.hypot(one["x"], one["y"]) < 130:
             raise No(f"{no}. So near to the base outwards({several[0]}) helps: it pushes it further out first", helps=lambda: outwards(several[0]))
+        far = np.hypot(one["x"], one["y"])
+        if far > 230 and (up := next((k for k, o in desk.things.items() if o.get("stands") and k not in several and np.hypot(o["x"] - one["x"], o["y"] - one["y"]) < 75), None)) is not None:
+            raise No(f"{no}. Number {up} stands beside it. pull({several[0]}, {far - 45:.0f}) helps: it brings it nearer, clear of that", helps=lambda: pull(several[0], far - 45))
         beside = {k: apart for k, o in desk.things.items() if k not in several and not o.get("stands") and not o.get("open") and (apart := np.hypot(o["x"] - one["x"], o["y"] - one["y"])) < 70}
         if not beside or "get around" not in str(no):
             raise
@@ -952,7 +955,7 @@ def pull(n, to=285):
     behind, ahead = (pol(far, w, 0)[:2], (18, 26), w), (pol((r + to) / 2, w, 0)[:2], (abs(r - to) + 2 * half, 2 * reaches(t, w + 90) + 6), w)
     for k, o in desk.things.items():
         for where, why in (behind, "right behind it, where the fingertips have to come down"), (ahead, "in its way"):
-            if k != n and cv2.rotatedRectangleIntersection(where, ((o["x"], o["y"]), (o["long"], o["wide"]), o["turn"]))[0]:
+            if k != n and cv2.rotatedRectangleIntersection(where, ((o["x"], o["y"]), (o["wide"] + 8, o["high"] + 8) if o.get("stands") else (o["long"], o["wide"]), o["turn"]))[0]:
                 raise No(f"number {k} lies {why}. So that one has to go first", by=k)
     jaws(0)
     for tilt in range(10, 71, 6):
