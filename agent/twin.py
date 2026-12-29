@@ -26,6 +26,7 @@ from mujoco.rendering.classic import gl_context
 from scipy.spatial.transform import Rotation
 
 import pretend  # before the others: it sees to it that they do without the networks
+import dreams
 import eyes
 import plan
 import table
@@ -45,8 +46,6 @@ EVERY = .05  # s of that between two notes of where everything is
 TIPS = 12  # deg off upright: from there on a thing is tipping over
 PINCH = 10  # mm: with the two fingers no further apart than that they have a wall between them. Else it has to bend
 FINGERS = "finger_fixed", "finger_fixed_back", "finger_moving", "finger_moving_back"
-FRAMES, ACROSS, SMALL = 32, 8, (384, 216)  # the page's film: how many moments of it, how many of them side by side, and how large each
-SHINE = .35, .75, 1, 1  # what clear plastic looks like there
 TALL, FROM = .24, 3  # m that a picture shows from top to bottom, and from how far off: so there is hardly any perspective in it
 
 
@@ -109,6 +108,7 @@ class Twin:
         """state: what the server's belief() says. inside: what the cup holds, if that is something else than most of the desk's things. For learn.py also off: by how much the list
         is wrong about each thing (mm, mm, deg), smooth and heavy: how rough and how heavy all of it is, 1 for the usual, and skill: {name: source} of a move that is to be tried."""
         self.names, things = {}, []
+        self.whose = "whose" in state and state["whose"] | dict(again="off" in state, quiet="quiet" in state, known=state.get("defined", {}) | state.get("skill", {}))  # for dreams.py
         for n, t in state["things"].items():
             name = f"{t['name'] or 'thing'} {n}"
             self.names[int(n)] = name
@@ -392,6 +392,7 @@ class Twin:
         if bus.t - self.last < EVERY:
             return
         self.last = bus.t
+        self.out.pose()
         self.press()
         self.notes.append((bus.t, bus.d.qpos.copy(), {n: (*self.pose(n)[0], *self.pose(n)[1][:, 0]) for n in self.names}, self.touched(), self.robot.hands.grip.closed))
         if bus.t > self.ends:
@@ -400,7 +401,7 @@ class Twin:
     def run(self, program):
         """What came of it: words, a sheet of pictures, and as after what the arm would then take for true, for the next program."""
         r, began = self.robot, self.bus.t
-        self.ends, self.last, self.bus.watch = began + LONGEST, -1, self.note
+        self.ends, self.last, self.bus.watch, self.out = began + LONGEST, -1, self.note, dreams.Out(self, self.whose, program, table.AROUND)
         with contextlib.redirect_stdout(io.StringIO()):
             r.safely(lambda: r.follow(program, stay=True))
         self.bus.clock.sleep(.6)  # until all lies still
@@ -502,26 +503,6 @@ class Twin:
             tiles.append(np.full_like(tiles[0], 255))
         return cv2.imencode(".jpg", np.vstack([np.hstack(tiles[:3]), np.hstack(tiles[3:])]), [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
 
-    def film(self, file, began):
-        """For the page: the arm and the things as the camera above the desk would see them, at FRAMES moments from beginning to end, side by side in one picture that is see-through elsewhere."""
-        m, d, pen, eye, world = self.bus.m, self.bus.d, self.pen, self.bus.m.camera("eye").id, self.bus.m.geom_bodyid == 0
-        m.geom_rgba[(m.geom_rgba[:, 3] < .9) & ~world] = SHINE  # clear plastic would hardly be seen
-        m.geom_rgba[world, 3] = 0  # the desk is in the real picture
-        (wide, tall), times, tiles = SMALL, [note[0] - began for note in self.notes], []
-        rect, im, far = mujoco.MjrRect(0, 0, wide, tall), np.zeros((tall, wide, 3), np.uint8), np.zeros((tall, wide), np.float32)
-        for s in np.linspace(times[0], times[-1], FRAMES):
-            d.qpos[:] = self.notes[min(np.searchsorted(times, s), len(times) - 1)][1]
-            mujoco.mj_forward(m, d)
-            pen.update_scene(d, eye, self.robot.bus.glass)
-            pen.scene.flags[mujoco.mjtRndFlag.mjRND_SHADOW] = pen.scene.flags[mujoco.mjtRndFlag.mjRND_SKYBOX] = 0
-            mujoco.mjr_render(rect, pen.scene, pen._mjr_context)  # Renderer has no way to ask for the colours and the depth of one picture, and it takes a second for both
-            mujoco.mjr_readPixels(im, far, rect, pen._mjr_context)
-            shine = im[..., 2] > im[..., 0].astype(int) + 60
-            tiles.append(np.dstack([im[..., ::-1], np.where(far > 0, np.where(shine, 130, 255), 0).astype(np.uint8)])[::-1])
-        new = Path(file).with_suffix(".new")
-        new.write_bytes(cv2.imencode(".webp", np.vstack([np.hstack(tiles[i:i + ACROSS]) for i in range(0, FRAMES, ACROSS)]), [cv2.IMWRITE_WEBP_QUALITY, 70])[1].tobytes())
-        new.replace(file)  # the page never gets half of one
-
     def tile(self, s, size=(480, 360)):
         m, d = self.bus.m, self.bus.d
         if not hasattr(self, "pen"):
@@ -560,7 +541,7 @@ class Twin:
 
 
 def answer(line, tell=lambda came: None):
-    """What has come of a program in a copy of the desk. tell: hears that before the film for the page is drawn, or the brain would have to wait for it."""
+    """What has come of a program in a copy of the desk. tell: hears that before the copy is cleared away, or the brain would have to wait for it."""
     began, worked, came = time.perf_counter(), time.process_time(), None
     try:
         with contextlib.redirect_stdout(io.StringIO()):
@@ -570,8 +551,7 @@ def answer(line, tell=lambda came: None):
                 words, moments = twin.run(line["program"])  # quiet: without the sheet. That is half of what a short program costs
                 came = words | dict(sheet="" if line.get("quiet") else base64.b64encode(twin.sheet(since, moments)).decode(), seconds=round(time.perf_counter() - began, 1), worked=round(time.process_time() - worked, 1))
                 tell(came)
-                if line.get("film"):
-                    twin.film(line["film"], since)
+                twin.out.end(came)
             finally:
                 twin.close()
     except Exception as no:
@@ -587,4 +567,4 @@ if __name__ == "__main__":
     print("ready", file=out, flush=True)
     for line in sys.stdin:
         answer(json.loads(line), lambda came: print(json.dumps(came), file=out, flush=True))
-        gc.collect()  # each desk takes 0.5 GB, and now nobody waits for it
+        gc.collect()  # a desk takes 0.15 GB, and now nobody waits for it

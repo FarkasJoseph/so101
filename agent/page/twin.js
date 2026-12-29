@@ -3,23 +3,27 @@
 import * as THREE from "three";
 import { OrbitControls } from "./three/OrbitControls.js";
 
-const TIP = new THREE.Vector3(-.0102, -.0002, -.1042);  // kinematics.py's, in the gripper
+export const TIP = new THREE.Vector3(-.0102, -.0002, -.1042);  // kinematics.py's, in the gripper
 const IS = 0xd8d2c8, TO = 0xf0b04f, NO = 0xff8273, TRAIL = 150, SPOTS = 80;
 const numbers = text => text.split(" ").map(Number), rad = THREE.MathUtils.degToRad;
 const thin = { transparent: true, depthWrite: false };
 const lines = (points, color, opacity) => new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color, opacity, ...thin }));
 const [SHELL, MOTOR] = [0xcfc9bf, 0x3d3a37].map(color => new THREE.MeshLambertMaterial({ color, flatShading: true }));
 
-async function stl(name) {
+const loaded = {};
+const stl = name => loaded[name] ??= read(name);  // dreams.js needs them too
+async function read(name) {
   const data = new DataView(await (await fetch(`/model/assets/${name}.stl`)).arrayBuffer()), n = data.getUint32(80, true);
   const at = new Float32Array(9 * n);
   for (let i = 0; i < n; i++) for (let j = 0; j < 9; j++) at[9 * i + j] = data.getFloat32(96 + 50 * i + 4 * j, true);
   return new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(at, 3));
 }
 
-class Arm {
-  constructor(xml, changed) {  // changed(): another part has come
-    Object.assign(this, { changed, joints: {}, known: {} });
+export const robot = async () => new DOMParser().parseFromString(await (await fetch("/model/so101_new_calib.xml")).text(), "text/xml");
+
+export class Arm {
+  constructor(xml, changed, dress = (faces, motor) => new THREE.Mesh(faces, motor ? MOTOR : SHELL)) {  // changed(): another part has come. dress(faces, whether that is a motor): how it looks
+    Object.assign(this, { changed, dress, joints: {}, known: {} });
     this.root = new THREE.Group().add(this.body(xml.querySelector("worldbody > body")));
   }
 
@@ -36,7 +40,7 @@ class Arm {
       if (part.tagName === "body") turns.add(this.body(part));
       if (part.getAttribute("class") !== "visual") continue;
       const name = part.getAttribute("mesh"), thing = place(new THREE.Group(), part);
-      (this.known[name] ??= stl(name)).then(faces => { thing.add(new THREE.Mesh(faces, name.startsWith("sts3215") ? MOTOR : SHELL)), this.changed(); });
+      (this.known[name] ??= stl(name)).then(faces => { thing.add(this.dress(faces, name.startsWith("sts3215"), name)), this.changed(); });
       turns.add(thing);
     }
     if (el.getAttribute("name") === "gripper") this.gripper = turns;
@@ -44,7 +48,11 @@ class Arm {
   }
 
   pose(q, offsets) {  // LeRobot's degrees, and % open for the gripper
-    Object.entries(this.joints).forEach(([name, turns], i) => { turns.rotation.z = rad(i < 5 ? q[i] + offsets[i] : q[5] * 1.33 - 10); });
+    this.turn(q.map((v, i) => rad(i < 5 ? v + offsets[i] : v * 1.33 - 10)));
+  }
+
+  turn(angles) {  // radians, as the model has them
+    Object.values(this.joints).forEach((turns, i) => { turns.rotation.z = angles[i]; });
     this.root.updateMatrixWorld(true);
   }
 
@@ -160,8 +168,7 @@ export class Twin {
   }
 
   async load() {
-    const xml = new DOMParser().parseFromString(await (await fetch("/model/so101_new_calib.xml")).text(), "text/xml");
-    this.arm = new Arm(xml, () => { this.stale = true; });
+    this.arm = new Arm(await robot(), () => { this.stale = true; });
     this.scene.add(this.arm.root);
     this.arm.pose([0, -75, 60, 60, 0, 5], [0, 0, 0, 0, 0]);
     this.arm.root.position.set(-.0388, 0, 0);

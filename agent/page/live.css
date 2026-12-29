@@ -39,9 +39,9 @@ body:not(.brain) #ahead { display: none; }
 .feed i:empty { display: none; }
 #low:has(i:not(:empty)) { aspect-ratio: auto; height: 48px; }  /* without a picture it needs no more */
 #low.wrist::after { content: "from the gripper"; position: absolute; left: 10px; bottom: 6px; font-size: 13px; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
-:has(> #low i:empty) > :is(#low, #layers) { grid-row: 1; }  /* and with one there is room for these beside it */
-:has(> #low i:empty) > #low { grid-column: 1 / 3; }
-:has(> #low i:empty) > #layers { grid-column: 3; grid-template-columns: minmax(0, 1fr); gap: 8px; border: 0; padding: 0; }
+body:not(.brain) > :has(> #low i:empty) > :is(#low, #layers) { grid-row: 1; }  /* and with one there is room for these beside it */
+body:not(.brain) > :has(> #low i:empty) > #low { grid-column: 1 / 3; }
+body:not(.brain) > :has(> #low i:empty) > #layers { grid-column: 3; grid-template-columns: minmax(0, 1fr); gap: 8px; border: 0; padding: 0; }
 #side { grid-area: 2 / 1 / 3 / 3; }
 #side::after { content: "from the side"; position: absolute; left: 10px; bottom: 6px; font-size: 13px; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 aside:has(> #side:not([hidden])) > #layers { grid-row: 1 / 3; }
@@ -168,78 +168,181 @@ body { --is: var(--now); }
 .code q { quotes: none; color: #d9b98a; }
 .code i { font-style: normal; color: var(--dim); }
 
-/* while brain.py is at the arm: in large words what it sees, what the arm does and what comes next. Beside the pictures what came of each move so far */
-body:not(.brain) :is(#strip, #mind, #past), .brain :is(#layers, #how) { display: none; }
-.brain aside { grid-template-columns: minmax(0, 1fr) 0 minmax(0, 1fr); column-gap: 6px; }  /* the two small pictures beside each other, so that the words and the cards have room */
-.brain #low { grid-area: 1 / 1 / 2 / 3; }
-.brain #side { grid-area: 1 / 3 / 2 / 4; }
-#mind { grid-row: 4; align-self: stretch; padding: 4px; overflow: hidden auto; display: flex; flex-direction: column; }
-#mind > * { flex-shrink: 0; }
-#mind h2 { display: flex; gap: 14px; align-items: baseline; min-height: 26px; white-space: nowrap; font-size: 15px; font-weight: 400; color: var(--dim); }
-#mind p + h2, #dreamt { margin-top: 1.6dvh; }
+/* while brain.py is at the arm: on the left the pictures, what the arm does and the box, in the middle what is tried out in copies of the desk, and on the right what Opus thinks */
+body:not(.brain) :is(#strip, #mind, #past, #dreamt, #thinking), .brain :is(#layers, #how) { display: none; }
+.brain { --wide: min(35vw, (100dvh - 480px) * 16 / 9); --idea: #f0ece5; --helper: #e79ac6; --check: #7fb4da; grid: auto auto minmax(0, 1fr) / var(--wide) minmax(0, 1fr) clamp(360px, 26vw, 580px); }
+.brain #high { grid-area: 1 / 1; }
+.brain aside { grid-area: 2 / 1; grid-template: auto auto / minmax(0, 1fr) minmax(0, 1fr); column-gap: 8px; }
+.brain aside > :not(#how) { margin: 0; }
+.brain main { grid-area: 3 / 1; }
+.brain aside > #low { grid-area: 1 / 1; }
+.brain aside > #side { grid-area: 1 / 2; }
+.brain #map { grid-area: 2 / 1 / 3 / 3; }
+.brain #more { grid-area: 3 / 1 / 4 / 3; margin-top: 4px; }
+#dreamt { grid-area: 1 / 2 / 4 / 3; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+#thinking { grid-area: 1 / 3 / 4 / 4; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; position: relative; }
+:is(#dreamt, #thinking) > h2 { display: flex; gap: 14px; align-items: baseline; white-space: nowrap; font-size: 18px; line-height: 26px; font-weight: 600; }
+:is(#dreamt, #thinking) > h2 > * { margin-left: auto; overflow: hidden; text-overflow: ellipsis; font-size: 14px; font-weight: 400; color: var(--dim); }
+
+/* what the arm is at */
+#mind { flex-shrink: 0; padding: 0 4px; }
+#mind h2 { display: flex; gap: 14px; align-items: baseline; min-height: 24px; white-space: nowrap; font-size: 15px; font-weight: 400; color: var(--dim); }
+#mind p + h2 { margin-top: .7dvh; }
 #mind h2 time { margin-left: auto; font-size: 17px; }
 #mind p { overflow-wrap: anywhere; }
 #mind :is(p:empty, h2:has(+ :is(p, ol):empty)) { display: none; }
-#sees, #next { font-size: clamp(17px, 2.3dvh, 26px); line-height: 1.3; }
-#next li + li { font-size: .75em; color: var(--mid); }
-#mind #sees:not(:empty) { min-height: 2lh; }  /* or all below it would jump with every other look */
-#does { font-size: clamp(24px, 3.5dvh, 40px); line-height: 1.2; font-weight: 600; }
-#why, #else { font-size: clamp(15px, 1.95dvh, 21px); color: var(--mid); }
-#mind #else { display: block; min-height: 1lh; color: var(--dim); }  /* its place stays, so that nothing below it jumps */
+#next { font-size: clamp(16px, 1.8dvh, 20px); line-height: 1.35; color: var(--mid); display: flex; flex-wrap: wrap; }
+#next li + li::before { content: ", then "; white-space: pre; }
+#does { font-size: clamp(22px, 3dvh, 32px); line-height: 1.2; font-weight: 600; }
+#why, #else { font-size: clamp(15px, 1.75dvh, 18px); line-height: 1.4; color: var(--mid); }
+#mind #else { color: var(--dim); }
 #last, #because { overflow: hidden; text-overflow: ellipsis; }
-#mind .now { color: var(--now); }
-#mind #thinks.now { color: var(--ink); }
-#takes { color: var(--now); }
+#mind .now, #takes { color: var(--now); }
 #mind .yes { color: var(--go); }
 :is(#mind .no, #last) { color: var(--no); }
 #mind #last.reflex { color: #b795f0; }
 #next s { margin-left: 14px; color: var(--dim); animation: gone 5s forwards; }  /* it has changed its mind */
 #mind #kind { font-style: normal; color: var(--dim); }
 #mind #kind:not(:empty) { padding: 0 7px; font-size: 13px; line-height: 18px; border: 1px solid var(--line); border-radius: 9px; }
-
-/* what it imagines: a card for each program, in what is left below the plan, so that nothing else moves when they come and go */
-#dreamt { flex: 1 0 190px; display: flex; flex-direction: column; gap: 6px; min-height: 190px; }
-#dreamt:has(ol:empty) { display: none; }
-#dreamt .ago::after { content: " ago"; }
-#mind:has(#dreams li) :is(#next li + li, #because) { display: none; }
-#dreams { --cols: 1; --rows: 1; --words: 46px; flex: 1; min-height: 0; container-type: size; display: grid; grid-template-columns: repeat(var(--cols), auto); justify-content: start; align-content: start; gap: 8px 12px; }
-#dreams:has(li:nth-child(2)) { --cols: 2; }
-#dreams:has(li:nth-child(3)) { --rows: 2; --words: 38px; }
-#dreams li { width: min((100cqw - (var(--cols) - 1) * 12px) / var(--cols), ((100cqh - (var(--rows) - 1) * 8px) / var(--rows) - var(--words)) * 16 / 9); font-size: 13px; line-height: 19px; white-space: nowrap; }
-#dreams li > div:first-child { position: relative; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: var(--field); box-shadow: inset 0 0 0 1px var(--line); }
-#dreams :is(canvas, i) { position: absolute; inset: 0; width: 100%; height: 100%; }
-#dreams i { background-size: 800% 400%; }
-#dreams li > div + div { display: flex; gap: 7px; }
-#dreams :is(span, p) { overflow: hidden; text-overflow: ellipsis; }
-#dreams b { color: var(--mid); }
-#dreams b:empty { display: none; }
-#dreams p { color: var(--go); }
-#dreams .no p { color: var(--no); }
-#dreams .no > div:first-child { box-shadow: 0 0 0 1px var(--no); }
-#dreams :is(.open, .unsure) p { color: var(--dim); }
-#dreams .open canvas { opacity: .4; }
-#dreams .open > div:first-child::after { content: ""; position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px; border: 2px solid var(--line); border-top-color: var(--now); border-radius: 50%; animation: turns 1.1s linear infinite; }
-#dreams:not(:has(li:nth-child(2))) li { font-size: 17px; line-height: 23px; }
-@keyframes turns { to { transform: rotate(1turn); } }
 @keyframes gone { 60% { opacity: 1; } to { opacity: 0; } }
-#past { flex: 0 0 34%; contain: size; overflow: auto; mask: linear-gradient(#000 calc(100% - 24px), transparent); font-size: 15px; line-height: 1.35; color: var(--mid); }  /* beside the conversation: what it has done, the newest first */
+#past { flex: 0 0 38%; contain: size; overflow: auto; mask: linear-gradient(#000 calc(100% - 24px), transparent); font-size: 15px; line-height: 1.35; color: var(--mid); }  /* beside the conversation: what it has done, the newest first */
 #past { padding-left: 14px; border-left: 1px solid var(--line); }
 #past::before { content: "done so far"; font-size: 13px; color: var(--dim); }
 #past li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 0 8px; align-items: baseline; padding: 2px 0; }
 #past li::before { content: ""; grid-column: 1; }
 #past small { grid-column: 2 / -1; font-size: 14px; color: var(--no); }
 #past em { grid-column: 3; font-size: 13px; font-style: normal; color: var(--dim); }
-#past .eyes { font-size: 14px; color: #6fa8cf; }  /* what the quick eyes have checked */
-#past .unsure::before { content: "?"; }
-#past .unsure small { color: var(--dim); }
-#low[hidden] ~ #mind { grid-row: 1; }  /* a simulated arm has only the camera above the desk */
 :is(#past, #did) .worked::before { content: "✓"; color: var(--go); }
 :is(#past, #did) :is(.failed, .broken, .stopped)::before { content: "✕"; color: var(--no); }
 
-/* and under the desk who did what when, up to now, and what comes next: each thought, and each move of the arm. Below that the newest line of the notebook */
+/* the copies of the desk: dreams.js draws all scenes on the one canvas behind the cards, each where its card leaves room for it */
+#stage { flex: 1; min-height: 0; position: relative; overflow: hidden; border-radius: 12px; }
+#stage canvas { position: absolute; left: 0; top: 0; }
+#stage p { position: absolute; }
+#stage > p { inset: 0; margin: auto; width: 40ch; max-width: 90%; height: fit-content; text-align: center; color: var(--dim); opacity: 0; transition: opacity 1s; }
+#dreams:is(.empty, :empty) + p { opacity: 1; }
+#dreams { position: absolute; inset: 0; display: grid; gap: 10px; }
+#dreams li { --whose: var(--now); container-type: inline-size; position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: 12px; cursor: pointer; box-shadow: inset 0 0 0 1px #ffffff0d; transition: box-shadow .3s, opacity 1s; }
+@container (max-width: 195px) { #dreams :is(em, .moment) { display: none; } }  /* small ones have no room for more than whose they are */
+#dreams li:hover { box-shadow: inset 0 0 0 1px #ffffff30; }
+#dreams .whose-idea { --whose: var(--idea); }
+#dreams :is(.whose-helper, .whose-found) { --whose: var(--helper); }
+#dreams .view { flex: 1; min-height: 0; position: relative; box-shadow: inset 0 0 26px 14px var(--back); }  /* its edges melt into the page */
+#dreams header { position: absolute; left: 6px; right: 6px; top: 6px; display: flex; flex-wrap: wrap; gap: 3px; font-size: 13px; line-height: 20px; white-space: nowrap; pointer-events: none; }
+#dreams header > :not(:empty) { max-width: 100%; padding: 0 8px; border-radius: 8px; background: #151413b8; overflow: hidden; text-overflow: ellipsis; }
+#dreams b { font-weight: 600; color: var(--whose); }
+#dreams b::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 4px; background: var(--whose); }
+#dreams li:not(.over) b::before { animation: beats 1.2s infinite alternate; }
+@keyframes beats { to { opacity: .25; } }
+#dreams em { overflow: hidden; text-overflow: ellipsis; font-style: normal; color: var(--mid); }
+#dreams em.yes { color: var(--go); }
+#dreams em.no { color: var(--no); }
+#dreams :is(em, .moment):empty { display: none; }
+#dreams .moment.no { color: var(--no); }
+#dreams .bar { flex: none; position: relative; height: 3px; margin: 0 10px; border-radius: 2px; background: #ffffff14; }
+#dreams .bar i { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: #ffffff30; }
+#dreams .bar i + i { background: var(--whose); }
+#dreams .bar u { position: absolute; top: -2px; width: 3px; height: 7px; margin-left: -1px; border-radius: 1px; background: var(--ink); opacity: .7; }
+#dreams .bar u.no { background: var(--no); opacity: 1; }
+#dreams :is(h3, li > p) { flex: none; padding: 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#dreams h3 { padding-top: 3px; font-size: 14px; line-height: 20px; font-weight: 600; }
+#dreams li > p { position: static; height: 23px; padding-bottom: 4px; font-size: 13px; line-height: 20px; color: var(--dim); font-variant-numeric: tabular-nums; }
+#dreams .yes > p { color: var(--ink); }  /* it only tells how that ended. Whether it was meant to, a copy can't know */
+#dreams .no > p { color: var(--no); }
+#dreams .no > p::before { content: "✕ "; }
+#dreams .stale:not(.large, :hover) { opacity: .6; }
+#dreams .more { display: none; }
+#dreams.small li:not(.large) :is(h3, em, .moment) { display: none; }
+#dreams.small li:not(.large) > p { font-size: 12.5px; }
+#dreams .large { cursor: default; box-shadow: inset 0 0 0 1px var(--line); }
+#dreams .large .view { cursor: grab; }
+#dreams .large .bar { height: 6px; cursor: pointer; }
+#dreams .large .bar u { top: -3px; height: 12px; }
+#dreams .large h3 { font-size: 20px; line-height: 28px; }
+#dreams .large > p { font-size: 16px; height: 26px; }
+#dreams .large header { left: 10px; top: 10px; flex-direction: column; align-items: start; font-size: 16px; line-height: 28px; }
+#dreams .large .more { display: block; flex: none; max-height: 34%; overflow: auto; padding: 0 10px 8px; font-size: 14px; color: var(--mid); cursor: auto; }
+#dreams .large .more p { position: static; }
+#dreams .more .moments { color: var(--dim); }
+#dreams .more summary { color: var(--dim); }
+
+/* what Opus thinks, the newest on top */
+#thinking nav { display: flex; gap: 4px; }
+#thinking nav button { padding: 0 8px; font-size: 12.5px; line-height: 22px; color: var(--ink); background: var(--field); border-radius: 11px; }
+#thinking nav button::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 4px; background: var(--now); }
+#thinking nav [data-kind=help]::before { background: var(--helper); }
+#thinking nav [data-kind=check]::before { background: var(--check); }
+#thinking nav .off { color: var(--dim); opacity: .6; }
+#thinking .pill { position: absolute; z-index: 1; top: 44px; left: 50%; translate: -50% 0; padding: 2px 14px; font-size: 14px; color: #1d1509; background: var(--now); border-radius: 14px; box-shadow: 0 4px 16px #000a; }
+#stream { flex: 1; min-height: 0; overflow: hidden auto; padding-right: 6px; mask: linear-gradient(#000 calc(100% - 40px), transparent); font-size: 15px; line-height: 1.42; color: var(--mid); }
+#stream.no-thought .thought, #stream.no-help .help, #stream.no-check .check { display: none; }
+#stream > li { --whose: var(--now); position: relative; padding: 9px 4px 11px 22px; }
+#stream > li::before { content: ""; position: absolute; left: 7px; top: 0; bottom: 0; border-left: 1px solid var(--line); }
+#stream > li::after { content: ""; position: absolute; left: 3px; top: 17px; width: 9px; height: 9px; border-radius: 5px; background: var(--whose); box-shadow: 0 0 0 4px var(--back); }
+#stream > .help { --whose: var(--helper); }
+#stream > .check { --whose: var(--check); }
+#stream > .heard { --whose: var(--ink); }
+#stream > .news { --whose: var(--dim); }
+#stream > .quiet::after { background: var(--back); box-shadow: inset 0 0 0 1.5px var(--dim), 0 0 0 4px var(--back); }
+#stream > .now::after { animation: beats .7s infinite alternate; }
+#stream > .new { animation: comes .5s; }
+@keyframes comes { from { opacity: 0; translate: 0 -10px; } }
+#stream header { display: flex; gap: 10px; align-items: baseline; font-size: 13px; line-height: 20px; color: var(--dim); }
+#stream header b { font-size: 14px; font-weight: 600; color: var(--whose); }
+#stream time { margin-left: auto; font-size: 13px; }
+#stream .sees { font-size: 17px; line-height: 1.35; color: var(--ink); text-wrap: pretty; }
+#stream > .now .sees { font-size: 20px; }
+#stream .job { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--dim); }
+#stream .thinks { margin: 6px 0; padding-left: 12px; border-left: 2px solid color-mix(in srgb, var(--whose) 45%, transparent); color: #cbc4b8; white-space: pre-line; }
+#stream .thinks summary { list-style: none; }
+#stream .thinks summary::after { content: " all of it"; color: var(--dim); }
+#stream .thinks[open] summary { display: none; }
+#stream .row { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 0 10px; padding-top: 3px; }
+#stream .row > i { font-style: normal; font-size: 13px; line-height: 21px; color: var(--dim); }
+#stream strong { font-weight: 600; color: var(--ink); }
+#stream .row small { margin-left: 5px; font-size: 15px; color: var(--mid); }
+#stream .row small::before { content: "because: "; color: var(--dim); }
+#stream .row p { display: flow-root; }
+#stream .row p time { float: right; }
+#stream .row p > span { display: inline-block; width: 18px; }
+#stream .worked > span { color: var(--go); }
+#stream :is(.failed, .broken, .stopped), #stream p.no { color: var(--no); }
+#stream p.now { color: var(--now); }
+#stream p.now > span { display: none; }
+#stream .stops .row:first-of-type > i { color: var(--no); }
+#stream .way { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; width: 100%; gap: 0 6px; padding: 2px 8px; margin: 1px 0 3px -8px; text-align: left; line-height: 20px; background: none; border-radius: 8px; user-select: text; }
+#stream .way:enabled:hover { background: var(--field); }
+#stream .way:disabled { cursor: default; }
+#stream .way i, #stream .watch { font-style: normal; font-size: 12.5px; color: var(--dim); }
+#stream .way:hover i, #stream .watch:hover { color: var(--ink); }
+#stream .way em { grid-column: 2 / 4; }
+#stream .watch { margin-left: 8px; background: none; text-decoration: underline dotted; }
+#stream .way b { font-weight: 600; color: var(--whose); }
+#stream .way span { color: var(--ink); }
+#stream .way em { font-style: normal; color: var(--dim); }
+#stream .way.yes em { color: var(--mid); }
+#stream .way.no em { color: var(--no); }
+#stream .code-of { margin-top: 3px; font-size: 13px; }
+#stream .code-of summary { color: var(--dim); }
+#stream .code { margin: 4px 0; padding: 6px 8px; border-radius: 8px; background: var(--field); }
+#stream > :is(.check, .heard, .news, .quiet) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding-block: 4px; }
+#stream > :is(.check, .heard, .news, .quiet)::after { top: 11px; }
+#stream .check { font-size: 14px; }
+#stream .check b { font-weight: 600; color: var(--check); }
+#stream .check em { font-style: normal; color: var(--dim); }
+#stream .check em.yes { color: var(--go); }
+#stream .check em.no { color: var(--no); }
+#stream .heard p { font-size: 19px; line-height: 1.35; color: var(--ink); }
+#stream .quiet { font-size: 14px; color: var(--dim); }
+#stream .quiet :is(p, small) { grid-column: 1; }
+#stream .quiet small { font-size: 13px; }
+#stream .quiet > span { grid-area: 1 / 2; display: flex; gap: 8px; align-items: baseline; }
+#stream .quiet button { padding: 0 8px; font-size: 12.5px; line-height: 19px; color: var(--mid); background: var(--field); border-radius: 9px; }
+
+/* and under that who did what when, up to now, and what comes next: each thought, and each move of the arm. Below that the newest line of the notebook */
 #strip { display: grid; grid: 22px 18px 32px 12px 12px 20px 20px / 76px minmax(0, 1fr); gap: 4px 0; align-items: center; padding-left: 4px; font-size: 15px; color: var(--dim); }
 #strip b { font-weight: 400; }
-#strip p { grid-column: 2; font-size: 17px; color: var(--mid); }  /* for whoever has never seen it, until somebody says something */
+#strip p { grid-column: 2; font-size: 15px; line-height: 1.3; color: var(--mid); }  /* for whoever has never seen it, until somebody says something */
 #strip :is(b, p):nth-of-type(1) { grid-row: 1; }
 #strip :is(b, p):nth-of-type(2) { grid-row: 2; }
 #strip :is(b, p):nth-of-type(3) { grid-row: 3; }
@@ -250,9 +353,8 @@ body:not(.brain) :is(#strip, #mind, #past), .brain :is(#layers, #how) { display:
 #practice { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 #strip.new b:nth-of-type(7), #strip b:nth-of-type(7):has(~ #practice:empty) { visibility: hidden; }
 #strip:not(.new) :is(b:nth-of-type(4), b:nth-of-type(5)) { font-size: 14px; line-height: 12px; }
-#strip.new { grid-template-rows: repeat(6, 24px) 0; }
-#strip:not(.new) p, #strip.new :is(div:first-of-type, span), #strip:has(~ #need:not([hidden])) { display: none; }
-.brain #need { min-height: 136px; }  /* it stands in the strip's place, so that nothing jumps */
+#strip.new { grid-template-rows: repeat(6, auto) 0; }
+#strip:not(.new) p, #strip.new :is(div:first-of-type, span) { display: none; }
 #strip > div:first-of-type { grid-area: 1 / 2 / 6 / 3; align-self: stretch; position: relative; overflow: hidden; container-type: inline-size; }
 #strip > div:first-of-type::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, var(--back), transparent 30px calc(100% - 60px), var(--back)); pointer-events: none; }
 #strip :is(ol, li, i) { position: absolute; }
@@ -329,10 +431,7 @@ body:not(.brain) :is(#strip, #mind, #past), .brain :is(#layers, #how) { display:
   #low:has(i:not(:empty)), #side { display: none; }
   #twin { position: absolute; }
   #back { flex: 1 1 0px; min-height: 0; flex-direction: column; }
-  #layers, #map, #how, #more, #strip, #past, #mind :is(h2, #next, #else, #dreamt) { display: none; }
-  #mind { padding: 0 10px; }
-  #mind #sees { min-height: 0; }
-  main { order: 1; }  /* below what the brain is at */
+  #layers, #map, #how, #more, #strip, #past, #mind :is(h2, #next, #else) { display: none; }
   #talk { flex: 1 1 0px; }
   #talk, #box textarea { font-size: 17px; }
   #talk .waits > time:first-of-type { display: flex; justify-content: space-between; align-items: center; white-space: normal; }
@@ -353,8 +452,6 @@ body:not(.brain) :is(#strip, #mind, #past), .brain :is(#layers, #how) { display:
 }
 @media (max-height: 800px) and (min-width: 901px) and (min-aspect-ratio: 1) {  /* a low window */
   .brain #past { display: none; }
-  #dreams:has(li:nth-child(3)) { --cols: 4; --rows: 1; --words: 56px; }  /* four in a row are larger here than two by two */
-  #dreams li p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; line-height: 17px; }
 }
 @media (max-height: 560px) and (max-aspect-ratio: 1) { #low, #twin { display: none; } }  /* its keyboard is open */
 @media (max-height: 300px) { #need { flex-direction: row; align-items: center; } }
@@ -363,4 +460,29 @@ body:not(.brain) :is(#strip, #mind, #past), .brain :is(#layers, #how) { display:
   main { flex: 1; min-width: 0; padding: 8px 10px 0 0; }
   #high { flex: none; align-self: start; width: 50vw; }
   #low { inset: auto auto 10px 0; width: calc((100dvh - 28.2vw - 20px) * 16 / 9); }
+}
+@media (max-width: 1240px) and (min-width: 901px) and (min-aspect-ratio: 1) and (min-height: 501px) {  /* two columns: the thoughts below the copies */
+  .brain { grid: auto auto minmax(0, 1fr) / minmax(0, 46fr) minmax(0, 54fr); --wide: auto; }
+  .brain #dreamt { grid-area: 1 / 2 / 3 / 3; }
+  .brain #thinking { grid-area: 3 / 2; }
+  .brain #strip { display: none; }
+}
+@media (max-height: 500px) and (min-aspect-ratio: 1) { .brain :is(#dreamt, #thinking) { display: none; } }  /* there is no room for these beside a phone's picture */
+@media (max-width: 900px) and (min-height: 501px), (max-aspect-ratio: 1) {  /* a phone, or a narrow window: all of it one below the other, with the picture on top and the box at the bottom always there */
+  body.brain { height: auto; min-height: 100dvh; overflow: visible; }
+  .brain main { display: contents; }
+  .brain #high { position: sticky; top: 0; z-index: 3; width: min(100vw, 34dvh * 16 / 9); }
+  .brain :is(#low, #twin) { position: fixed; z-index: 4; }
+  .brain :is(#mind, #dreamt, #thinking) { padding: 0 10px; }
+  .brain #back { display: none; }  /* the stream has what was said too */
+  .brain #stage { flex: none; height: 430px; }
+  .brain #dreams { grid: repeat(2, minmax(0, 1fr)) / auto-flow 56vw; overflow: auto hidden; scroll-snap-type: x proximity; }
+  .brain #dreams li { scroll-snap-align: start; }
+  .brain #dreams li:not(.over) { order: -1; }  /* those at work first */
+  .brain #dreams.small { grid: minmax(0, 1fr) / auto-flow 100%; }
+  .brain #dreams.small li:not(.large) { display: none; }
+  .brain #stream { flex: none; overflow: visible; mask: none; }
+  .brain #thinking { order: 1; }
+  .brain :is(#need, #say) { order: 2; position: sticky; bottom: 0; z-index: 3; margin-top: auto; padding: 8px 10px; background: var(--back); }
+  .brain #need { bottom: 130px; background: #33291a; }
 }

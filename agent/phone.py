@@ -10,6 +10,7 @@ import asyncio
 import contextlib
 import hmac
 import json
+import mimetypes
 import os
 import re
 import secrets
@@ -26,7 +27,8 @@ import uvicorn  # noqa: E402
 from starlette.applications import Starlette  # noqa: E402
 from starlette.requests import HTTPConnection  # noqa: E402
 from starlette.responses import FileResponse, PlainTextResponse, Response  # noqa: E402
-from starlette.routing import Route, WebSocketRoute  # noqa: E402
+from starlette.routing import Mount, Route, WebSocketRoute  # noqa: E402
+from starlette.staticfiles import StaticFiles  # noqa: E402
 from starlette.websockets import WebSocketDisconnect  # noqa: E402
 from websockets.asyncio.client import connect  # noqa: E402
 from websockets.exceptions import WebSocketException  # noqa: E402
@@ -53,8 +55,7 @@ def slim(m):
                                         | dict(came=p["came"] and dict(text=p["came"][1][-900:], wrong=p["came"][3])) for p in e["parts"]]) for e in m["talk"]])
     if b := m.get("brain"):
         return dict(brain={k: b[k] for k in ("works", "done", "over", "sees")} | dict(
-            practice=b.get("practice", ""), next=[does for does, _ in b["next"] if does][:1], moves=[m for m in b["moves"] if m["does"] or not m["ended"]][-20:],
-            dreams=[{k: d.get(k) for k in ("which", "does", "began", "ended", "how", "note", "film", "lasts")} for d in b.get("dreams", [])]))
+            practice=b.get("practice", ""), next=[does for does, _ in b["next"] if does][:1], moves=[m for m in b["moves"] if m["does"] or not m["ended"]][-20:]))
     if "status" in m:
         s = m["state"] or {}
         return dict(status=m["status"], now=round(m["now"]), busy=m["busy"], awake=m["awake"], asks=m["asks"], names=s.get("names"), real=s.get("real"), button=s.get("button"),
@@ -82,6 +83,8 @@ async def relay(phone, url):
                     await phone.send_json(dict(arm=True))
                     told, state, at, thought = {}, None, 0, None
                     async for data in arm:
+                        if data[0] == 9:  # where all is in a dream, as it goes along: that is too much for wifi. The phone gets the file once it is over
+                            continue
                         if isinstance(data, bytes):
                             i = data[0]  # 0, 1: the webcams, high and low. 2, 3: the robot's own, from the desk and its wrist, and these go first
                             place = i - 2 if i > 1 else 1 if i == 0 and lent else i
@@ -98,6 +101,10 @@ async def relay(phone, url):
                             told |= {e["id"]: e for e in new}
                             if new:
                                 await phone.send_json(dict(talk=new))
+                        elif "dream" in m:
+                            await phone.send_json(m)
+                        elif "stream" in m:
+                            pass
                         elif "brain" in m:
                             if (now := slim(m) or m) != thought:  # not each thought, only what is new to read
                                 thought = now
@@ -137,14 +144,14 @@ def site(key, url):
         await ws.accept()
         await relay(ws, url)
 
-    async def film(request):
-        """What brain.py imagines, as live.py has it."""
+    async def dream(request):
+        """What went on in a copy of the desk, as live.py has it."""
         name = request.path_params["name"]
-        if re.fullmatch(r"[0-9]+\.webp", name):
+        if re.fullmatch(r"[0-9]+\.dream", name):
             with contextlib.suppress(OSError):
                 got = await asyncio.to_thread(lambda: urllib.request.urlopen(f"{url}/dreams/{name}", timeout=3).read())
-                return Response(got, media_type="image/webp", headers={"Cache-Control": "max-age=3600"})
-        return PlainTextResponse("no such film", 404)
+                return Response(got, media_type="application/octet-stream", headers={"Cache-Control": "max-age=3600"})
+        return PlainTextResponse("no such dream", 404)
 
     async def stop(request):
         """Stop once more, on a connection of its own: it works even if the phone's other one has just died."""
@@ -155,7 +162,9 @@ def site(key, url):
             return PlainTextResponse("the arm's page isn't running", 503)
         return PlainTextResponse("sent")
 
-    pages = Starlette(routes=[Route("/", page), WebSocketRoute("/feed", feed), Route("/stop", stop, methods=["POST"]), Route("/dreams/{name}", film)])
+    mimetypes.add_type("text/javascript", ".js")  # Windows may have another idea
+    pages = Starlette(routes=[Route("/", page), WebSocketRoute("/feed", feed), Route("/stop", stop, methods=["POST"]), Route("/dreams/{name}", dream),
+                              Mount("/page", StaticFiles(directory=HERE / "page")), Mount("/model", StaticFiles(directory=HERE.parent / "model"))])
 
     async def app(scope, receive, send):
         if scope["type"] == "lifespan":

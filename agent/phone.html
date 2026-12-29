@@ -42,19 +42,31 @@
   #act:empty { display: none; }
 
   #talk { flex: 1 1 0; min-height: 0; overflow: hidden auto; padding: 4px 14px 14px; overflow-wrap: anywhere; }
-  #ideas { flex: none; display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 14px; padding: 10px 14px 6px; border-bottom: 1px solid var(--line); }
-  #ideas figure { flex: none; width: 66vw; max-width: 300px; scroll-snap-align: start; font-size: 14px; line-height: 19px; white-space: nowrap; }
-  #ideas figure > div { position: relative; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: var(--field); }
-  #ideas :is(canvas, i) { position: absolute; inset: 0; width: 100%; height: 100%; }
-  #ideas i { background-size: 800% 400%; }
-  #ideas :is(b, figcaption span) { overflow: hidden; text-overflow: ellipsis; display: block; font-weight: 400; }
-  #ideas figcaption span { color: var(--go); }
-  #ideas .no span { color: var(--no); }
-  #ideas .no > div { box-shadow: 0 0 0 1px var(--no); }
-  #ideas :is(.open, .unsure) span { color: var(--dim); }
-  #ideas .open canvas { opacity: .4; }
-  #ideas .open > div::after { content: ""; position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px; border: 2px solid var(--line); border-top-color: var(--now); border-radius: 50%; animation: turns 1.1s linear infinite; }
-  @keyframes turns { to { transform: rotate(1turn); } }
+  #ideas { --now: #f0b04f; flex: 0 1 226px; min-height: 0; position: relative; overflow: hidden; border-bottom: 1px solid var(--line); }  /* dreams.js draws what the brain tries out on the one canvas, where each card leaves room for it */
+  #ideas canvas { position: absolute; left: 0; top: 0; }
+  #ideas ol { position: absolute; inset: 0; display: grid; grid: minmax(0, 1fr) / auto-flow min(72vw, 320px); gap: 8px; padding: 6px 10px; overflow: auto hidden; scroll-snap-type: x proximity; list-style: none; }
+  #ideas li { --whose: var(--now); position: relative; min-width: 0; display: flex; flex-direction: column; scroll-snap-align: start; font-size: 14px; line-height: 20px; white-space: nowrap; border-radius: 10px; box-shadow: inset 0 0 0 1px #ffffff12; }
+  #ideas li:not(.over) { order: 1; }  /* of those at work there is nothing to see here yet */
+  #ideas .whose-idea { --whose: var(--ink); }
+  #ideas :is(.whose-helper, .whose-found) { --whose: #e79ac6; }
+  #ideas .view { flex: 1; min-height: 0; box-shadow: inset 0 0 22px 12px var(--back); }
+  #ideas header { position: absolute; left: 6px; right: 6px; top: 6px; display: flex; flex-wrap: wrap; gap: 3px; font-size: 13px; }
+  #ideas header > :not(:empty) { padding: 0 8px; border-radius: 8px; background: #151413b8; }
+  #ideas header b { color: var(--whose); }
+  #ideas em { font-style: normal; color: var(--mid); }
+  #ideas .bar { position: relative; height: 3px; margin: 0 10px; background: #ffffff14; }
+  #ideas .bar i { position: absolute; inset: 0 auto 0 0; background: #ffffff30; }
+  #ideas .bar i + i { background: var(--whose); }
+  #ideas .bar u { position: absolute; top: -2px; width: 3px; height: 7px; background: var(--ink); }
+  #ideas :is(h3, p) { padding: 0 10px; font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
+  #ideas p { height: 24px; color: var(--dim); }
+  #ideas .yes p { color: var(--ink); }
+  #ideas .no :is(p, .moment) { color: var(--no); }
+  #ideas .more { display: none; }
+  #ideas.large { flex: 1 1 0; }  /* it has the room of the list below it, and STOP stays where it is */
+  #ideas.large ~ #talk { display: none; }
+  #ideas.large ol { grid-auto-columns: 100%; }
+  #ideas.large li:not(.large) { display: none; }
   @media (max-height: 560px) { #ideas { display: none; } }
   .practice { margin-top: 12px; font-size: 14px; color: var(--dim); }
   h2 { margin: 12px 0 2px; font-size: 14px; font-weight: 600; color: var(--dim); }
@@ -99,7 +111,7 @@
   <p id="why"></p>
   <p id="act"></p>
 </section>
-<div id="ideas" hidden></div>
+<div id="ideas" hidden><canvas></canvas><ol></ol></div>
 <div id="talk"></div>
 <div id="foot">
   <p id="warn" hidden></p>
@@ -107,6 +119,7 @@
   <div id="buttons"><button id="go" hidden></button><button id="stop">STOP</button></div>
 </div>
 
+<script type="importmap">{"imports": {"three": "./page/three/three.module.min.js"}}</script>
 <script>
 const $ = what => document.querySelector(what);
 const make = (tag, props = {}, ...inside) => { const el = Object.assign(document.createElement(tag), props); el.append(...inside); return el; };
@@ -127,48 +140,21 @@ $("#eyes").onclick = () => {  // the next one is the large one then
   views.forEach((img, i) => img.classList.toggle("small", i !== next));
 };
 
-// --- what the brain imagines: the same cards as on the big page, in a row to swipe ---
-const cards = new Map();  // key → its card
-const seenOnes = new IntersectionObserver(all => all.forEach(({ target, isIntersecting }) => { target.shows = isIntersecting; }), { root: $("#ideas") });  // only those load their film
-function load(li, name) {
-  const img = li.img = new Image();
-  let tries = 0;
-  img.onload = () => { li.frame.style.backgroundImage = `url("${img.src}")`; };
-  img.onerror = () => { if (++tries < 20) setTimeout(() => { img.src = `dreams/${name}?${tries}`; }, 500); };  // it may be there a second or two later
-  img.src = `dreams/${name}`, li.name = name;
+// --- what the brain tries out in copies of the desk: the same scenes as on the big page, in a row to swipe ---
+let gallery = null;  // a promise of page/dreams.js's, from the first one on
+function dream(said) {
+  gallery ??= import("./page/dreams.js?2").then(({ Dreams }) => {
+    $("#ideas").hidden = false;
+    return new Dreams($("#ideas ol"), $("#ideas canvas"), { pulls: true, opened: large => $("#ideas").classList.toggle("large", !!large) });
+  });
+  gallery.then(all => all.hear(said));
 }
 function ideas() {
-  const now = state && state.now + (Date.now() - heardState) / 1000;
-  const fresh = (now && brain?.dreams || []).filter(d => d.ended ? now - d.ended < 60 : now - d.began < 90);
-  let shown = fresh.filter(d => d.which.length === 1);
-  if (!shown.length) shown = fresh;
-  shown = shown.slice(-4);
-  const keys = shown.map(d => `${d.which} ${d.began ?? d.ended}`), row = $("#ideas");
-  for (const [key, li] of cards) if (!keys.includes(key)) seenOnes.unobserve(li), li.remove(), cards.delete(key);
-  shown.forEach((d, i) => {
-    let li = cards.get(keys[i]);
-    if (!li) {
-      const still = make("canvas", { width: 480, height: 270 }), frame = make("i"), words = make("b"), note = make("span");
-      cards.set(keys[i], li = Object.assign(make("figure", {}, make("div", {}, still, frame), make("figcaption", {}, words, note)), { still, frame, words, note, from: Date.now() }));
-      seenOnes.observe(li);
-    }
-    if (row.children[i] !== li) row.insertBefore(li, row.children[i] ?? null);
-    li.dream = d, li.className = `${d.how}${d.ended ? "" : " open"}${d.note === "it couldn't imagine that" ? " unsure" : ""}`;
-    const does = d.does || (d.which === "now" ? "the move it has just begun" : d.which === "then" ? "a later step of the plan" : "another way");
-    li.words.textContent = `${d.which.length === 1 ? `${d.which}  ` : ""}${plain(does)}`, li.note.textContent = d.ended ? plain(d.note) : "imagining it";
+  gallery?.then(all => {
+    if (state) all.clock = state.now + (Date.now() - heardState) / 1000 - performance.now() / 1000;
+    $("#ideas").hidden = !brain || !all.cards.some(card => !all.stale(card));
   });
-  row.hidden = !shown.length;
 }
-setInterval(() => {
-  for (const li of cards.values()) {
-    if (li.still && views[0].complete && views[0].naturalWidth) li.still.getContext("2d").drawImage(views[0], 0, 0, 480, 270), li.still = null;  // the desk as it is when the idea arrives
-    const { film, lasts } = li.dream;
-    if (!film || !li.shows) continue;
-    if (li.name !== film) load(li, film);
-    const loop = Math.max(2.5, Math.min(7, lasts / 3)), n = Math.min(31, Math.floor((Date.now() - li.from) / 1000 % (loop + .8) / loop * 32));
-    li.frame.style.backgroundPosition = `${n % 8 / 7 * 100}% ${Math.floor(n / 8) / 3 * 100}%`;
-  }
-}, 66);
 
 // --- what has happened: of each order the steps, the newest first ---
 // What the brain says, without what only a programmer would understand: as on the big page
@@ -313,9 +299,10 @@ function connect() {
     const m = JSON.parse(data);
     if ("arm" in m) {
       up = m.arm;
-      if (up) entries.clear(), talk.replaceChildren();  // it all comes again
+      if (up) entries.clear(), talk.replaceChildren(), gallery?.then(all => all.clear());  // it all comes again
       else state = null, views.forEach(img => img.removeAttribute("src"));
-    } else if (m.talk) conversation(m.talk);
+    } else if (m.dream) dream(m.dream);
+    else if (m.talk) conversation(m.talk);
     else if ("brain" in m) brain = m.brain, draw();
     else state = m, heardState = heard;
     show();

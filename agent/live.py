@@ -12,11 +12,13 @@ Claude's. The pictures go to nobody but this computer.
 import argparse
 import ast
 import asyncio
+import contextlib
 import json
 import mimetypes
 import os
 import re
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -37,6 +39,7 @@ from starlette.routing import Mount, Route, WebSocketRoute  # noqa: E402
 from starlette.staticfiles import StaticFiles  # noqa: E402
 from starlette.websockets import WebSocketDisconnect  # noqa: E402
 
+import dreams  # noqa: E402
 import overlay  # noqa: E402
 
 HERE = Path(__file__).parent
@@ -45,6 +48,8 @@ TOLD = PORT + 1  # where tell.py says what the arm is doing
 LATE, GONE = 1.5, 5  # s without a word from the server: then Stop may not work, and then it isn't running any more
 WAKES = 20  # s that brain.py has to get to the arm, before it is started once more
 LENT = 60  # s after its last word that a webcam it used stays free for it
+LOG, BEFORE = HERE / "logs" / "brain.jsonl", 800  # what brain.py writes down, and how many lines of that the page has from before it was started
+DREAMS = HERE / "logs" / "dreams"  # what went on in the copies of the desk, see dreams.py
 WEBCAMS = {  # a part of Windows' name for it, what to ask it for, and how to make JPEGs of that
     "high": ("USB Video Device", ["-vcodec", "mjpeg"], ["-c", "copy", "-bsf:v", "mjpeg2jpeg"]),
     "low": ("LifeCam", ["-pixel_format", "yuyv422"], ["-q:v", "4"]),
@@ -276,13 +281,26 @@ BRIEF = dict(  # what a program of brain.py's can call, for somebody who looks o
     see="look", closely="look closely at {0}", hold="pick up {0}", lay="put it down", into="drop it into the cup", stand="stand {0} up", tilt="tilt it", let_go="let go of it", put="move {0}",
     nudge="push {0} a little", pull="pull {0} closer", topple="knock {0} over", pour="pour out {0}", aside="clear {0} away")
 QUIET = set("name print code keep change shape about those numbered room nearer fingertips".split())  # only its own bookkeeping
+RGB = "red green blue yellow purple orange white black pink grey teal".split()
 SMALL = set("reach jaws stroke feel sink twist column wait".split())  # the parts that a move is made of
+MOMENTS = [  # what happens in a copy of the desk, as short as fits under a small picture
+    (r"the jaws have (.*)", r"holds \1"),
+    (r"they have let go of (.*?)(,.*|\. .*|$)", r"lets go of \1"),
+    (r"(.*?) slips out of the jaws.*", r"\1 slips out"),
+    (r"(.*?) tips over.*", r"\1 tips over"),
+    (r"(.*?) is pushed by .*finger.*", r"pushes \1"),
+    (r"(.*?) is pushed by .*", ""),
+]
 
 
 def called(desk):
     """What to call each thing on brain.py's list, in short, without the number that it has there: "the cup" for a clear plastic cup, and "a domino" if there are several."""
     names = [name for _, name, _ in desk]
     return {n: f"{'the' if names.count(name) == 1 else 'a'} {(name or 'thing').split()[-1]}" for n, name, _ in desk}
+
+
+def many(kind):
+    return re.sub("(o|s|x|ch|sh)$", r"\1e", kind) + "s"
 
 
 def about(arg, called):
@@ -293,34 +311,61 @@ def about(arg, called):
     return next((name for name in called.values() if kinds and name.split()[-1] == str(kinds[0]).split()[-1]), f"the {kinds[0]}" if kinds else "it")
 
 
-def brief(program, called):
-    """What a program of brain.py's does, in a few words. "" if it only sees to its own notes."""
+def made_in(tree):
+    """{name: its code} of the functions that a program defines."""
+    return {f.name: f for f in tree.body if isinstance(f, ast.FunctionDef)}
+
+
+def brief(program, called, known={}):
+    """What a program of brain.py's does, in a few words. "" if it only sees to its own notes. known: the functions that others have defined before it, as made_in() has them."""
     try:
         tree = ast.parse(program)
     except SyntaxError:
         return "try something"
-    made = {f.name: f for f in ast.walk(tree) if isinstance(f, ast.FunctionDef)}
-    said, small = [], False
-    for step in tree.body:
-        if isinstance(step, ast.FunctionDef):
-            continue
-        for call in sorted((n for n in ast.walk(step) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)), key=lambda n: (n.lineno, n.col_offset)):
-            name, what = call.func.id, about(call.args[0], called) if call.args else "it"
-            if name == "until":  # one after the other
-                each = [n.func.id for n in ast.walk(call.args[1]) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id not in QUIET] if len(call.args) > 1 else []
-                kind = what.split()[-1]
-                said += [BRIEF.get(one, one.replace("_", " ") + " {0}").format(f"all the {kind}s" if what.startswith("a ") else what) for one in each[:1]] + ["put them into the cup"] * ("into" in each[1:])
-                break
-            if name in BRIEF:
-                said.append(BRIEF[name].format(what))
-            elif name in SMALL:
-                small = True
-            elif name in made or name not in QUIET and (HERE / "moves" / f"{name}.py").exists():
-                said.append(f"{name.replace('_', ' ')} {what}".removesuffix(" it"))
-    said = [*dict.fromkeys(said)]
+    made = known | made_in(tree)
+    said, small = steps_of([step for step in tree.body if not isinstance(step, ast.FunctionDef)], called, made)
     if len(said) > 1:
         said = [one for one in said if one != "look"]  # it nearly always looks at the end
-    return ", then ".join(said[:2]) or ("try something new" if small else "")
+    return re.sub(r"\b(pick|pour) (up|out) it\b", r"\1 it \2", ", then ".join(said[:2])) or ("try something new" if small else "")
+
+
+def acts(function, made, seen=()):
+    """Does it move the arm, or only work something out?"""
+    calls, seen = {n.func.id for n in ast.walk(function) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)} - QUIET, {*seen, function.name}
+    return bool(calls & (BRIEF.keys() | SMALL)) or any(acts(made[name], made, seen) if name in made else (HERE / "moves" / f"{name}.py").exists() for name in calls - seen)
+
+
+def steps_of(body, called, made, deep=False):
+    """The steps of some lines of code, each once and in words, and whether there are parts of moves among them. deep: these are the lines of a function."""
+    said, small, inside = [], False, lambda arg: made.get(getattr(arg, "id", ""), arg)
+    calls = [n for step in body for n in ast.walk(step) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)]
+    kinds = {n.args[0].value for n in calls if n.func.id == "those" and n.args and isinstance(n.args[0], ast.Constant)}
+    other = next((name for name in called.values() if len(kinds) == 1 and name.split()[-1] == str([*kinds][0]).split()[-1]), "it")  # it only speaks of these
+    for call in sorted(calls, key=lambda n: (n.lineno, n.col_offset)):
+        name, what = call.func.id, about(call.args[0], called) if call.args else "it"
+        what = other if what == "it" else what
+        how = {k.arg: k.value.value for k in call.keywords if k.arg and isinstance(k.value, ast.Constant)}
+        if name == "until" and len(call.args) > 1:  # one after the other
+            each = [n.func.id for n in ast.walk(inside(call.args[1])) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)]
+            each = [one for one in each if one in BRIEF and one != "see"] or [one for one in each if one in made]
+            what = about(inside(call.args[0]), called)
+            what = f"all the {many(what.split()[-1])}" if what.startswith("a ") else what if what != "it" else "one after the other"
+            said += [BRIEF.get(one, one.replace("_", " ") + " {0}").format(what) for one in each[:1]] + [f"put {'them' if what.startswith('all') else 'it'} into the cup"] * ("into" in each[1:])
+            break
+        if name in BRIEF:
+            said.append(BRIEF[name].format(what) + f", its {how.get('up')} up" * ("up" in how))
+        elif name in SMALL:
+            small = True
+        elif not deep and (acts(made[name], made) if name in made else name not in QUIET and (HERE / "moves" / f"{name}.py").exists()):
+            own, words, kind = made.get(name), re.sub(r"_?\d+$", "", name).replace("_", " "), what.split()[-1]  # a helper's functions end in its number
+            if own and (says := ast.get_docstring(own)):
+                words = re.split(r"[.:\n]", says)[0]
+            elif own and what == "it" and (steps := steps_of(own.body, called, made, deep=True)[0]):
+                words = ", then ".join(steps[:2])
+            else:
+                words = re.sub(rf"\b{kind}\b", what, words) if kind in words.split() else words if what == "it" else f"{words}{':' * (' ' in words)} {what}"
+            said.append(words + "".join(f", {'not ' * (v is False)}{k}{'' if isinstance(v, bool) else f' {v}'}" for k, v in how.items() if k.isalpha() and len(k) > 2))  # that is what tells several ways to do the same apart
+    return [*dict.fromkeys(said)], small
 
 
 def kind_of(program):
@@ -337,14 +382,23 @@ def parses(program):
         return False
 
 
+def lines_of(program):
+    """A program as it was before brain.py's log put all its lines into one, with " / " between them. But that also stands where it divides."""
+    text, *rest = program.split(" / ")
+    for piece, after in zip(rest, [*rest[1:], ""]):
+        begins = re.match(r"(def|for|if|while|with|try|import|from|raise|assert|del|pass)\b|[\w.\[\]'\"]+\(|[^=(]+ [-+*/]?= ", piece) and (piece.endswith(":") or not after.startswith(" "))
+        text += ("\n" if piece.startswith(" ") or re.match(r"(except|elif|else|finally)\b", piece) or begins and parses(text) else " / ") + piece
+    return text
+
+
 def reason(came):
     """Why one of brain.py's moves didn't work, in as few words as that takes."""
-    last = re.sub(r"^Line [\d?]+: ", "", came.split(" / ")[-1])
+    last = re.sub(r"^Line [\d?]+(, line \d+ of [^:]*)?: ", "", came.split(" / ")[-1])
     if "out of reach" in last or "it can't get to" in last:
         return "that is out of its reach"
     if re.match("(?!Runtime)[A-Z][a-z]+Error", last):
         return "a slip in the program"
-    last = re.sub(r"""^(\w+\(["'])?(\w+: )?""", "", last).replace("what lies at", "it at")
+    last = re.sub(r"""^(\w+\(["'])?(\w+: )?""", "", last).replace("what lies at", "it at").removesuffix("')").removesuffix('")')
     last = re.sub(r" at \([^)]*\), so near", " so near", last)
     return re.split(r"\. | at \(|: lay\(|, (?:so|or|and)\b|[\"']\)", last)[0]
 
@@ -371,12 +425,165 @@ def verdict(came):
     return f"{moved[-1]} {end[1] if end else 'has moved'}" + ", after it tipped over" * ("tips over" in came), False
 
 
+def ended(line):
+    """How one of brain.py's moves went, by its note of that: (worked, failed, stopped or broken, why in a few words, all that came back)."""
+    how, _, came = line.partition(": ")
+    how = "worked" if how == "worked" else "stopped" if "Somebody stopped" in came else "failed" if how == "FAILED" else "broken"
+    return how, dict(worked="", stopped="somebody stopped it").get(how, reason(came)), came
+
+
+def as_called(names):
+    """A function that says "the cup" for "clear plastic cup 1" in a text, or "a domino" if there are several of the kind among those names."""
+    kinds = {name: (name.split()[-2:-1] or [name])[0] for name in names}
+    found = re.compile("|".join(map(re.escape, sorted(names, key=len, reverse=True))) or "$^")
+    return lambda said: re.sub(r"\ba(?= [aeiou])", "an", found.sub(lambda m: f"{'a' if [*kinds.values()].count(kinds[m[0]]) > 1 else 'the'} {kinds[m[0]]}", said))
+
+
+def came_in(line):
+    """What has come of a program in a copy of the desk, out of brain.py's note of that: as dreams.py has it."""
+    story, end, rest = line.partition("At the end: / ")
+    ends, _, said = rest.partition("It said: ")
+    return end and dict(story=[s for s in story.split(" / ") if s], ends=[s for s in ends.split(" / ") if re.match(r"[a-z][\w ]* \d+: ", s)], said=said.replace(" / ", "\n"))
+
+
+def came_to(over, called):
+    """What has come of a program in a copy of the desk (see dreams.py), as (in a few words, "no" if something went wrong or "unsure" if one can't say)."""
+    if not over:
+        return "it couldn't imagine that", "unsure"
+    note, bad = verdict(" / ".join([*over["story"], "At the end:", *over["ends"], *over["said"].splitlines()]))
+    late = "something else is wanted" in note  # nobody wants that in there: it has only looked for as long as a copy may
+    if bad and not late:
+        return re.sub(r"\bnumber \d+\b", "it", called(note)), "no"
+    ends, story = dict(line.split(": ", 1) for line in over["ends"]), "\n".join(over["story"])
+    did = [name for name in ends if re.search(rf"(the jaws have {name}|: {name} tips over)$", re.sub(r"( tips over).*", r"\1", story), re.M)] or [name for name in ends if re.search(rf": {name} is pushed", story)]
+    kinds = {}
+    for name in did:
+        how = re.split(r", | at \(", ends[name])[0].replace("in the jaws", "is in the jaws").replace("is is", "is")
+        how = (how if "cup" in name else how.replace(" upside down", "")) + " on the desk" * (how == "lies")  # which end of a block is up nobody cares
+        kinds.setdefault((re.search(r"(\w+) \d+$", name)[1], re.sub("number .*", "another", called(how))), []).append(name)
+    told = [called(names[0]) + " " + how if len(names) == 1 else f"{len(names)} {many(kind)} " + re.sub("^is", "are", re.sub("^(stand|lie)s", r"\1", how)) for (kind, how), names in kinds.items()]
+    return " and ".join(told[:2]) + ", and it wasn't through after a minute" * late or "nothing on the desk has moved", "" if told else "unsure"
+
+
 def part(layer, program="", says="", got=None):
     """What a layer got (in short and in full) and comes up with, words or a program, and for a program then what the server does and what came back.
     program: one that is there already. says: what that does, in words."""
     now = time.time()
     return dict(layer=layer, got=got, gives=None, thinks=False, text="", code=program, says=says, came=None, began=now, ended=now if program else None,
                 facts=[], steps=[], then="", rows=[], over=None)
+
+
+class Stream:
+    """What Opus thinks: an entry for each thought, for each round of a helper, and for each look of the quick checker, made of the lines of brain.py's log. What comes of it goes into the same
+    entry later. The page has them one below the other, and page/thoughts.js draws them."""
+
+    def __init__(self, does, worded, spoken, dream):
+        """does(program): in words what that does, worded(text), spoken(thought): these in everyday words, all as Story has them. dream(program, when, which): what a copy of the desk made of it, see dreams.py."""
+        self.does, self.worded, self.spoken, self.dream, self.all, self.ids, self.move, self.waits = does, worded, spoken, dream, [], count(1), None, []  # waits: a move can begin before the thought is noted that wants it
+
+    def add(self, kind, at, **what):
+        entry = dict(id=next(self.ids), kind=kind, at=at, **what)
+        self.all = [*self.all[-500:], entry]
+        return self.touch(entry)
+
+    def touch(self, entry, **more):
+        entry |= more | dict(n=next(self.ids))  # the pages have to hear of it
+        return entry
+
+    def last(self, *kinds, so=lambda e: True):
+        return next((e for e in reversed(self.all) if e["kind"] in kinds and so(e)), None)
+
+    def thinks(self, at, who=0):
+        """The entry that a thought goes into, from when it begins. who: a helper's number, or 0 for the one that has the arm."""
+        now = self.last("thought", "help", so=lambda e: e["who"] == who)
+        if now and now["took"] is None:
+            return now
+        return self.add("help" if who else "thought", at, who=who, took=None, sees="", thought="", does=[], code="", other="", why="", why_raw="", stops=False, says="", learnt="", list="", helps=[], ways=[], came=[], good="", job="")
+
+    def begins(self, move):
+        """A move of the arm: that came of the thought which wanted it like that."""
+        wants = [e for e in self.all[-60:] if e["kind"] == "thought" and e["took"] is not None]
+        of = next((e for e in reversed(wants) if e["why_raw"] == move["why_raw"]), wants[-1] if wants and not move["why_raw"] else None)
+        for e in [of, self.last("help", so=lambda e: e["good"] and re.match(r"\w+", e["good"])[0] in move["code"])]:  # and if it calls what a helper has found, of that
+            if e:
+                self.touch(e)["came"].append(move)
+        if not of:
+            self.waits.append(move)
+
+    def ends(self, at, how, **more):
+        """The arm is through with its move."""
+        self.move |= dict(ended=at, how=how, **more)
+        for entry in self.all[-80:]:
+            if self.move in entry.get("came", ()):
+                self.touch(entry)
+
+    def note(self, e):
+        what, at, who, took = e["what"], e["at"], e.get("helper") or 0, float((e.get("took") or "0").split()[0])
+        if what in ("begin", "move", "end") and self.move and not self.move["ended"]:  # nobody has said how that one went
+            self.ends(at, "unsure")
+        if what in ("asked", "helps"):
+            self.touch(self.thinks(at, who), at=at, **dict(job=self.worded(e["job"])) if what == "helps" else {})
+        elif what == "thinks":  # its last words can get here after the answer
+            if (now := self.last("thought", "help", so=lambda e: e["who"] == who)) and now["took"] is None:
+                self.touch(now, thought=self.spoken(e["thought"].strip()))
+        elif what in ("think", "help"):
+            now = self.thinks(at - took, who or (what == "help"))
+            moves = [move for move in e["next"].split(", then ") if move] if what == "think" else []
+            self.touch(now, took=min(took, at - now["at"]) if what == "help" else took, sees=self.worded(e["see"]), thought=self.spoken(e.get("thought", "").strip()), why=self.worded(e["why"]), why_raw=e["why"])
+            if what == "help":
+                order = (self.last("heard") or dict(id=0))["id"]
+                last = self.last("help", so=lambda other: other["who"] == now["who"] and other is not now and other["id"] > order and other["job"] == self.worded(e["job"]))
+                self.touch(now, job=self.worded(e["job"]), good=e["good"], does=[self.does(e["good"])] if e["good"] else [], tries=e["tries"], round=last["round"] + 1 if last else 1)
+            else:
+                self.touch(now, does=[*dict.fromkeys(filter(None, map(self.does, moves)))], code="\n\n".join(moves), other=self.does(e["instead"].removeprefix("or else ")), stops=bool(e["ok"]),
+                           done=bool(e["done"]), helps=[*map(self.worded, e.get("helps", []))])
+                for move in self.waits:
+                    if move["why_raw"] == e["why"]:
+                        now["came"].append(move)
+                self.waits = []
+        elif what == "idea" and (now := self.last("thought", so=lambda e: e["took"] is not None)):
+            code = lines_of(e["program"])
+            self.touch(now)["ways"].append(dict(which=e["which"], does=self.does(code), code=code, how="", note="", sure=""))
+        elif what == "dream" and (m := re.match(r"(?:program|a helper's way) (\w)$", e["which"])):
+            over, code = came_in(e["came"]), lines_of(e.get("program", ""))
+            seen = self.dream(code, at, e["which"])
+            note, how = came_to(over, as_called([end.split(": ")[0] for end in over["ends"]] if over else []))
+            if seen.get("over"):  # that has all of it, and the note only the beginning and the end
+                note, how = seen["note"], seen["how"]
+            made = dict(how=how or "yes", note=self.worded(note), file=seen.get("file", ""), tries=seen.get("tries"))
+            if m[1].isdigit() and (now := self.last("help", so=lambda e: e["who"] == (who or e["who"]) and e["took"] is not None)):
+                self.touch(now)["ways"] = [*[way for way in now["ways"] if way["which"] != m[1]], dict(which=m[1], does=self.does(code), code=code, sure="", **made)]
+            elif way := next((way for t in reversed(self.all[-60:]) if t["kind"] == "thought" for way in t["ways"] if way["which"] == m[1] and not way["how"]), None):
+                way |= made
+                self.touch(next(t for t in self.all if way in t.get("ways", [])))
+        elif what == "sure" and (now := self.last("thought", so=lambda e: any(way["how"] for way in e["ways"]))):
+            for way in now["ways"]:
+                if m := re.search(rf"program {way['which']}: in (\d) of (\d)", e["came"]):
+                    way["sure"] = f"{m[1]} of {m[2]}"
+            self.touch(now)
+        elif what == "move":
+            code = lines_of(e["move"])
+            self.move = dict(does=self.does(code), code=code, why_raw=e["why"], began=at, ended=None, how="", note="")
+            self.begins(self.move)
+        elif what == "came" and self.move:
+            how, note, _ = ended(e["came"])
+            self.ends(at, how, note=self.worded(note), file=self.dream(self.move["code"], at, "what the arm", "step").get("file", ""))
+        elif what in ("say", "learnt", "list") and (now := self.last("thought")):
+            self.touch(now, **{dict(say="says").get(what, what): e.get("words") or e.get("line") or self.does(e["move"]) or "puts its map of the desk right"})
+        elif what == "look":
+            claim = re.sub(r" that the hand has just let go of|, at the red ring|\bclear plastic ", "", e["claim"])
+            self.add("check", at - took, took=took, claim=claim, how=(re.match(r"yes|no|hidden", e["says"].lower()) or ["hidden"])[0], says=re.sub(r"^(yes|no|hidden)\W*", "", e["says"], flags=re.I))
+        elif what == "heard":
+            self.add("heard", at, words=e["words"])
+        elif what == "halt":
+            self.add("news", at, words="Somebody has stopped the arm", bad=True)
+        elif what == "notes":
+            self.add("news", at, words="Has gone through its notebook", more=e["write"].strip())
+        elif what in ("mend", "grow") and (words := practised(e["line"])):
+            self.add("news", at, words=f"In the background it {words}")
+        if what in ("end", "halt", "helped"):  # a thought that was broken off, because something had overtaken it, leaves nothing to read
+            for entry in [entry for entry in self.all if entry.get("took", 0) is None and (what != "helped" or entry["who"] == who)]:
+                self.touch(entry, kind="gone")
 
 
 class Story:
@@ -397,10 +604,13 @@ class Story:
         self.spots = []  # where the tip landed, in keys
         self.turn, self.asks = None, ""  # the order that is at work, and what the last one needs from somebody
         self.moves = {}  # what each learnt move does
+        self.known, self.tries = {}, {}  # the functions that brain.py's programs have defined so far, and {a scene of dreams.py: (how many tries with other numbers went well, of how many)}
+        self.stream = Stream(self.does, self.worded, self.spoken, lambda *of: self.dreams.find(*of))
         self.running = None  # the server's program: (its entry, its part, when it began)
         self.brain, self.thoughts, self.called = None, OLD, {}  # what brain.py is at, see note(), and that as the pages get it. What to call each thing that has a number
         self.woken = -WAKES  # when it was last started from here
         self.lock = threading.RLock()  # the server tells this on a thread of its own
+        self.dreams = dreams.In(DREAMS, lambda port: bool(self.layout) and port == self.layout["port"], self.dreamt)
         self.begin()
 
     def begin(self):
@@ -501,6 +711,7 @@ class Story:
         """A line of brain.py's log, as soon as that is written: what it has heard, what it thinks, or how a move went. then, instead: what comes after that by its plan, and what if the
         present move fails, as (move, why)."""
         what, at = e["what"], e["at"]
+        self.stream.note(e)
         if what == "begin" or not self.brain:
             self.brain = dict(works=False, done=False, began=0, ended=0, sees="", ok=True, why="", heard=[], thoughts=[], moves=[], eyes=[], reflex=[], dreams=[], checks=[])
         b = self.brain
@@ -529,27 +740,24 @@ class Story:
         elif what == "lost" and b["works"]:
             b |= dict(sees="It has lost the thread, and goes over all that has happened", ok=False)
         elif what == "move":
-            program = e["move"].replace(" / ", "\n")
-            b["moves"] = [*b["moves"][-59:], dict(does=self.does(program), kind=kind_of(program), program=e["move"], why=self.worded(e["why"]), began=at, ended=None, how="", note="", came="", film="", lasts=0)]
+            program = lines_of(e["move"])
+            b["moves"] = [*b["moves"][-59:], dict(does=self.does(program), kind=kind_of(program), program=program, why=self.worded(e["why"]), began=at, ended=None, how="", note="", came="")]
         elif what == "stop":  # it ends as soon as the arm is up
             move |= dict(how="broken", note=self.worded(e["why"]))
         elif what == "came":
-            how, _, came = e["came"].partition(": ")
-            how = "worked" if how == "worked" else "stopped" if "Somebody stopped" in came else "failed" if how == "FAILED" else "broken"
-            move |= dict(ended=at, came=came, how=how, note=dict(worked="", stopped="somebody stopped it").get(how, move.get("note") or self.unnumbered(reason(came))))
+            how, note, came = ended(e["came"])
+            move |= dict(ended=at, came=came, how=how, note=self.unnumbered(note) if how in ("worked", "stopped") else move.get("note") or self.unnumbered(note))
         elif what == "idea":
             if e["which"] == "A":  # a new round: what came of the last one is out of date
                 b["dreams"] = [d for d in b["dreams"] if not d["ended"]]
-            b["dreams"].append(dict(which=e["which"], does=self.does(e["program"].replace(" / ", "\n")), program=e["program"], began=at, ended=None, how="", note="", came="", film="", lasts=0))
+            b["dreams"].append(dict(which=e["which"], does=self.does(lines_of(e["program"])), program=e["program"], began=at, ended=None, how="", note="", came=""))
         elif what == "dream":
             dream = next((d for d in b["dreams"] if not d["ended"] and e["which"] == f"program {d['which']}"), None)
             if not dream:  # there was no idea before it: that is what the arm has just begun, or a later step of the plan. Of those only the newest counts
                 dream = dict(which="then" if e["which"].startswith("step") else "now", does="", program="")
                 b["dreams"] = [*[d for d in b["dreams"] if d["which"] != dream["which"]], dream]
             note, bad = verdict(e["came"])
-            dream |= dict(ended=at, note=self.unnumbered(note), how="no" if bad else "", came=e["came"], film=e.get("film", ""), lasts=e.get("lasts", 0))
-        elif what == "ahead" and move:  # the copy of the desk has gone through the move that the arm is still at
-            move |= dict(film=e["film"], lasts=e["lasts"])
+            dream |= dict(ended=at, note=self.unnumbered(note), how="no" if bad else "", came=e["came"])
         elif what in ("mend", "grow"):  # learn.py, about the job before
             b["practice"] = practised(e["line"]) or b.get("practice", "")
         elif what == "look":  # the quick eyes, as if that was a move
@@ -576,19 +784,59 @@ class Story:
 
     def does(self, program):
         """In words, for somebody who looks on. "" if it only sees to its own notes."""
-        words = brief(program, self.called)
+        with contextlib.suppress(SyntaxError):
+            self.known |= made_in(ast.parse(program))
+        words = brief(program, self.called, self.known)
         return words[:1].upper() + words[1:]
 
     def unnumbered(self, said):
         """What was said, without the numbers that things have on its list: "clear plastic cup 64" is "the cup"."""
         names = {name.split()[-1]: name for name in self.called.values()}
-        return re.sub(r"\b(?:the )?((?:[a-z]+ ){0,2}?)(cup|" + "|".join(map(re.escape, names)) + r"|thing|outline|number) \d+\b", lambda m: names.get(m[2], {"number": "it"}.get(m[2], f"the {m[2]}")), said)
+        kinds = "|".join(map(re.escape, {"cup", "thing", "outline", "number", *names}))
+
+        def named(m):
+            name = names.get(kind := m[1].lower(), {"number": "it"}.get(kind, f"the {kind}"))
+            return name[:1].upper() + name[1:] if m[0][0].isupper() else name
+        return re.sub(rf"\b(?:the )?(?:(?:clear|plastic|computer|small|{'|'.join(RGB)}) )*({kinds}) \d+\b", named, said, flags=re.I)
+
+    def spoken(self, thought):
+        """What the brain thought, in its own words. Only a thing that it calls by its number gets its name: "piece 7" and "the 7" are a domino. A bare number stays, that may be anything."""
+        def named(m):
+            name = self.called.get(int(m[2]))
+            return m[0] if not name else f"{m[1][:4]}{name.split()[-1]}" if m[1].lower() == "the " else name
+        return re.sub(r"\b(the |(?:the )?(?:item|piece|object|block) )(\d+)\b(?![%°/-]|[.,]\d| (?:mm|cm|deg|s|N|of|more)\b| (?!is\b|was\b|has\b|lies\b|stands\b)\w+s\b)", named, self.worded(thought), flags=re.I)
 
     def worded(self, said):
         """What the brain said, with each move in it in words, and without its numbers."""
-        said = re.sub(r"\b[a-z_]+\([^()]*\)", lambda move: f"“{small}”" if (small := brief(move[0], self.called)) else "its notes", said)
+        def move(m):
+            small = brief(m[0], self.called, self.known)
+            return m[1].replace("_", " ") if small == "try something new" else f"“{small}”" if small else "its notes"
+        said = re.sub(r"\b([a-z_]+)\([^()]*\)", move, said)
         said = self.unnumbered(said)
         return said[:1].upper() + said[1:]
+
+    def dreamt(self, dream):
+        """What goes on in a copy of the desk, for the page: what is tried there, and once that is over what came of it, and what happened when."""
+        over, called, scene = dream.get("over"), as_called([name for name, *_ in dream["things"]]), (dream["which"], dream["helper"], dream["at"])
+        words = dict(does=self.does("\n".join([*dream["known"].values(), dream["program"]])) or "Look at the desk", tries=self.tries.get(scene))
+        if dream["ended"]:
+            note, how = came_to(over, called)
+            if dream["quiet"]:
+                went = [ok for name, ok, *_ in (over or {}).get("trials") or [] if dream["program"].startswith(f"{name}(")]
+                if went and went[-1] == (how == "no"):  # brain.py goes by what the move itself promises
+                    note, how = ("it did what it should", "") if went[-1] else ("it didn't do what it should", "no")
+                did, many = self.tries.get(scene, (0, 0))
+                words["tries"] = self.tries[scene] = did + (not how), many + 1
+            words |= dict(how=how, note=note, moments=[[float(s), said] for s, what in (line.split(" s: ", 1) for line in (over or {}).get("story", [])) if (said := short(called(what), MOMENTS))])
+        return words
+
+    def remember(self):
+        """What was thought before this page was started, by brain.py's log."""
+        with contextlib.suppress(OSError):
+            for line in LOG.read_text("utf-8").splitlines()[-BEFORE:]:
+                with contextlib.suppress(Exception):  # a line from before may look otherwise
+                    self.stream.note(json.loads(line))
+            self.stream.note(dict(what="begin", at=time.time()))
 
     # --- what the server says ---
 
@@ -851,7 +1099,7 @@ def site(webcams, story):
                 story.send(what["go"])
 
     async def show(ws):
-        seen, sent, told, was, thought = 0, {}, 0, None, None
+        seen, sent, told, was, thought, read, dreamt = 0, {}, 0, None, None, 0, {}
         while True:
             if (now := [(w.wrong, w.keys, w.lent) for w in webcams.values()]) != was:
                 was = now
@@ -865,6 +1113,16 @@ def site(webcams, story):
             if story.thoughts != thought:
                 thought = story.thoughts
                 await ws.send_text(thought)
+            if new := [e for e in story.stream.all if e["n"] > read]:
+                read = max(e["n"] for e in new)
+                await ws.send_json(dict(stream=new, first=story.stream.all[0]["id"]))
+            for dream, poses in [*story.dreams.all.values()]:
+                v, k = dreamt.get(dream["n"], (0, 0))
+                if dream["v"] != v:
+                    await ws.send_json(dict(dream=dream))
+                if len(poses) > k:
+                    await ws.send_bytes(struct.pack("<II", 9, dream["n"]) + b"".join(poses[k:]))
+                dreamt[dream["n"]] = dream["v"], len(poses)
             for i, (n, frame) in enumerate([*((w.n, w.frame) for w in webcams.values()), (story.pictures, story.picture), (story.wrists, story.wrist), (story.sides, story.side)]):
                 if n and sent.get(i) != n:
                     sent[i] = n
@@ -882,10 +1140,8 @@ def site(webcams, story):
         return PlainTextResponse("It is on the page.\n")
 
     mimetypes.add_type("text/javascript", ".js")  # Windows may have another idea
-    mimetypes.add_type("image/webp", ".webp")
-    (dreams := HERE / "logs" / "dreams").mkdir(parents=True, exist_ok=True)  # brain.py's films of what it imagines
     pages = Starlette(routes=[WebSocketRoute("/feed", feed), *(Route(f"/{which}.jpg", picture) for which in webcams), Route("/note", note, methods=["POST"]),
-                              Mount("/dreams", StaticFiles(directory=dreams)), Mount("/model", StaticFiles(directory=HERE.parent / "model")), Mount("/", Files(directory=HERE / "page", html=True))])
+                              Mount("/dreams", StaticFiles(directory=DREAMS)), Mount("/model", StaticFiles(directory=HERE.parent / "model")), Mount("/", Files(directory=HERE / "page", html=True))])
 
     async def app(scope, receive, send):
         if scope["type"] == "lifespan" or ours(scope):
@@ -903,6 +1159,7 @@ def main():
         ap.add_argument(f"--{which}", default=name, help=f"part of that webcam's name in Windows, or a picture to show in its place, or nothing for none (default {name})")
     args = ap.parse_args()
     story = Story()
+    story.remember()
     webcams = {which: Webcam(getattr(args, which), *how, story.borrowed) for which, (_, *how) in WEBCAMS.items()}
 
     def check():
@@ -911,16 +1168,16 @@ def main():
             for w in webcams.values():
                 w.check()
 
-    def listen():
+    def always(listen):
         while True:
             try:
-                story.listen()
+                listen()
             except Exception:  # about one packet. If this thread ended, the page would take Stop away
                 traceback.print_exc()
                 time.sleep(.5)
     cv2.setNumThreads(1)  # the other cores are for the arm
-    for f in (check, listen, webcams["high"].outline):
-        threading.Thread(target=f, daemon=True).start()
+    for f, *what in (check,), (always, story.listen), (always, story.dreams.listen), (webcams["high"].outline,):
+        threading.Thread(target=f, args=what, daemon=True).start()
     print(f"Open http://localhost:{PORT}. Ctrl+C ends this, and lets go of the webcams.")
     try:
         uvicorn.run(site(webcams, story), host="127.0.0.1", port=PORT, log_level="warning", ws_per_message_deflate=False, timeout_graceful_shutdown=1)
