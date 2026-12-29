@@ -64,7 +64,8 @@ the open hand over a flat block to holding it 3 cm up, and "stand" from a block 
 itself. Five times a second it looks through the camera on the wrist and one at the side, and says how the hand should go on. Where things
 go is still Claude's to say.
 
-**It has only driven the simulated arm.** These are a hundred new tries of each kind, judged by where everything really was:
+It has done that on the real arm since 27 December. The numbers here are from the simulated one, a hundred new tries of each kind,
+judged by where everything really was:
 
 | | the model | the moves by hand | by hand, but the lean is measured first |
 |---|---|---|---|

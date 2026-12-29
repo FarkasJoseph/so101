@@ -2,8 +2,8 @@
 
 ## What runs since 27 December
 
-One Opus has the whole job, from the first word to the last (`brain.py`). It replaces the hand-over from Haiku to Opus for long jobs. For short orders the three layers
-below still answer faster.
+One Opus has the whole job, from the first word to the last (`brain.py`). It has replaced the hand-over from Haiku to Opus, and since 28 December every order goes to it, short ones
+too. The three layers further down are how it was before.
 
 | Part | What runs there | How often |
 |---|---|---|

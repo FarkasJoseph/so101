@@ -1,6 +1,6 @@
 # Other ways to use it
 
-What came before the arm's page and its three layers, and still works. How to start and stop the real arm is in [README.md](README.md#on-the-real-arm).
+What came before the one mind on the arm's page, and still works. How to start and stop the real arm is in [README.md](README.md#on-the-real-arm).
 
 ## Claude Code itself, by what it sees
 
@@ -176,7 +176,7 @@ Six things that the simulation didn't have:
 - Printed fingers bend when they squeeze. The jaws took my 22 mm eraser for 15 mm, so everything landed 7 mm to one side. `bend` in
   `calibration/eye.json` makes up for that. For another arm, have it pick up something you've measured: `bend` is how many mm it says too
   little.
-- A cable on the wrist has an end. At −145 degrees my wrist camera's plug came out, so with `--wrist` the wrist stays between −110 and 40.
+- A cable on the wrist has an end. At −145 degrees my wrist camera's plug came out, so with `--wrist` the wrist stays between −135 and 50.
 
 ## More about the page
 
