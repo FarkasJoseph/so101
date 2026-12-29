@@ -318,6 +318,12 @@ class Sight:
         shown = (u >= 0) & (v >= 0) & (u < eye.size[0]) & (v < eye.size[1])
         return [bool(desk[j, i]) if s else None for i, j, s in zip(u, v, shown)]
 
+    def bare_now(self, places):
+        """The same for the last look(), by its map. That ends 34 cm ahead of the arm: further out the picture itself has to say it."""
+        beyond = [p[0] + BASE[0] >= SHAPE[0] for p in places]
+        there = iter(self.bare_at(self.im, self.eye, [p for p, far in zip(places, beyond) if far]) if any(beyond) else [])
+        return [next(there) if far else bool(self.bare[cell(*p)]) for p, far in zip(places, beyond)]
+
     def closer(self, im, eye, name, was):
         """How far that thing is from where it was thought to be (mm), by a picture from the wrist's camera, which may miss a part of it."""
         with self.other(im, eye, name, *ITSELF):

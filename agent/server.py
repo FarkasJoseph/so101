@@ -1412,10 +1412,9 @@ class Robot:
             found, bare = [f for f in self.names.all_round(im, eye) if not self.opens(f)], lambda places: self.names.bare_at(im, eye, places)  # of a cup it only sees a part, but its rim
             found += [t | dict(x=at[0], y=at[1]) for t in self.desk.things.values() if t.get("open") and (at := self.rim(eye, t["x"], t["y"], t["wide"], t["high"], im))]
         else:
-            from sight import cell
             self.hands.low = -np.inf  # or fresh() takes the last picture, with the arm in it
             names = self.fresh()
-            eye, found, bare = self.eye, names.all_round(self.last, self.eye), lambda places: [bool(names.bare[cell(*p)]) for p in places]
+            eye, found, bare = self.eye, names.all_round(self.last, self.eye), names.bare_now
             there = {n: self.settle(n, 120) for n, t in self.desk.things.items() if any(t.get(k) for k in ("open", "tipped", "hollow"))}
             known = {id(self.desk.things[n]) for n, is_there in there.items() if is_there}
             for n in [n for n, is_there in there.items() if is_there is False]:  # it has been moved since somebody has said where it is
@@ -1434,7 +1433,7 @@ class Robot:
             rims, known = {f["name"] for f in found if f.get("rim")}, {t["name"] for t in self.desk.things.values() if t.get("open")}
             found = [f for f in found if not f.get("open") or f["rim"] or f["name"] not in rims and (f["whole"] or f["name"] not in known)]  # with the arm in front of the cup, the arm's own foot was taken for one
             for n, t in [*self.desk.things.items()]:  # clear plastic is overlooked now and then, so it is only gone if its rim isn't there either
-                if t.get("open") and not t.get("by_word") and id(t) not in known and t["name"] not in {f["name"] for f in found} and names.bare[cell(t["x"], t["y"])] and not self.ring(t["x"], t["y"], t["wide"], t["high"]):
+                if t.get("open") and not t.get("by_word") and id(t) not in known and t["name"] not in {f["name"] for f in found} and bare([(t["x"], t["y"])])[0] and not self.ring(t["x"], t["y"], t["wide"], t["high"]):
                     gone[n] = self.desk.things.pop(n)
         if self.hands.holding():  # what it holds is in the picture, too, and doesn't lie there
             x, y = eye.place(eye.pixel(self.hands.grasp(arm.read_arm(self.bus))[0]))

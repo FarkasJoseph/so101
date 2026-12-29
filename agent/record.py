@@ -421,7 +421,9 @@ class Desk:
             t = known[n]
             if t.get("by_word") and not any(f["name"] == t["name"] for f in found):  # the mind sees it, and the cameras never could
                 continue
-            if all(got) or False in got and any(f.get("lies" if t.get("stands") else "whole") and not f.get("stands") and not f.get("foot") and across(f, t["x"], t["y"]) for f in found):  # another one lies there now
+            fell = t.get("stands") and got.count(True) > len(got) / 2 and any(  # and one like it lies beside that place which wasn't there before
+                i not in same.values() and f["name"] == t["name"] and f.get("lies") and apart(f, t) < t["long"] for i, f in enumerate(found))
+            if fell or all(got) or False in got and any(f.get("lies" if t.get("stands") else "whole") and not f.get("stands") and not f.get("foot") and across(f, t["x"], t["y"]) for f in found):  # another one lies there now
                 del self.things[n]
         up = [hides(t, eye.at) for t in self.things.values() if t.get("stands")]
         for i, f in enumerate(found):
