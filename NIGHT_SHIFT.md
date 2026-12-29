@@ -5,6 +5,29 @@ Five things: labs for the ETH lectures, a DIY mini π1 in sim, a look at viser a
 for that last one, and at 01:44 on the 24th you said go. At 11:21 that day you gave me the arm, to let it play ([F](#plan)), and in
 the evening new things to learn ([G](#plan)). The work was done on branch `night-shift`, and on the 25th it went to `main`.
 
+## 28 December, evening: it thinks ahead, and feels how hard it presses
+
+- **It imagines the next step while the arm is still at the present one.** The physics copies of the desk begin with how things will be once the arm is through. Before, they began with how things were, so most
+  of what the mind tried out for the next step told it nothing. What works in one copy runs in three more, with everything a few mm off, rougher or smoother, lighter or heavier.
+- **Orders it has never had,** in simulation, one after the other, with what it learnt from each: a bridge out of two dominoes and the eraser 161 s, on another day with the eraser across 133 s. A domino leaning on the cup 186 s, on the
+  upright eraser 76 s. Sweeping with the eraser 286 s, to the other side 213 s. Swapping the cup and the eraser 108 s, two dominoes 98 s. Two guards beside the eraser stood after 200 s. Beside the cup they stood too, but it had knocked the
+  cup over and then waited for a person.
+- **It had learnt to give up.** Its notebook said "ask the person at once" about a fallen cup, so it asked and waited. Now a line there may only say which ways have failed and which to try next, and it has to imagine a dozen before it asks.
+
+**On the real arm at 19:50:** dump the cup, line up, knock over, clean up. All done after 591 s. The five dominoes stood after 178 s (204 s at noon) and fell in one go. The arm's own cable had tipped the empty cup over. It noticed that,
+finished the row, and then stood the cup up by itself, for the first time: it tried ways in its imagination, lifted the cup, saw that it hung 40 degrees askew, and tilted the hand by as much. That took 270 s, 179 of them thinking.
+
+**It also cracked the cup.** The first grip on it closed along its length with full force. In the copy that is 24 N on two places 18 mm apart, so the wall has to bend. Its usual grip on the rim is 11 N, with the fingers right opposite each
+other. The copy had these numbers and never said so, and the instructions said that next to nothing here breaks.
+
+- **The copy now says how hard a finger pressed on each thing,** in newtons, and whether a wall had to bend. A learnt move can promise to stay under a limit.
+- **What you say after a job reaches the learner,** also while it is already practising.
+- **It tries out quite different ways before it writes a move down.** With the forces told it first threw its own move away, because that would crack the next cup too, and gave up. Now it has to go through at least six other ways before
+  that. After 18 it had a first `stand_cup()`, and 4 more led to the version that it kept: one fingertip in the opening draws the upper rim back over the foot, in small steps, and never squeezes shut. It worked on 17 of 23 imagined desks that it hadn't practised on, with 12 N in the median
+  and 19 at worst.
+
+**What isn't known:** how much a real cup takes. The real gripper still closes with full force and feels no crack. `stand_cup()` only works up to 25 cm out, and has never run on the real arm.
+
 ## 28 December, from noon: it mends itself
 
 You said that I shouldn't fix what goes wrong in a run, the arm's own brain should. So I threw my fixes away and built what lets it do that.

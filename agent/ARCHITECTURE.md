@@ -12,10 +12,10 @@ below still answer faster.
 | The list, code and SAM 3 | what lies on the desk, numbered, with place, size and turn. What the hand holds isn't on it | after each move |
 | The moves, code that Opus wrote | some twenty of them, like `hold(3)`, `lay(200, 40, 90)`, `stand(2, 330, 0)`. Opus can read each, mend it, or write a new one | when called |
 | The search, code (`plan.py`) | `put(3, (250, 40), "over")` says what shall be true, not how. It goes through all grips, places in between, pushes and detours, and begins only if the whole way works. Else it says what stands against it | when called, mostly under 1 s |
-| The imagination, a physics copy of the desk (`twin.py`) | up to three programs of the mind, tried there while the arm goes on | about 6 s each |
+| The imagination, six physics copies of the desk (`twin.py`) | up to four programs of the mind at once. Each begins with how things will be when the arm is through with its present move. What works there runs in three more copies with everything a few mm off, rougher or smoother, lighter or heavier, so the mind hears how sure it is. It also hears how hard a finger pressed on each thing, because nothing breaks in the copy | 3 to 10 s, and some 10 s more for how sure |
 | The mind, one Opus | looks at the pictures of the move that has just ended while the arm is at the next one, plans up to four ahead, and says what to do if the present one fails | about every 5 s |
-| Practice (`learn.py`) | after a job Opus writes down as a move what it had to work out, and mends it on 24 imagined desks with other sizes, places and weights | when nobody wants anything |
-| The notebook | what it has found out about this arm, read when it wakes up | tidied after each job |
+| Practice (`learn.py`) | after a job Opus mends the move that was to blame, tries out quite different ways of what it had to work out, and practises the best one on 24 imagined desks with other sizes, places and weights | when nobody wants anything |
+| The notebook | up to 100 lines of what it has found out about this arm, read when it wakes up. Only what is wrong or said twice goes, so what other jobs have taught stays | tidied after each job |
 
 What we tried on the way, and why it went:
 
@@ -23,7 +23,7 @@ What we tried on the way, and why it went:
 - **Four Opus taking turns** each got the newest pictures and a written list of what had been tried, but none had seen the earlier pictures. One mind that stays has seen them all.
 - **Hints for one task**, like how far a domino may lean, went into the body as something it measures, not into the prompt.
 
-It waits about 75 s in a job of 230 s of moving. The rest of its thinking happens while the arm moves.
+In simulated domino jobs the arm stands still and waits for a thought 5 to 15% of the time, and in jobs that it has never had 10 to 40%. The rest of the thinking happens while it moves.
 
 ## The verdict of 25 December
 
