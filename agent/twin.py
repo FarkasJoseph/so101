@@ -11,6 +11,7 @@ import contextlib
 import gc
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -21,6 +22,7 @@ from pathlib import Path
 import cv2
 import mujoco
 import numpy as np
+from mujoco.rendering.classic import gl_context
 from scipy.spatial.transform import Rotation
 
 import pretend  # before the others: it sees to it that they do without the networks
@@ -72,6 +74,36 @@ pretend.calibrate = calibrated
 plan.HANGS = np.load(Path(__file__).with_name("hangs.npy"))
 
 
+class Window(gl_context.GLContext):
+    """The same hidden window for one desk after the other. To open one takes a second or two."""
+    open = None
+
+    def __init__(self, wide, high):
+        if not Window.open:
+            super().__init__(wide, high)
+            Window.open = self._context
+        self._context = Window.open
+
+    def free(self):
+        self._context = None
+
+
+gl_context.GLContext = Window
+OURS = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+
+
+def moves_of(folder):
+    """The arm's moves, in a folder where a program may write some of them anew. Only what has changed since the last desk is copied: all of them take a second."""
+    (ours := Path(OURS.name) / "moves").mkdir(exist_ok=True)
+    there, here = [{f.name: (f.stat().st_mtime_ns, f.stat().st_size) for f in os.scandir(where) if f.is_file()} for where in (folder, ours)]
+    for name in here.keys() - there.keys():
+        (ours / name).unlink()
+    for name in there:
+        if here.get(name) != there[name]:
+            shutil.copy2(Path(folder) / name, ours / name)
+    return ours
+
+
 class Twin:
     def __init__(self, state):
         """state: what the server's belief() says. inside: what the cup holds, if that is something else than most of the desk's things. For learn.py also off: by how much the list
@@ -80,7 +112,7 @@ class Twin:
         for n, t in state["things"].items():
             name = f"{t['name'] or 'thing'} {n}"
             self.names[int(n)] = name
-            if t.get("tipped"):
+            if t.get("tipped") or t.get("hollow"):
                 things.append(Thing(name, "white", (t["wide"], t["wide"], t["long"]), t["x"], t["y"], shape="cup"))
             elif t.get("open"):
                 things.append(Thing(name, "white", (t["wide"], t["wide"], t["high"]), t["x"], t["y"], shape="cup"))
@@ -98,7 +130,8 @@ class Twin:
             self.names[2000 + k] = f"{t['name'] or 'thing'} {2000 + k}"
             things.append(self.thing(self.names[2000 + k], t))
         self.log = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        self.context = pretend.robot_at(lambda rng: things, 0, self.log.name, left=110)
+        self.moves = state.get("moves")  # where the arm keeps what it has learnt
+        self.context = pretend.robot_at(lambda rng: things, 0, self.log.name, left=110, moves=self.moves and moves_of(self.moves))
         self.robot = r = self.context.__enter__()
         self.bus, self.kin = r.bus, r.hands.kin
         self.eye = eyes.Eye(table.calibrated()[0], [0, 0, 0], r.eye.size)  # the camera above the desk as it really stands in the copy. r.eye is what the arm makes of it, see there()
@@ -111,12 +144,9 @@ class Twin:
         r.survey, r.leans, r.ring, r.closer, r.outlines, r.outline = self.survey, self.leans, self.ring, self.closer, self.outlines, lambda name, at=None, wrist=False: self.outlines(name, at=at)[0]
         r.named, r.learnt, r.tall, r.notebook = lambda *a: None, lambda *a: False, lambda *a: 0, lambda *a, **k: ""
         r.shaped, r.expects, r.sees = lambda *a: None, lambda *a: None, lambda *a: r.say("sees: in your imagination that always says yes") or True
-        r.names.wake, r.names.by_hand = lambda: None, lambda *a: None
+        r.names.wake, r.names.by_hand, r.by_word = lambda: None, lambda *a: None, self.by_word
         r.desk.went.extend(state.get("went", []))
         r.defined, r.worked_out = dict(state.get("defined", {})), dict(state.get("known", {}))
-        self.moves = state.get("moves")  # where the arm keeps what it has learnt
-        if self.moves:
-            shutil.copytree(self.moves, r.moves, dirs_exist_ok=True)
         for name, code in state.get("skill", {}).items():
             (r.moves / f"{name}.py").write_text(code, "utf-8")
         m, d = self.bus.m, self.bus.d
@@ -136,7 +166,7 @@ class Twin:
                     d.qpos[q:q + 2] += (self.there(t["x"] + x, t["y"] + y) - (t["x"], t["y"])) / 1000
             elif not t.get("inhand"):
                 turn, up = solid(t | dict(turn=t["turn"] + more))
-                self.put(self.names[int(n)], [*self.there(t["x"] + x, t["y"] + y, t.get("stands")), t.get("foot", 0) + up + .3], turn)
+                self.put(self.names[int(n)], [*self.there(t["x"] + x, t["y"] + y, t.get("stands") and not t.get("hollow")), t.get("foot", 0) + up + .3], turn)
         q = np.array(state["joints"], float)
         inhand = {2000 + k: t for k, t in enumerate(state.get("held", [])) if t.get("inhand")} | {int(n): t for n, t in state["things"].items() if t.get("inhand")}
         d.qpos[self.bus.j[:5]], d.qpos[self.bus.j[5]] = np.radians(q + self.bus.true), (state["wide"] + 8 * bool(inhand) - 14.5) / 73
@@ -145,8 +175,8 @@ class Twin:
         self.bus.seen = np.degrees(d.qpos[self.bus.j])
         mujoco.mj_forward(m, d)
         r.out = self.bus.clock.perf_counter()
-        r.desk.things = {int(n): dict(t) for n, t in state["things"].items()}
-        r.desk.n = max([state.get("n", 0), *map(int, state["things"])])
+        r.desk.things = {int(n): t | dict(well=t.get("well") and self.bus.clock.perf_counter()) for n, t in state["things"].items()}
+        r.desk.n, r.desk.ever = max([state.get("n", 0), *map(int, state["things"])]), dict(r.desk.things)
         if inhand:
             self.grip(inhand, state["wide"])
             r.desk.held = [dict(t) for t in state.get("held", [])]
@@ -154,7 +184,7 @@ class Twin:
         self.notes, self.last, self.hardest = [], -1, {}
         for name in table.AROUND:  # in its pictures they would stand in front of what it wants to see
             m.geom(name).rgba[3] = .12
-        self.fingers = {m.geom(k).id: f"{k.split('_')[1]} finger" for k in FINGERS}
+        self.fingers = {m.geom(k).id: f"{k.split('_')[1]} finger" for k in FINGERS} | {g: "wrist camera's cable" for g in range(m.ngeom) if m.geom(g).name.startswith("cable")}
         self.body = {i: n for n, name in self.names.items() for i in [self.bus.at[name]]}
 
     def settle(self):
@@ -215,6 +245,11 @@ class Twin:
 
     # --- what the arm's cameras would tell it, only right ---
 
+    def by_word(self, x, y, name, stands=False):
+        if (n := next((n for n, t in self.robot.desk.things.items() if t["name"] == name), None)) is None:
+            raise RuntimeError(f"in here is only what was on the list as this began, and no {name}. Have the arm do that name() first, and then imagine")
+        return n
+
     def cup(self, n):
         return self.bus.named[self.names[n]].shape == "cup"
 
@@ -236,6 +271,7 @@ class Twin:
             if R[2, 0] > -.9:
                 return t | dict(turn=float(np.degrees(np.arctan2(R[1, 0], R[0, 0]))), long=high, wide=wide, high=wide, tipped=True)
             long, high = high, long
+            t["hollow"] = True
         if n in self.shaped:
             t["parts"] = self.bus.named[self.names[n]].parts
         if abs(R[2, 0]) > .9:
@@ -274,7 +310,7 @@ class Twin:
         d, m, by, force = self.bus.d, self.bus.m, {}, np.zeros(6)
         for i, c in enumerate(d.contact[:d.ncon]):
             for a, b in ((c.geom1, c.geom2), (c.geom2, c.geom1)):
-                if (n := self.body.get(m.geom_bodyid[a])) is not None and b in self.fingers:
+                if (n := self.body.get(m.geom_bodyid[a])) is not None and "finger" in self.fingers.get(b, ""):
                     mujoco.mj_contactForce(m, d, i, force)
                     hard, at = by.setdefault(n, {}).get(self.fingers[b], (0, 0))
                     by[n][self.fingers[b]] = hard + force[0], at + force[0] * c.pos
@@ -288,7 +324,8 @@ class Twin:
         r, (now, touch) = self.robot, (self.bus.clock.perf_counter(), self.touched())
         self.bus.clock.think(.5 if wrist else 2.5)
         cups = {n: p for n in self.names for p, R in [self.pose(n)] if self.cup(n) and R[2, 0] > .9}
-        holds = dict.fromkeys(cups, 0)
+        holds, (x, y) = dict.fromkeys(cups, 0), self.listed(self.bus.tip()) if wrist else (0, 0)
+        seen = lambda t, was: t | dict(well=now if np.hypot(t["x"] - x, t["y"] - y) < (150 if wrist else 300) else (was or {}).get("well"))
         for k in [k for k in r.desk.things if k not in self.called.values()]:  # let go of since
             near = min((n for n, name in self.names.items() if self.called[n] not in r.desk.things and pretend.kind(name) == r.desk.things[k]["name"]),
                        key=lambda n: np.hypot(*np.subtract(self.listed(self.pose(n)[0]), (r.desk.things[k]["x"], r.desk.things[k]["y"]))), default=None)
@@ -296,7 +333,7 @@ class Twin:
                 self.called[near] = k
         for n, name in self.names.items():
             if self.cup(n):
-                r.desk.things[self.called[n]] = self.known(n)
+                r.desk.things[self.called[n]] = seen(self.known(n), r.desk.things.get(self.called[n]))
                 continue
             p, _ = self.pose(n)
             inside = next((c for c, at in cups.items() if np.hypot(*(p - at)[:2]) < 42 and abs(p[2] - at[2]) < 45), None)
@@ -305,7 +342,7 @@ class Twin:
             if inside is not None or {"fixed finger", "moving finger"} <= touch.get(n, set()) and r.hands.held or np.hypot(*p[:2]) > 450:
                 r.desk.things.pop(self.called[n], None)
             else:
-                r.desk.things[self.called[n]] = self.known(n)
+                r.desk.things[self.called[n]] = seen(self.known(n), r.desk.things.get(self.called[n]))
         for c, k in holds.items():
             r.desk.things[self.called[c]]["holds"] = k
 
@@ -370,7 +407,8 @@ class Twin:
         self.bus.watch = None
         said, told = [s for s in r.said], self.story(began)
         self.survey()  # or the list wouldn't know what the program has pushed
-        return dict(after=json.loads(r.belief()) | dict(bare=self.free, moves=self.moves), said="\n".join(said)[-3000:], trials=r.trials, story=told[0], ends=self.end(), pressed=self.hard(), poses={n: [self.listed(p, abs(R[2, 0]) > .9 and not self.cup(n)), R.tolist()] for n in self.names for p, R in [self.pose(n)]}, took=round(self.bus.t - began, 1)), self.sheet(began, told[1])
+        near = getattr(r, "near", None)
+        return dict(near=float(near) if isinstance(near, (int, float, np.number)) else None, after=json.loads(r.belief()) | dict(bare=self.free, moves=self.moves), said="\n".join(said)[-3000:], trials=r.trials, story=told[0], ends=self.end(), pressed=self.hard(), poses={n: [self.listed(p, abs(R[2, 0]) > .9 and not self.cup(n)), R.tolist()] for n in self.names for p, R in [self.pose(n)]}, took=round(self.bus.t - began, 1)), told[1]
 
     def story(self, began):
         """What happened to each thing, and at which moments that was."""
@@ -529,8 +567,8 @@ def answer(line, tell=lambda came: None):
             twin = Twin(line)
             try:
                 since = twin.bus.t
-                words, sheet = twin.run(line["program"])
-                came = words | dict(sheet=base64.b64encode(sheet).decode(), seconds=round(time.perf_counter() - began, 1), worked=round(time.process_time() - worked, 1))
+                words, moments = twin.run(line["program"])  # quiet: without the sheet. That is half of what a short program costs
+                came = words | dict(sheet="" if line.get("quiet") else base64.b64encode(twin.sheet(since, moments)).decode(), seconds=round(time.perf_counter() - began, 1), worked=round(time.process_time() - worked, 1))
                 tell(came)
                 if line.get("film"):
                     twin.film(line["film"], since)
@@ -546,6 +584,7 @@ def answer(line, tell=lambda came: None):
 
 if __name__ == "__main__":
     out = sys.stdout
+    print("ready", file=out, flush=True)
     for line in sys.stdin:
         answer(json.loads(line), lambda came: print(json.dumps(came), file=out, flush=True))
         gc.collect()  # each desk takes 0.5 GB, and now nobody waits for it

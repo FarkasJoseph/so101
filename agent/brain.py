@@ -17,6 +17,7 @@ import ast
 import asyncio
 import base64
 import contextlib
+import functools
 import json
 import os
 import queue
@@ -41,9 +42,15 @@ from mcp.client import Client
 HERE = Path(__file__).parent
 EVERY = 5  # s: while a move takes longer than that and nothing else happens, it has another look at it
 SETTLES = .9  # s after the jaws have moved, until one sees what has come of it
-COPIES = 6  # of the desk that can be at a program at once. Each takes 0.6 GB
+COPIES = 4, 10  # of the desk that can be at a program at once: at least, and at most if there is memory. Each takes 0.5 GB
+SPARE = 6e9  # bytes of memory that stay free beside them
+VARIANTS = 12  # of each of a helper's ways that are tried at once, and again as many around the best
 SHAKEN = 3  # more copies that it goes through each program in, with all of the desk a little otherwise
 LOOKS = "see(", "name(", "snap(", "print("  # moves that change nothing on the desk
+ROUNDS, WAYS = 5, 3  # a helper may try so often, each time up to so many ways
+OVERTAKEN = "(That your last answer was interrupted was this program's doing, because the arm had gone on by then. Nobody has stopped anything, and the order is the same.)\n"
+YOUNG = 1.5  # s: a thought that has only begun that long ago is dropped if the arm is through before it is, and has nothing else to do. A new one then knows how that went
+READS = {"print", "numbered", "those", "nearer", "shape", "code", "pop", "update", "get", "items", "values", "keys", "next", "sorted", "len", "min", "max", "abs", "round", "float", "int", "str", "dict", "list", "hypot", "range"}
 MOST = 500  # pictures that one conversation can hold. After that it starts a new one, with the story so far in words
 LOG = HERE / "logs" / "brain.jsonl"
 FILMS = HERE / "logs" / "dreams"  # what it imagines, for the page: twin.py draws them, and the newest MANY stay
@@ -63,7 +70,7 @@ Your body: a base that turns, three joints that all bend in the upright plane th
 - roll goes from -135 to 50 and no further. Pointing down, the jaws close along the direction bearing + roll over the desk (bearing: of the place, seen from the base). So they close across a thing with its long side towards T at roll = T - bearing - 90, or 180 more or less than that. Level, roll -90 has the fingers side by side, to go round what stands, and roll 0 one above the other.
 - What it holds turns with the hand. Taken from above and then brought level with the same roll, the end that pointed away from the base points up, and the end that pointed to it down. Each deg more of roll turns it one deg counter-clockwise, seen from the base.
 - As the jaws open only the one finger goes. The other one, on the left at roll -90, still touches what they held, and takes it along if the hand doesn't first move off to that side.
-- The cable of the wrist's camera hangs in a loop beside the hand, and drags along what stands there, like a cup's rim. At roll -90 the loop is behind the hand. Turned past 0 it is some 5 cm to the side of the fingers, and only 3 cm higher than their tips. Your imagination knows nothing of it.
+- The cable of the wrist's camera hangs in a loop beside the hand, and drags along what stands there, like a cup's rim. At roll -90 the loop is behind the hand. Turned past 0 it is some 5 cm to the side of the fingers, and only 3 cm higher than their tips. The moves keep it clear of what stands, and in your imagination it hangs there too.
 
 Its moves:
 MOVES
@@ -71,7 +78,7 @@ MOVES
 If none of them will do, write your own program: Python, as long as it has to be, also with loops, try and except to go through several places or angles, and functions. It has these moves and smaller ones: reach(x, y, z, tilt=0, roll=-90) with z mm over the desk, which returns the tilt that the hand really has there (from 27 cm out on it can't point straight down, and leans), feel(x, y, z, tilt=0, roll=-90) slowly and straight there, down, sideways or outwards, until something stops it, which returns how many mm it still had to go, sink(z) straight down from where it is, jaws(mm), and jaws(0) to close them, which returns how wide that is what they hold, or jaws(0, gently=True) with much less force, stroke([(x, y, z), ...], tilt=0, roll=-90, speed=40) through all of these in one go, in mm a second, and wait(s). sees("the bottle is right between the open fingertips") asks quick eyes whether that is so in the pictures from now, in about 2 s: True, False, or None if they can't tell. Where a program of yours could go wrong unseen, let it ask before it goes on. snap() or snap(wrist=True) takes a large picture for you, and mm((px, py), wrist=True) says where on the desk a pixel of that is, for what you want to measure. What it prints you get too. The moves are made of others, like stand_up() and lift_flat(): print(code(stand_up)) shows how one works, change(stand_up, "a piece of its text", "another piece") alters it from then on, and keep(stand_up) for other days too, once that has proved itself. When a move goes wrong in the same way twice, don't go round it: read it, and mend it.
 
 You can imagine. "imagine" takes up to four programs, and goes through each in a copy of the desk with physics in it, while the arm goes on. There they begin with how things will be once the arm is through with its present move, so try the next step while it is still at the one before. About 5 s later you are told what the jaws got hold of there, what tipped over and what touched it then, how hard a finger pressed on things, and where all of it ended up, with six pictures from the side. Some seconds later you also hear how it ended in three more copies, with all things a few mm off, smoother or rougher, lighter or heavier: what doesn't end the same in all of them mostly goes wrong for real, so break it off then, if the arm is at it already. Do that before the arm does something new that none of its moves does, above all if that can't be undone, or has gone wrong before: imagine different ways at once, or one way with different numbers, and do the one that works in all copies. If none does, see why in the pictures.
-A function stays once a program has defined it, also if the arm has never got to that one, or you have only imagined it. So write it once, with what may have to change as its arguments, and after that only call it: imagine ["def lean(n, to, deg): ...\nlean(8, 1, 62)", "lean(8, 1, 68)", "lean(8, 1, 74)"], and then next is ["lean(8, 1, 68)"]. Things are there as the list has them, so put that right first, and tell with shape() what they are made of, if that isn't one block. It knows about shapes, reach, weight and falling, but nothing breaks there: you have to tell from the N whether a thing takes that. What is solid takes all that the jaws can do, but thin plastic, glass, paper or a shell cracks or dents from about 8 N where a finger presses on it with nothing right behind. Nor does it know how smooth or how heavy a thing is, and the real hand is up to 1 cm off: so choose a way that leaves room for that. A program of your own is also imagined as the arm begins it, and you hear of it at once if something goes wrong there.
+HELPERSA function stays once a program has defined it, also if the arm has never got to that one, or you have only imagined it. So write it once, with what may have to change as its arguments, and after that only call it: imagine ["def lean(n, to, deg): ...\nlean(8, 1, 62)", "lean(8, 1, 68)", "lean(8, 1, 74)"], and then next is ["lean(8, 1, 68)"]. Things are there as the list has them, so put that right first, and tell with shape() what they are made of, if that isn't one block. It knows about shapes, reach, weight and falling, but nothing breaks there: you have to tell from the N whether a thing takes that. What is solid takes all that the jaws can do, but thin plastic, glass, paper or a shell cracks or dents from about 8 N where a finger presses on it with nothing right behind. Nor does it know how smooth or how heavy a thing is, and the real hand is up to 1 cm off: so choose a way that leaves room for that. A program of your own is also imagined as the arm begins it, and you hear of it at once if something goes wrong there.
 
 What the person says last counts most, also when it changes or ends what they wanted before. It was heard by a machine, so a word may be a wrong one that only sounds like it. After they have stopped the arm, do only what they say after that: if it isn't an order, answer them, and next is [].
 
@@ -83,7 +90,7 @@ How to do well:
 - Plan the whole job, and then the next few moves in such an order that none is in the way of a later one: leave room for the hand.
 - When the arm has nothing to do, it stands still for as long as you think. So then answer at once, with a move that is needed in any case, and work out what is difficult in your next answer, while it is at that.
 - Once something goes wrong, find out from the pictures why, and do it in a way that takes care of that. If it goes wrong the same way twice, that isn't chance: don't try it a third time before you know the cause. Have a closer look, measure, or try something small.
-- What has gone wrong you put right yourself: that something falls over or lies askew does no harm, and there may be nobody beside the arm. Only break nothing: go gently about what is thin or brittle. That something can't be done, also if your notebook says so, only means that it hasn't worked yet the way it was tried, and you have learnt more since. So imagine other ways, four at once, and then four more. Ask the person for a hand only once a dozen have failed there.
+- What has gone wrong you put right yourself: that something falls over or lies askew does no harm, and there may be nobody beside the arm. Only break nothing: go gently about what is thin or brittle. That something can't be done, also if your notebook says so, only means that it hasn't worked yet the way it was tried, and you have learnt more since. So imagine other ways, four at once, and then four more. If a hand would help, ask the person for it once, but never wait for that: go on with another way, or with what else can be done.
 - When the same comes for one thing after the other, write it once, with until(), and let it run through: until(lambda: those('domino'), lambda n: (hold(n), into(1))). The arm then never waits for you in between. Say which one and where by those() and nearer(), as the list is at that moment, never by a number from now: those change with every look. While it runs you watch, and plan the stretch after it. The moves only know what they measure, and are blind in between. You are the one who sees: when the pictures don't fit what a move says or does, or it does the same again, trust your eyes, say ok false at once and put it right yourself, also while the jaws hold something.
 - stand() measures with the camera at the side whether what it holds is straight, puts that right, lets go, and looks whether it stands. That measure can be wrong. If you see in the close-up that the thing is upright while it says that it leans, break it off and let_go(). What no move measures itself and can't be undone, look at before.
 - Of things that touch, or lie nearer than 13 cm to the base, until() makes room by itself: it slides one along the other, or outwards. With hold() alone you do that, by aside() or nudge().
@@ -95,12 +102,39 @@ Answer with one line of JSON and nothing else:
 {"see": "what matters now, in at most 15 words", "ok": true, "why": "at most 12 words", "next": ["hold(3)", "into(1)"], "else": ["see(300, 0)"], "imagine": [], "say": "", "learnt": "", "done": false}
 see, why: people read them on a screen, so say it in everyday words, with the names of things, not their numbers.
 ok: false only if what the arm is doing right now is surely going wrong or has no point any more. It is broken off then, and next comes right after that. Else true.
-next: up to four moves that come when the present one is over, on the assumption that each works out. They start by themselves, one after the other, so end them where you have to see first how something went. If no move is running, the first starts now. [] only if you have to see first how the present one ends, or if nothing is left to do.
+next: up to four moves that come when the present one is over, on the assumption that each works out. They start by themselves, one after the other, so end them where you have to see first how something went. If no move is running, the first starts now. [] only if you have to see first how the present one ends, or if nothing is left to do. What only puts the list right, like desk.things.pop(4) or shape(), is done at once and takes none of the arm's time, so put that first and the next move right after it.
 else: up to two moves that start at once if the present one fails, or [] if you would have to see it first.
 imagine: mostly []. Else up to four programs to go through in your imagination now, each from how things will be once the present move is over. If the arm should wait for what comes of that, next is [].
-say: your answer, in one short friendly sentence, if the person has just said something. Also if they have to know something, like that a part of it can't be done. Otherwise "".
+HELPsay: your answer, in one short friendly sentence, if the person has just said something. Also if they have to know something, like that a part of it can't be done. Otherwise "".
 learnt: mostly "". Only when you have just found out something about the arm or about a kind of thing, or the person has told you, that will help on another day and isn't in your notebook: one line for it, at most 35 words, with numbers and how often you have seen it, without the numbers and places of today.
 done: true only if no move is running, and you see in the pictures that all of the order is done."""
+HELPERS = """You have HOWMANY helpers: minds like you, that can't move the arm, but have copies of the desk to try things out in. Working out how to do something new takes many tries, and nobody should wait for that. So whenever you don't know for sure how a step will be done, or one has gone wrong and the next idea is only a guess, let a helper work it out: in "help" say in a sentence or two what shall be true in the end, what you know about it, and what must not happen. Do so early: long before the arm gets to that step. Meanwhile go on with what can be done already, or if there is nothing, have a closer look at what matters for it. A helper tries several ways, one better than the other, and after half a minute to two you hear which one did it there, and how sure that is. It is a function then, that you only call. With a new order one of them looks for its hardest step by itself.
+
+"""
+HELP = """help: mostly []. Else up to two jobs for your helpers, each in a sentence or two: see above.
+"""
+JOB = """(You are one of the helpers now. Another mind like you has the arm, and decides. You can't move anything. You have copies of the desk with physics in them, and work out in there how one step can be done, while the arm is at something else. So forget how to answer from above: it is another way here.)
+
+The person's order: ORDERS
+What has happened last:
+STORY
+
+What the list says lies on the desk now:
+DESK
+The arm is at this: NOW. The copies begin with how things will be after that.
+
+Your job: WHAT
+
+In "try" write up to three ways to do that, as different from each other as you can think of. A way is {"code": "...", "call": "...", "vary": {...}}:
+- code: one Python function whose name ends in _NUMBER. Its arguments are the number of the thing, and then with a default all that may have to be otherwise, like heights, angles, distances and openings. It reads places and sizes from the list, as desk.things[n]["x"], and not from here: they will have changed a little until the arm gets there. In its docstring stands "gives: " with a Python expression that is only true at the end if it has worked. In there t is the thing that the first argument names, as a dict like in the list, and besides t["pressed"] is how hard a finger has pressed on it at worst, in N. things is the whole list by number, was and before are how t and things were at the beginning, held says whether the jaws hold t. Like: gives: t["stands"] and not held and t["pressed"] < 15. On a line after that "nears: ", with an expression that is the larger the nearer it came, for when it doesn't quite work.
+- call: how it is called now, like "lift_by_rim_NUMBER(4)".
+- vary: the arguments whose value you only guess, each with the least and the most that might be right, like {"z": [20, 60], "tilt": [0, 45]}, or with three or more values to choose from.
+Don't work the numbers out: each way is played through some twenty times at once, each time with other numbers between your limits, and you hear which ones did it, with six pictures of the best. Rather think about what else could be done quite differently. Then mend the best way, or try others, up to four times more.
+
+Answer with one line of JSON and nothing else:
+{"see": "what matters about that, in at most 15 words", "try": [{"code": "def lift_by_rim_NUMBER(n, z=60, tilt=0):\\n    ...", "call": "lift_by_rim_NUMBER(4)", "vary": {"z": [40, 70], "tilt": [0, 30]}}], "good": "", "why": "at most 20 words"}
+good: the call that has done it, with its numbers, like "lift_by_rim_NUMBER(4, z=52, tilt=12)", once you have seen by the end and the pictures that all of it was right, with nothing broken or thrown over. Then try is [], and why says what the arm has to mind with it. If one of the arm's own moves surely does it, good is the call of that, and try is [] at once. If nothing here needs working out, both are empty at once."""
+SCOUT = "Find the step of that order which is the least sure, because the arm has never done such a thing or because the notebook says that it often goes wrong, and work that one out. For something that the notebook knows well there is nothing to do."
 EYES = """You are the eyes of a robot arm at a desk. The arm moves by a program that sees nothing itself, and asks you at a certain moment whether something is so. Go only by the pictures: the program says what it expects, and that is often wrong.
 
 You see some of these: above, the desk from above, with the arm's base at the top; wrist, from the hand, past its two fingers down at the desk, and the red cross there is the spot right under the middle between the fingertips, however it looks; side, from the side; and close, the fingertips from the side, between two thin plumb lines. The camera at the side looks down a little. The hand has two fingers, a white one that moves and a dark one that doesn't. It holds only what is between the two tips. A clear plastic cup is hard to see, and shows what is in it.
@@ -121,7 +155,7 @@ Put your notebook right now, for another day, by all that you have seen in this 
 {notes}
 
 Another day such a job should take less time. So look for what a better plan wouldn't have needed: something put down only to be taken up again, a look that told you nothing new, a wait for your next thought, two moves that could have been one. What you find goes into the notebook as a rule for any such job, with the seconds that it saves.
-Strike only what has turned out wrong, what another line says as well, and what is only about today's desk. What this job had no use for stays as it is: other jobs will need it. Put counts right ("stood 9 of 11"). Each line at most 35 words, beginning with what it is about, and something to do or to mind. Write at most six new ones, those that will help most on other days, and leave at most 100 in the end. If you only guess, say so. Never write that something can't be done, or that the person has to do it: write which ways have failed, and which to try next.
+Strike only what has turned out wrong, what another line says as well, and what is only about today's desk. What this job had no use for stays as it is: other jobs will need it. Put counts right ("stood 9 of 11"): a line that rests on three times or more isn't wrong because it went otherwise once, so change its count and don't strike it. Each line at most 35 words, beginning with what it is about, and something to do or to mind. Write at most six new ones, those that will help most on other days, and leave at most 100 in the end. If you only guess, say so. Never write that something can't be done, or that the person has to do it: write which ways have failed, and which to try next.
 Answer with one line of JSON and nothing else: {{"strike": [3, 5], "write": ["..."]}}"""
 
 
@@ -134,20 +168,26 @@ class Mind:
             f.write(system)
         self.file = Path(f.name)
         self.p = subprocess.Popen([shutil.which("claude"), "-p", "--model", model, "--effort", effort, "--system-prompt-file", f.name, "--tools", "", "--strict-mcp-config", "--setting-sources", "",
-                                   "--no-session-persistence", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"],
+                                   "--no-session-persistence", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+                                   "--thinking-display", "summarized"],  # that costs no time: 12 questions took 41 s with it, and 43 s without
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", cwd=tempfile.gettempdir())
         self.kept, self.system, self.shown, self.size, self.busy = kept, system, 0, 0, threading.Lock()  # how many pictures it has seen, and how long the conversation is (tokens)
+        self.thought = ""  # what it thought before its last answer, summed up. Mostly it answers at once
+        self.dropped, self.asked = 0, 0  # when it was last told to break off an answer, and when it was last asked
 
     def ask(self, text, pictures=(), hears=lambda words: None):
         """Its answer. hears: gets what there is of it, again and again while it is being written."""
         with self.busy:
             self.shown += len(pictures)
+            text, self.asked = OVERTAKEN * (self.dropped > self.asked) + text, time.time()
             content = [*[dict(type="image", source=dict(type="base64", media_type=p.mime_type, data=p.data)) for p in pictures], dict(type="text", text=text)]
             self.p.stdin.write(json.dumps(dict(type="user", message=dict(role="user", content=content))) + "\n")
             self.p.stdin.flush()
-            words, asked, first = "", time.time(), None
+            words, asked, first, self.thought = "", time.time(), None, ""
             for line in self.p.stdout:
                 said = json.loads(line)
+                if said["type"] == "stream_event":
+                    self.thought += said["event"].get("delta", {}).get("thinking") or ""
                 if said["type"] == "stream_event" and (more := said["event"].get("delta", {}).get("text")):
                     first = first or time.time() - asked
                     hears(words := words + more)
@@ -155,11 +195,20 @@ class Mind:
                     with open(self.kept, "a", encoding="utf-8") as f:
                         f.write(json.dumps(dict(at=asked, first=first, took=time.time() - asked, usage=said.get("usage"), answer=said.get("result"), content=content)) + "\n")
                 if said["type"] == "result":
+                    if said.get("is_error") and time.time() - self.dropped < 5:
+                        return ""
                     if said.get("is_error"):
                         raise RuntimeError(said.get("result") or "Claude couldn't answer")
                     self.size = sum(said.get("usage", {}).get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
                     return said.get("result") or ""
             raise RuntimeError("Claude has ended")
+
+    def drop(self):
+        """Breaks off the answer that it is at: something has overtaken it. It still knows all of it, the question too."""
+        self.dropped = time.time()
+        with contextlib.suppress(OSError):
+            self.p.stdin.write(json.dumps(dict(type="control_request", request_id=f"drop {self.dropped}", request=dict(subtype="interrupt"))) + "\n")
+            self.p.stdin.flush()
 
     def end(self):
         with contextlib.suppress(OSError):
@@ -175,10 +224,21 @@ def judged(mind, claim, views):
     return {"y": True, "n": False}.get(said[:1].lower()), said
 
 
+def free_memory():
+    """Bytes."""
+    if sys.platform != "win32":
+        return os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    import ctypes
+    state = (ctypes.c_ulonglong * 8)(64)  # Windows' MEMORYSTATUSEX: its length and the load, all memory, what is free of it, ...
+    ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(state))
+    return state[2]
+
+
 class Imagination:
     """Copies of the desk with physics in them, see twin.py. One takes some seconds to start, and then goes through one program after the other."""
 
-    def __init__(self, many=COPIES):
+    def __init__(self, many=None):
+        many = many or int(np.clip((free_memory() - SPARE) / 5e8, *COPIES))
         self.jobs, self.n, self.over = queue.PriorityQueue(), count(), False
         self.copies = [self.another() for _ in range(many)]
         for k in range(many):
@@ -194,11 +254,14 @@ class Imagination:
         return came
 
     def go(self, k):
+        ready = ""
         while not self.over:
             *_, line, came = self.jobs.get()
             if not came.set_running_or_notify_cancel():
                 continue
-            late = threading.Timer(60, (p := self.copies[k]).kill)
+            p = self.copies[k]
+            ready = ready or p.stdout.readline()  # on a busy PC it takes a minute to start
+            late = threading.Timer(60, p.kill)
             late.start()
             try:
                 p.stdin.write(line + "\n")
@@ -208,7 +271,7 @@ class Imagination:
                 p.kill()
                 came.set_result(dict(error=repr(no)[:200]))
                 if not self.over:
-                    self.copies[k] = self.another()
+                    self.copies[k], ready = self.another(), ""
             late.cancel()
 
     def end(self):
@@ -232,7 +295,7 @@ def otherwise(came, more):
     lines, first = [], dict(line.split(": ", 1) for line in came["ends"])
     kind = lambda how: re.match(r"[^\d-]*", how)[0]  # "stands", "lies on number", "is in clear plastic cup"
     for other in more:
-        changed = ["it ended early, with: " + other["said"].splitlines()[-1][:150]] * ("ended there" in other["said"] and "ended there" not in came["said"])
+        changed = [f"it ended early, with: {other['said'].splitlines()[-1][:150]}"] if "ended there" in other["said"] and "ended there" not in came["said"] else []
         for line, (p, R), (q, Q) in zip(other["ends"], other["poses"].values(), came["poses"].values()):
             name, how = line.split(": ", 1)
             if kind(how) != kind(first[name]) or np.hypot(*np.subtract(p, q)) > 30 or abs(np.degrees(np.arcsin(np.clip(R[2][0], -1, 1)) - np.arcsin(np.clip(Q[2][0], -1, 1)))) > 10:
@@ -251,6 +314,23 @@ def definitions(program):
         return {}
 
 
+def only_list(program):
+    """Whether a program only puts the arm's list right, or reads something. The arm needn't stop for that."""
+    try:
+        tree = ast.parse(program)
+    except SyntaxError:
+        return False
+    calls = {n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "?") for n in ast.walk(tree) if isinstance(n, ast.Call)}
+    return calls <= READS and ("desk.things" in program or bool(calls & {"shape", "code"})) and not any(isinstance(n, (ast.FunctionDef, ast.While, ast.Lambda)) for n in ast.walk(tree))
+
+
+def source(name):
+    """The code of one of the arm's moves, or None."""
+    for file in (HERE / "moves" / f"{name}.py", HERE / "acts.py"):
+        if file.exists() and (code := definitions(file.read_text("utf-8")).get(name)):
+            return code
+
+
 def voice():
     """Windows' own voice: a function that says something, and doesn't wait for the end of it."""
     p = subprocess.Popen(["powershell", "-NoProfile", "-Command", "Add-Type -AssemblyName System.Speech; $v = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
@@ -258,13 +338,57 @@ def voice():
     return lambda words: (p.stdin.write(" ".join(words.split()) + "\n"), p.stdin.flush())
 
 
+def learn_gives(code):
+    """Whether a function says in its docstring what it gives: see learn.py."""
+    return bool(re.search(r"^\s*gives:.+$", code, re.M))
+
+
 def answer_in(said):
     """The JSON in it, or None."""
     for found in re.findall(r"\{.*\}", said, re.S):
         try:
-            return {"see": "", "ok": True, "next": [], "else": [], "imagine": [], "why": "", "say": "", "learnt": "", "done": False, "strike": [], "write": []} | json.loads(found)
+            return {"see": "", "ok": True, "next": [], "else": [], "imagine": [], "why": "", "say": "", "learnt": "", "done": False, "strike": [], "write": [], "help": [], "try": [], "good": ""} | json.loads(found)
         except ValueError:
             continue
+
+
+def ways_in(said):
+    """A helper's ways: [(the source of its function, the call, {argument: [least, most] or what to choose from})]. A plain program goes too."""
+    out = []
+    for way in [said] if isinstance(said, (str, dict)) else said or []:
+        if isinstance(way, str):
+            *code, call = way.strip().rsplit("\n", 1)
+            way = dict(code="".join(code), call=call)
+        if way.get("call", "").strip():
+            vary = {k: v for k, v in (way.get("vary") or {}).items() if isinstance(v, list) and len(v) > 1}
+            out.append((way.get("code") or "", way["call"].strip().splitlines()[-1], vary))
+    return out
+
+
+def called_with(call, numbers):
+    """The same call with these for some of its arguments."""
+    tree = ast.parse(call, mode="eval").body
+    tree.keywords = [k for k in tree.keywords if k.arg not in numbers] + [ast.keyword(k, ast.Constant(v)) for k, v in numbers.items()]
+    return ast.unparse(tree)
+
+
+def others(vary, many, rng, around=()):
+    """So many sets of numbers for these arguments, spread evenly between their limits, or around: near some that were good."""
+    span = {k: len(v) == 2 and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v) for k, v in vary.items()}
+    even = {k: rng.permutation(many) for k in vary}
+    out = []
+    for i in range(many):
+        near = around[i % len(around)] if around else None
+        one = {}
+        for k, v in vary.items():
+            if span[k]:
+                low, high = sorted(v)
+                x = np.clip(rng.normal(near[k], .15 * (high - low)), low, high) if near else low + (even[k][i] + rng.random()) / many * (high - low)
+                one[k] = round(float(x), 1 if high - low > 3 else 3)
+            else:
+                one[k] = near[k] if near and rng.random() < .7 else v[even[k][i] % len(v)]
+        out.append(one)
+    return out
 
 
 def moves_in(said):
@@ -282,13 +406,25 @@ def went(spent):
     return "\n".join(lines)
 
 
+def alone(f):
+    """For what goes on in the background: an error in it is only written down, and nobody else stumbles over it."""
+    @functools.wraps(f)
+    async def run(self, *args, **kwargs):
+        try:
+            return await f(self, *args, **kwargs)
+        except Exception as no:
+            self.note("lost", why=f"{f.__name__}(): {no!r}"[:300])
+    return run
+
+
 class Brain:
-    def __init__(self, arm, wake, stay=False, aloud=None, port=8013, moves="", learns=False, since=None):
-        """wake(): a new Mind. moves: what the mind has been told of those. learns: whether learn.py goes through each job once it is over. since: when it began to listen, if that was before now."""
+    def __init__(self, arm, wake, stay=False, aloud=None, port=8013, moves="", learns=False, since=None, helpers=0, copies=None):
+        """helpers: how many more minds work out steps in copies of the desk. wake(): a new Mind. moves: what the mind has been told of those. learns: whether learn.py goes through each job once it is over. since: when it began to listen, if that was before now."""
         self.arm, self.wake, self.mind, self.stay, self.aloud, self.began = arm, wake, wake(), stay, aloud, time.time()
-        self.imagination, self.dreams, self.dreamt = Imagination(), set(), set()  # what it is imagining right now, and all programs that it has imagined
+        self.imagination, self.dreams, self.dreamt = Imagination(copies), set(), set()  # what it is imagining right now, and all programs that it has imagined
         self.ahead = None  # a task: how things will be once the present move is over
-        self.playing, self.played, self.warned = None, None, set()  # a task: the copy goes on with the rest of the plan. Which plan that is, and of which of its moves the mind has heard already that they go wrong there
+        self.base, self.steps, self.warned = None, {}, set()  # how things are before the next step, as a task. {the next moves up to one of them: a task, how things will be after that}. And of which moves the mind has heard already that they go wrong there
+        self.helping, self.jobs, self.numbers = asyncio.Semaphore(max(helpers, 1)), {} if helpers else None, count(1)  # what the helpers are at: {job: what has come of it so far}
         self.written, self.doubts = {}, []  # {name: source} of what these have defined and the arm doesn't know yet. And (program, what is being found out about how sure it is)
         self.story, self.told, self.sheets = [], 0, []  # all that has happened, in words, how much of that the mind has been told, and the pictures of what it hasn't
         self.now, self.since, self.next, self.instead = "", time.time(), [], []  # what the arm is at, since when, what comes then, and what if that fails: (move, why)
@@ -297,7 +433,10 @@ class Brain:
         self.eyes, self.looking, self.looked = Mind(EYES), asyncio.Lock(), 0  # quick ones, that only see, one question at a time, and the last claim that they have been asked about
         self.port, self.page = port, socket.socket(socket.AF_INET, socket.SOCK_DGRAM)  # of the arm's server, and the way to the arm's page
         self.moves, self.learns = moves, learns
+        self.fails = {}  # {what has gone wrong in this job, without its numbers: [why the mind had done it like that, and what came of it]}
+        self.asked, self.mended = 0, set()  # since when the mind is at an answer whose moves nobody knows yet, and what has been put right on the list: (asked when, program)
         self.programs, self.lines, self.spent = [], [], []  # the moves of this job, each with what the arm believed when it began and what came of it, all that note() has said of it, and (from when, to when, what) it was at
+        self.reasons = []  # (move, why) of all of them
         self.news, self.valid, self.begun = asyncio.Event(), 0, []  # answers to what was asked before valid count no more. begun: all moves so far
         self.spoke, self.echo = (0, ""), 0  # when it has last said what, and when the microphone has last caught that
         self.enough, self.tidying, self.idle = False, None, 1  # whether the mind itself has the present move broken off, the notebook's tidying, that nobody waits for, and after how many s it last looked again with nothing to do
@@ -352,10 +491,13 @@ class Brain:
                     self.next, self.instead = [] if self.begun else [("see()", "a first look")], []  # the mind needs a list to choose from
                     self.note("heard", words=words)
                     self.heard, self.valid, self.stopped, self.done = when, time.time(), False, False
+                    if self.asked:
+                        self.mind.drop()
                     if (moves := (await self.arm.call_tool("moves", {})).content[0].text) != self.moves:
                         self.tell("(You have practised meanwhile. These moves are new, or do more than before:\n" + "\n".join(line for line in moves.splitlines() if line not in self.moves.splitlines()) + ")")
                         self.moves = moves
                     self.tell(f"The person says: {words}")
+                    self.help_with(SCOUT)
             if stopped and not was:  # what the person has said since counts more, though the arm itself still waits for its button then
                 self.stopped, self.next, self.instead, self.valid = True, [], [], time.time()
                 self.note("halt", why="somebody has stopped the arm. It waits for what they say")
@@ -388,29 +530,35 @@ class Brain:
         if c["waits"]:
             await self.arm.call_tool("answer", dict(n=c["n"], ok=ok, words=words))
         elif ok is False:
-            self.tell(f"SURPRISE. This should have been so {time.time() - c['when']:.0f} s ago: {c['claim']} But a quick look then said: {words}. See for yourself whether that's right. If it is, put it right before the arm goes on.")
+            at = self.now or (self.begun or [""])[-1]
+            self.tell(f"SURPRISE. This should have been so {time.time() - c['when']:.0f} s ago: {c['claim']} But a quick look then said: {words}. See for yourself whether that's right. If it is, put it right before the arm goes on."
+                      + self.again(c["claim"], words, at))
 
     async def think(self):
         """The part that never turns off: whenever there is news it is told all of that at once, and what it answers is the plan from then on."""
         if self.stay:  # the first thought takes longest, so it has that before somebody waits for it
             self.story.append(MORNING)
             await self.ask()
+        asked = 0
         while not self.over:
             try:
                 await asyncio.wait_for(self.news.wait(), 6 * EVERY if self.now.startswith("wait(") else EVERY)
             except TimeoutError:
-                if not self.now or not self.next:  # there it wants to see how that ends, and then it should be free at once
+                if not self.now or not self.next and time.time() - asked < 3 * EVERY:  # with no plan it wants to see how that ends, and then it should be free at once. But a move can go wrong for a minute
                     continue
             self.news.clear()
             if not self.heard or self.stopped or self.done:
                 continue
-            asked, at, so_far = time.time(), self.now, len(self.begun)
+            self.asked = asked = time.time()
+            at, so_far = self.now, len(self.begun)
             self.show(what="asked", at=asked)
-            if not (said := await self.ask(lambda said: self.plan(said, asked, at, so_far))):
+            said = await self.ask(lambda said: self.plan(said, asked, at, so_far))
+            self.asked = 0
+            if not said:
                 continue
             moves, instead = moves_in(said["next"])[:4], moves_in(said["else"])[:2]
             self.note("think", took=f"{time.time() - asked:.1f} s", see=said["see"], next=", then ".join(moves), instead=f"or else {', then '.join(instead)}" if instead else "", why=said["why"],
-                      ok="" if said["ok"] else "STOP", done="DONE" if said["done"] else "", size=f"({self.mind.size // 1000}k)")
+                      ok="" if said["ok"] else "STOP", done="DONE" if said["done"] else "", size=f"({self.mind.size // 1000}k)", thought=self.mind.thought)
             if said["say"]:
                 self.note("say", words=said["say"])
                 self.story.insert(self.told, f"[{asked - self.began:.0f} s] You said: {said['say']}")  # for the next mind: the person may answer to that
@@ -419,6 +567,9 @@ class Brain:
             if said["learnt"]:
                 self.note("learnt", line=said["learnt"])
                 await self.arm.call_tool("learnt", dict(write=[said["learnt"]], strike=[]))
+            for job in moves_in(said["help"])[:2]:
+                self.help_with(job)
+            self.keep(*moves_in(said["imagine"]))
             if asked < self.valid and said["ok"]:  # something has gone another way since. It is being told that now
                 continue
             await self.plan(said, asked, at, so_far)
@@ -428,12 +579,11 @@ class Brain:
             for which, program in zip("ABCD", moves_in(said["imagine"])):
                 self.note("idea", which=which, program=program.replace("\n", " / "))
                 ideas.append((f"program {which}", program, self.written))
-                self.keep(program)
             if ideas:
                 self.dream(ideas, so_far)
             if self.done:
                 self.tidying = asyncio.create_task(self.tidy(self.mind, self.programs, self.lines, self.spent))
-                self.programs, self.lines, self.spent = [], [], []
+                self.programs, self.lines, self.spent, self.fails = [], [], [], {}
                 if self.stay:  # a new one, with room for the next job, that knows what was said so far
                     self.story, self.told = [line for line in self.story if re.match(r"\[\d+ s\] (The person|You) sa", line)], 0
                     self.mind = self.wake()
@@ -446,10 +596,13 @@ class Brain:
 
     async def plan(self, said, asked, at, so_far):
         """The next moves of an answer. This comes twice: as soon as it has them, and once all of it is there. at, so_far: what the arm was at when the mind was asked, and how many moves it had begun."""
+        self.asked = 0
         if asked < self.valid:
             return
         moves, instead = moves_in(said["next"])[:4], moves_in(said["else"])[:2]
         self.keep(*moves, *instead)
+        while moves and only_list(moves[0]):
+            await self.mend(moves.pop(0), asked, bool(moves))
         for move in [at, *self.begun[so_far:]]:  # the arm has gone on meanwhile, by the plan from before
             if moves[:1] == [move]:
                 moves = moves[1:]
@@ -460,29 +613,148 @@ class Brain:
             await self.arm.call_tool("enough", {})
         self.play_on()
 
-    def play_on(self):
-        """The copy goes on with the rest of the plan, while the arm is still at the first step of it."""
-        if (plan := (len(self.begun), *(move for move, _ in self.next))) == self.played:
+    async def mend(self, program, asked, goes_on):
+        """What only puts the list right is done at once, whatever the arm is at. goes_on: a move comes after it."""
+        if (asked, program) in self.mended:
             return
-        if self.playing:
-            self.playing.cancel()
-        self.played, self.playing = plan, asyncio.create_task(self.play(plan[1:], self.ahead)) if self.ahead and self.next else None
+        self.mended.add((asked, program))
+        said = (await self.arm.call_tool("mend", dict(program=program))).content[0].text
+        self.note("list", move=program.replace("\n", " / "), came=said[:300])
+        for step in self.steps.values():  # these went by the old list
+            step.cancel()
+        self.steps, self.base = {}, None if self.now else asyncio.create_task(self.belief())
+        self.tell(f"The list is as you want it: {program}\n{said[:6000]}", wakes=not goes_on or bool(said))
 
-    async def play(self, moves, ahead):
-        desk = await asyncio.shield(ahead)
-        for k, move in enumerate(moves, 2):
-            if not desk:
-                return
-            if move.startswith(LOOKS):
-                continue
-            came, words = await self.through(f"step {k} of the plan", move, desk | dict(defined=desk["defined"] | self.written), later=1)
-            if "error" in came:
-                return
-            if "ended there" in came["said"] and move not in self.warned:
+    async def belief(self):
+        """How things are now, as far as the arm knows."""
+        return json.loads((await self.arm.call_tool("belief", {})).content[0].text)
+
+    def again(self, kind, came, program):
+        """What has gone wrong the same way before in this job, for the mind. The second time also the code of the moves that were at it. kind: what went wrong, without numbers."""
+        why = next((step[1] for step in reversed(self.reasons) if step[0] == program), "")
+        self.fails.setdefault(kind := re.sub(r"[-\d.]+", "#", kind)[:160], []).append(f"\"{why}\", with {program.splitlines()[-1][:90]}: {came[-160:]}")
+        if len(tries := self.fails[kind]) < 2:
+            return ""
+        used = [name for name in dict.fromkeys(re.findall(r"(\w+)\(", program)) if (f"\n{name}(" in f"\n{self.moves}")][:2] if len(tries) == 2 else []
+        codes = [code for name in used if (code := source(name))]
+        return (f"\nThat has now gone wrong {len(tries)} times in this job. What you had in mind each time:\n- " + "\n- ".join(tries[-4:]) + "\nSo what is really the cause? The next try has to be different in that."
+                + "".join(f"\nThe code that was at it:\n{code[:5000]}" for code in codes))
+
+    def play_on(self):
+        """The copies go on with the rest of the plan while the arm is still at the first step of it, each step from how things will be after the one before. What stays in the plan goes on."""
+        plan = tuple(move for move, _ in self.next) if self.base else ()
+        for steps in [steps for steps in self.steps if steps != plan[:len(steps)]]:
+            self.steps.pop(steps).cancel()
+        before = self.base
+        for k in range(1, len(plan) + 1):
+            if plan[:k] not in self.steps:
+                self.steps[plan[:k]] = asyncio.create_task(self.step(k + 1, plan[k - 1], before))
+            before = self.steps[plan[:k]]
+
+    @alone
+    async def step(self, k, move, before):
+        """Step k of the plan in a copy. before: a task, how things are then. Returns how they are after it, or None if that can't be told."""
+        if not (desk := await asyncio.shield(before)) or move.startswith(LOOKS):
+            return desk
+        came, words = await self.through(f"step {k} of the plan", move, desk := desk | dict(defined=desk["defined"] | self.written), later=2)
+        if "error" in came:
+            return None
+        if "ended there" in came["said"]:
+            if move not in self.warned:
                 self.warned.add(move)
                 self.tell(f"The copy has played your plan on, from how things will be then. Step {k} goes wrong there, {move.splitlines()[-1]}:\n{words}\nThe arm isn't there yet, so there is time to do that another way.\nThe sheet of six pictures of that is among the first pictures.",
                           [types.SimpleNamespace(mime_type="image/jpeg", data=came["sheet"])])
-            desk = None if "ended there" in came["said"] else came["after"]
+            return None
+        if k == 2:  # that is the next one, so how sure is it?
+            more = await asyncio.gather(*(asyncio.wrap_future(self.imagination.run(shaken(desk, np.random.default_rng(i)), move, later=3)) for i in range(SHAKEN)))
+            if (some := [m for m in more if "ends" in m]) and (sure := otherwise(came, some)).startswith("in 0 of") and move not in self.warned:
+                self.warned.add(move)
+                self.tell(f"The next step, {move.splitlines()[-1]}, worked in the copy of the desk, but not in others where all of it was a little otherwise:\n{sure}")
+        return came["after"]
+
+    def help_with(self, job):
+        """Lets a helper work something out, if there are any and none is at that already."""
+        if self.jobs is not None and job not in self.jobs:
+            self.jobs[job] = ""
+            self.dreams.add(task := asyncio.create_task(self.help(job, next(self.numbers))))
+            task.add_done_callback(self.dreams.discard)
+
+    async def then(self):
+        """How things will be once the arm is through with what it is at, as far as the copy can tell."""
+        if (ahead := self.ahead) and (await asyncio.wait([ahead], timeout=8))[0] and not ahead.cancelled() and (belief := ahead.result()):
+            return belief
+        return json.loads((await self.arm.call_tool("belief", {})).content[0].text)
+
+    @alone
+    async def help(self, job, number):
+        """A helper works something out in copies of the desk: some ways, what comes of them, better ones. What has worked the mind is told, as a function that it only has to call."""
+        async with self.helping:
+            while not (belief := await self.then())["things"] and not self.over:  # the first look isn't over yet
+                await asyncio.sleep(.3)
+            mind, began, known, tries, words, good = await asyncio.to_thread(self.wake), time.time(), {}, 0, "", ""
+            try:
+                text, *pictures = (await self.arm.call_tool("glance", {})).content
+                ask = JOB.replace("ORDERS", " Then: ".join(line.split("The person says: ")[1] for line in self.story if "] The person says: " in line)).replace("STORY", "\n".join(self.story[-14:])[-5000:]).replace(
+                    "DESK", json.loads(text.text)["desk"]).replace("NOW", self.now or "nothing").replace("WHAT", job).replace("NUMBER", str(number))
+                for _ in range(ROUNDS):
+                    if self.done or self.over or not (said := answer_in(await asyncio.to_thread(mind.ask, ask, pictures))):
+                        return
+                    good, ways = said["good"].strip(), ways_in(said["try"])[:WAYS]
+                    self.note("help", job=job[:200], see=said["see"], good=good, why=said["why"], tries=len(ways), took=f"{time.time() - began:.0f} s so far", thought=mind.thought)
+                    if good or not ways:
+                        break
+                    belief = await self.then()
+                    for code, *_ in ways:
+                        known |= definitions(code)
+                    desk = belief | dict(defined=belief["defined"] | self.written | known)
+                    came = await asyncio.gather(*(self.sweep(k + 1, *way, desk) for k, way in enumerate(ways)))
+                    tries += sum(many for *_, many in came)
+                    ask = "This came of them, with the sheets of six pictures in the same order:\n" + "\n\n".join(f"{k + 1}.\n{words}" for k, (_, words, _) in enumerate(came))
+                    pictures = [types.SimpleNamespace(mime_type="image/jpeg", data=c["sheet"]) for c, *_ in came if c.get("sheet")]
+                if good:
+                    belief = await self.then()
+                    desk = belief | dict(defined=belief["defined"] | self.written | known)
+                    (came, words), *more = await asyncio.gather(self.through("what a helper has found", good, desk, later=1), *(asyncio.wrap_future(self.imagination.run(shaken(desk, np.random.default_rng(i)), good, later=2)) for i in range(SHAKEN)))
+                    self.written = self.written | known
+                    sure = otherwise(came, [m for m in more if "ends" in m]) if "ends" in came else ""
+                    self.tell(f"A HELPER HAS A WAY for this: {job if job != SCOUT else said['see']}\nCall {good} for it. {said['why']}\nWith the desk as it will be after the present move this came of it in a copy:\n{words}\nAnd in more copies, each a little otherwise: {sure}",
+                              [types.SimpleNamespace(mime_type="image/jpeg", data=came["sheet"])] * bool(came.get("sheet")), wakes=not self.now)
+                elif tries:
+                    self.tell(f"A helper has tried {tries} ways for this in copies of the desk, and none did it: {job if job != SCOUT else said['see']}\n{said['why']}", wakes=not self.now)
+            finally:
+                mind.end()
+                self.jobs.pop(job, None)
+
+    async def sweep(self, k, code, call, vary, desk):
+        """A helper's way, with many other numbers in it at once: (what came of the best one, all of it in words, how many it has tried)."""
+        name, rng, tried = call.split("(")[0].strip(), np.random.default_rng(k), []
+        skill = {name: made} if learn_gives(made := definitions(code).get(name, "")) else {}  # as one of the arm's moves it is judged by what it gives
+        desk = desk | dict(skill=skill, defined={k: v for k, v in desk["defined"].items() if k not in skill})
+
+        async def run(numbers):
+            came = await asyncio.wrap_future(self.imagination.run(desk | dict(quiet=True), called_with(call, numbers), later=1))
+            went = [ok for what, ok, *_ in came.get("trials", []) if what == name]
+            tried.append((bool(went and went[-1]) if skill else "error" not in came and "ended there" not in came["said"], came.get("near"), numbers, came))
+        try:
+            await asyncio.gather(*map(run, [{}, *(others(vary, VARIANTS - 1, rng) if vary else [])]))
+            good = [t for t in tried if t[0]]
+            if vary and len(good) < VARIANTS / 3 and (good or any(t[1] is not None for t in tried)):  # then more around those that came nearest
+                best = sorted((t for t in tried if t[2]), key=lambda t: (t[0], -np.inf if t[1] is None else t[1]), reverse=True)[:3]
+                await asyncio.gather(*map(run, others(vary, VARIANTS, rng, [t[2] for t in best])))
+        except (SyntaxError, ValueError) as no:
+            return {}, f"{call} can't be called: {no!r}", len(tried)
+        good = [t for t in tried if t[0]]
+        size = {k: (max(v) - min(v)) or 1 for k, v in vary.items() if all(isinstance(x, (int, float)) for x in v)}
+        far = lambda a, b: sum(abs(a[2].get(k, 0) - b[2].get(k, 0)) / s if k in a[2] and k in b[2] else .3 for k, s in size.items())
+        steady = lambda t: np.mean([o[0] for o in sorted(tried, key=lambda o: far(t, o))[:5]])  # how often it works with numbers near these, too
+        best = max(good, key=steady) if good else max(tried, key=lambda t: -np.inf if t[1] is None else t[1])
+        came, words = await self.through(f"a helper's way {k}", final := called_with(call, best[2]), desk, later=1)
+        lines = [f"{len(good)} of {len(tried)} did it." if skill else f"It has no gives:, so nobody can tell whether it worked. {len(good)} of {len(tried)} went through."]
+        if good and len(good) < len(tried):
+            lines += [f"It worked with {a} from {min(t[2][a] for t in good if a in t[2])} to {max(t[2][a] for t in good if a in t[2])}." for a in size if any(a in t[2] for t in good)]
+        ends = [re.sub(r"[-\d.]+", "#", (t[3].get("error") or (t[3]["said"].splitlines() or ["nothing"])[-1])[:140]) for t in tried if not t[0]]
+        lines += [f"{ends.count(end)} times it ended with: {end}" for end in sorted({*ends}, key=ends.count, reverse=True)[:3]]
+        return came, "\n".join([*lines, f"{'The best' if good else 'The one that came nearest'}, {final}:", words]), len(tried)
 
     def keep(self, *programs):
         """What the mind has once defined stays, also if the arm never gets to that program. A move of the arm's own is only altered by change()."""
@@ -499,11 +771,12 @@ class Brain:
             self.note("ahead", **shown)
         return came, words
 
+    @alone
     async def foresee(self, move, desk, own):
         """What the arm has just begun. The copy is faster than the arm, so it may still help. Returns how things will be after that. own: the mind has written that program itself, so it hears of it if something goes wrong there."""
         came, words = await self.through("what the arm has just begun" * own, move, desk, ahead=True)
-        if own and "error" not in came and any(trouble in words for trouble in ("tips over", "slips out", "ended there", "ran into")):
-            self.tell(f"In your imagination this comes of what the arm has just begun:\n{words}\nThe sheet of six pictures of that is among the first pictures.", [types.SimpleNamespace(mime_type="image/jpeg", data=came["sheet"])])
+        if "error" not in came and any(trouble in words for trouble in ("tips over", "slips out", "ended there", "ran into")):
+            self.tell(f"In your imagination this comes of what the arm has just begun:\n{words}\nThe sheet of six pictures of that is among the first pictures.", [types.SimpleNamespace(mime_type="image/jpeg", data=came["sheet"])], wakes=own)
         return None if "ended there" in came.get("said", "ended there") else came["after"]
 
     def dream(self, ideas, so_far):
@@ -511,6 +784,7 @@ class Brain:
         self.dreams.add(dream := asyncio.create_task(self.imagine(ideas, so_far)))
         dream.add_done_callback(self.dreams.discard)
 
+    @alone
     async def imagine(self, ideas, so_far):
         """Goes through programs in copies of the desk, while the arm goes on, and tells the mind how they would end. ideas: (what to call it, the program, what else is defined). so_far: how many moves
         the arm had begun when the mind was asked. It knows of no other, so they begin with how things are once that last one is over."""
@@ -565,9 +839,10 @@ class Brain:
             new = self.story[self.told:] if self.mind.shown or not self.told else ["(You have been asleep. This is the whole story so far.)", *self.story]
             self.told = len(self.story)
             ahead = [move for move, _ in self.next]
+            helped = f"\nYour helpers are at: {'; '.join(job if job != SCOUT else 'the hardest step of this order' for job in self.jobs)}." if self.jobs else ""
             doing = f"the arm is at {at}, for {now - self.since:.0f} s. It says: {'; '.join(seen['said'][-3:]) or 'nothing yet'}." if at else f"the arm begins {ahead.pop(0)}." if ahead else "the arm does nothing. It waits for your move."
             doing += f" After that comes {', then '.join(ahead)}, unless you say something else." * bool(ahead)
-            said = answer_in(await asyncio.to_thread(self.mind.ask, "\n".join(new or ["Nothing new."]) + f"\n\nNow, at {now - self.began:.0f} s, {doing}\nIn its jaws: {seen['holds'] or 'nothing'}\nWhat it believes lies on the desk:\n"
+            said = answer_in(await asyncio.to_thread(self.mind.ask, "\n".join(new or ["Nothing new."]) + f"\n\nNow, at {now - self.began:.0f} s, {doing}{helped}\nIn its jaws: {seen['holds'] or 'nothing'}\nWhat it believes lies on the desk:\n"
                                                      + seen["desk"] + f"\n\n{f'The first {len(sheets)} pictures are of that, the others are' if sheets else 'The pictures are'} from now.", [*sheets, *pictures], hears))
             for plan in early:
                 await asyncio.wrap_future(plan)
@@ -578,7 +853,7 @@ class Brain:
             self.mind = self.wake()
             self.news.set()
             return
-        if not said:
+        if not said and self.mind.dropped < now:
             self.tell("(That was no JSON.)")
         return said
 
@@ -608,13 +883,21 @@ class Brain:
             return self.tell(f"{move} isn't Python: {no}")
         self.now, self.since, self.enough = move, time.time(), False
         self.begun.append(move)
+        self.reasons.append((move, why))
         belief = json.loads((await self.arm.call_tool("belief", {})).content[0].text)
         belief["defined"] |= self.written
         self.programs.append(begun := [move, belief, ""])
         self.note("move", move=move.replace("\n", " / "), why=why)
         self.tell(f"The arm begins {move}")
         own = len(move) > 60 and any(small in move for small in ("reach(", "jaws(", "stroke(")) or any(f"{name}(" in move for name in belief["defined"])
-        self.ahead = ahead = None if move.startswith(LOOKS) else asyncio.create_task(self.foresee(move, belief, own and move not in self.dreamt))
+        if move.startswith(LOOKS):
+            self.ahead = ahead = None
+            self.base = asyncio.create_task(asyncio.sleep(0, belief))
+        else:
+            self.ahead = ahead = asyncio.create_task(self.foresee(move, belief, own and move not in self.dreamt))
+            ready = self.steps.get((move,))  # the copies have got there before the arm
+            self.base = ready if ready and ready.done() and not ready.cancelled() and ready.result() else ahead
+        self.steps = {steps[1:]: step for steps, step in self.steps.items() if steps[0] == move and len(steps) > 1}
         self.play_on()
         known, self.written = self.written, {}
         text, *own = (await self.arm.call_tool("act", dict(program=move, known=known))).content[:-1]  # the last one is of the desk, and it gets a newer one
@@ -634,12 +917,16 @@ class Brain:
             if pushed := {n: {k: t[k] for k in ("x", "y", "turn")} for n, t in then["things"].items() if n in now and (own or not now[n].get("whole", True)) and rests(t) == rests(now[n]) and np.hypot(t["x"] - now[n]["x"], t["y"] - now[n]["y"]) > 25}:
                 await self.arm.call_tool("pushed", dict(things=pushed))
                 came += "\nBy the copy of the desk it has pushed away " + ", ".join(f"number {n} to ({t['x']:.0f}, {t['y']:.0f})" for n, t in pushed.items()) + ". The list has that there now. See whether it's right."
+        if failed and not broke:
+            came += self.again(said.strip().splitlines()[-1], said.strip(), move)
         line = " / ".join(came.splitlines())
         begun[2] = line[:200] + line[200:][-300:]  # its end says why
         self.note("came", came=begun[2])
         self.spent.append((self.since, time.time(), move))
         self.now, self.ahead, took, self.since = "", None, time.time() - self.since, time.time()
         self.tell(f"{move} is over after {took:.0f} s. {came}{shown}", sheets)
+        if self.asked and (failed and not broke or not self.next and time.time() - self.asked < YOUNG):
+            self.mind.drop()
 
     async def go(self, most=900):
         """The part that acts: one move after another, as planned."""
@@ -684,18 +971,20 @@ async def main():
     ap.add_argument("--learn", action="store_true", help="after a job, work on its moves in the background by what has happened in it, and try them in the copy of the desk")
     ap.add_argument("--since", type=float, help="time.time() from which on it answers for what somebody has said, if that was before it began")
     ap.add_argument("--most", type=float, default=900, help="s after which it ends in any case, unless it stays")
+    ap.add_argument("--helpers", type=int, default=0, help="how many more minds work out difficult steps in copies of the desk, while the arm goes on")
+    ap.add_argument("--copies", type=int, help="how many copies of the desk it has for its imagination. Else as many as there is memory for")
     args = ap.parse_args()
     async with Client(f"http://127.0.0.1:{args.port}/mcp", read_timeout_seconds=600) as arm:
         moves = (await arm.call_tool("moves", {})).content[0].text
         notes = (await arm.call_tool("learnt", dict(write=[], strike=[]))).content[0].text
-        system = BRAIN.replace("MOVES", moves).replace("KNOWN", args.known).replace("NOTEBOOK", notes or "(still empty)")
+        system = BRAIN.replace("HELPERS", HELPERS.replace("HOWMANY", str(args.helpers)) if args.helpers else "").replace("HELP", HELP if args.helpers else "").replace('"imagine": [], ', '"imagine": [], ' + '"help": [], ' * bool(args.helpers)).replace("MOVES", moves).replace("KNOWN", args.known).replace("NOTEBOOK", notes or "(still empty)")
         FILMS.mkdir(parents=True, exist_ok=True)
         for old in sorted(FILMS.glob("*.webp"))[:-MANY]:
             old.unlink()
         if args.record:
             args.record.mkdir(parents=True, exist_ok=True)
             (args.record / f"{time.time():.0f}_system.txt").write_text(system, "utf-8")
-        brain = Brain(arm, lambda: Mind(system, args.model, args.effort, args.record and args.record / f"{time.time():.0f}.jsonl"), args.stay, voice() if args.aloud else None, args.port, moves, args.learn, args.since)
+        brain = Brain(arm, lambda: Mind(system, args.model, args.effort, args.record and args.record / f"{time.time():.0f}.jsonl"), args.stay, voice() if args.aloud else None, args.port, moves, args.learn, args.since, args.helpers, args.copies)
         if args.order:
             await arm.call_tool("order", dict(words=args.order))  # that also ends an old stop
         await brain.go(args.most)
