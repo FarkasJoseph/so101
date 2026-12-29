@@ -433,7 +433,7 @@ class Robot:
         self.desk, self.heard, self.seer = Desk(), overhear(bus), copy.copy(kin)  # for brain.py: what lies there, and the arm's angles and maths for another thread
         self.desk.sides = -kin.hi[0], -kin.lo[0]
         self.desk.went.extend(saved.get("went", []))
-        self.hands.standing, self.hands.passes, self.hands.knows = self.standing, self.passes, self.knows
+        self.hands.standing, self.hands.passes, self.hands.knows, self.hands.around.astray = self.standing, self.passes, self.knows, self.desk.astray
         self.seer.d, self.side = mujoco.MjData(kin.m), getattr(args, "side", None) is not None and Webcam(args.side)
         beside = self.file.with_name("side.json")  # where that camera stands, if somebody has worked it out
         self.side_eye = eyes.Eye(*json.loads(beside.read_text()).values()) if self.side and beside.exists() else None

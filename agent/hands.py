@@ -29,6 +29,7 @@ from arm import ARM, MARGIN_DEG, half_range, read_arm, torque_on
 from eyes import level
 from glide import glide
 from kinematics import TIP
+from plan import aimed
 from skills import HZ, Refused
 from skills.compliant import SERVO_NM, compliant
 from skills.gripper import FULL_S, Gripper, setup
@@ -51,7 +52,7 @@ CLOSE = 1.5  # mm that the tip may be off once it has settled. More goes only ma
 GENTLY, TOUCH = 25, 3  # mm/s that the jaws shut when they mustn't crush anything, and how many mm something holds them back by then: 1 mm is about 12% of the motor's load
 PRESS = 3  # mm below the desk that it aims for, so that it surely gets there. The servos give: that is about 1 N
 NEAR, FAR = 5, 12  # mm between a thing and the finger that stays, and the one that closes, as they come down around it
-SPARE, LEAST_SPARE = 5, 2  # mm that the hand keeps from what stands if it can, and that it has to keep from that with nothing in its jaws
+SPARE, LEAST_SPARE = 15, 2  # mm that the hand keeps from what stands if it can, and that it has to keep from that with nothing in its jaws
 FINGER = 1.5  # mm from the tip, the middle of the fixed finger's end, to the side that touches things
 SHUTS, FULL, GIVES = 60, 6, 3  # they feel something they don't know: at so many mm/s, at full force the motor is so many mm further behind than on nothing, and it gives way if it goes on by so many more than the fingers bend
 WIDEST, LEAST = 72, 3  # mm: what fits between the jaws, and what counts as holding something
@@ -136,10 +137,15 @@ class Around:
         self.kin, self.m = kin, spec.compile()
         self.d = mujoco.MjData(self.m)
         self.box, self.tube, self.held = [self.m.geom(name).id for name in ("box", "tube", "held")]
+        self.astray = lambda: 0.  # how much further out than it thinks the level hand is, see Desk.astray()
         self.parts = [g for g in range(self.m.ngeom) if self.m.geom_contype[g] and self.m.body(self.m.geom_bodyid[g]).name in ("wrist", "gripper", "moving_jaw_so101_v1")] + ([self.m.geom("cable").id] if CABLE else [])
 
+    def there(self, q, t):
+        """Where the hand, at q, has to think that this thing of the list is, given like for near()."""
+        return aimed(*t[:2], 90 - self.kin.pitch(q), t[6] < t[4], self.astray())
+
     def near(self, q, wide, things, load):
-        """mm from the hand at q, its jaws `wide` mm apart, to each of these things: (x, y, z of its foot, turn, long, wide, high, is it round). Below 0 if it is in it.
+        """mm from the hand at q, its jaws `wide` mm apart, to each of these things: (x, y, z of its foot, turn, long, wide, high, is it round) by the list. Below 0 if it is in it.
         load: how large that is what it holds: across the jaws, to the camera's side, and along the fingers, and how far its middle is to the camera's side."""
         m, d = self.m, self.d
         d.qpos[self.kin.qadr], d.qpos[m.joint("gripper").qposadr[0]] = np.radians(np.asarray(q, float)[:5] + self.kin.offsets), (wide - 14.5) / 73
@@ -150,7 +156,8 @@ class Around:
             d.geom_xpos[self.held] = d.xpos[self.kin.gripper] + R @ (TIP + np.array([load[0] / 2 + FINGER, load[3], 0]) / 1000)
             parts = [*parts, self.held]
         out = []
-        for x, y, z, turn, long, broad, high, is_round in things:
+        for t in things:
+            (x, y), (z, turn, long, broad, high, is_round) = self.there(q, t), t[2:]
             g, a = self.tube if is_round else self.box, np.radians(turn)
             m.geom_size[g] = np.array([long / 2, high / 2, 0] if is_round else [long / 2, broad / 2, high / 2]) / 1000
             d.geom_xpos[g] = (np.array([x, y, z + high / 2]) + self.kin.origin) / 1000
@@ -434,12 +441,12 @@ class Hands:
         return False
 
     def way(self, was, q, must=False):
-        """From one place over the desk to another: straight there, or else up, round and down again, or straight up from between things that stand close and straight
+        """From one place over the desk to another: straight there, or a bit up first, or else up, round and down again, or straight up from between things that stand close and straight
         down again, or both of that. The first of them on which it wouldn't run into itself or the desk, and wouldn't knock anything over, or come near it if that can be helped. Refused if
         something is in all of these ways, unless it must."""
         over, clear, tight, knocks, tall = [np.r_[was[0], UP, was[4]], np.r_[q[0], UP, q[4]], q], [], [], None, ""
         up, down = self.column(was), [*self.column(q)[::-1], q]
-        for way in ([q], over, [*up, *down], [*up, *over[:2], *down]):
+        for way in ([q], [*up[:3], q], over, [*up, *down], [*up, *over[:2], *down]):
             tips = [self.kin.fk(p)[0].copy() for a, b in zip([was, *way], way) for p in np.linspace(a, b, 15)]
             ends = np.array([tips[0], tips[-1]])[:, :2]  # they are fine, and so is straight up from there: it is there, and it was or can be there
             if at := next(((x, y) for x, y, z in tips[3:-3] if not self.clear(x, y, z - self.high(x, y)) and np.linalg.norm(ends - (x, y), axis=1).min() >= 10), None):
@@ -480,7 +487,7 @@ class Hands:
         wide = max(0, self.width() if wide is None else wide)
         middle = self.kin.fk(q)[0] + (wide / 2 + FINGER) * self.turn()[:, 0]
         near = self.apart([q, q], wide, things, None)[0]
-        return next((n for (n, t), mm in zip(things.items(), near) if mm < spare and np.hypot(*np.subtract(t[:2], middle[:2])) > 15), None)
+        return next((n for (n, t), mm in zip(things.items(), near) if mm < spare and np.hypot(*self.around.there(q, t) - middle[:2]) > 15), None)
 
     def apart(self, rows, wide, things, load):
         """How near the hand comes to each of these things (mm, up to 50), at many places from one of these poses to the next. wide, load: see Around.near()."""

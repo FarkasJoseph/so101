@@ -445,9 +445,11 @@ def brushes(rows, corners, held, others):  # what something in the jaws would to
         most = max(beyond, 20) if most is None else most  # it may lie there already. And that line is for the hand, which is broader: what it holds may stick out over it a little
         if beyond > most + 2:
             return "what it holds would run into what stands around the desk"
-        for k, (ox, oy, foot, a, long, broad, high, is_round) in others.items():
+        for k, o in others.items():
+            foot, a, long, broad, high = o[2:7]
             a, low = np.radians(a), Z < foot + high + 35  # it hangs lower than the arm thinks
             if low.any():
+                ox, oy = hands.around.there(q, o)
                 along, beside = [np.linspace(v[low][None], v[low][:, None], 5) for v in ((X - ox) * np.cos(a) + (Y - oy) * np.sin(a), (Y - oy) * np.cos(a) - (X - ox) * np.sin(a))]
                 if ((np.abs(along) < long / 2 + 5) & (np.abs(beside) < broad / 2 + 5)).any():
                     return f"what it holds would brush number {k} on the way there"
@@ -654,17 +656,36 @@ def hold(n, how="across"):
 
 
 def lay(x, y, turn=0):
-    "Lays what it holds down with its middle at (x, y). turn: which way its long side points then, in deg from straight ahead towards the arm's left."
+    "Lays what it holds down with its middle at (x, y), or as near to that as it gets without knocking over what stands there. turn: which way its long side points then, in deg from straight ahead towards the arm's left."
+    from hands import Refused
     if not hands.holding():
         raise RuntimeError("it holds nothing")
-    wide, rel = hands.width(), desk.held[0]["rel"] if desk.held else 90
+    wide, rel, tall = hands.width(), desk.held[0]["rel"] if desk.held else 90, hands.standing()[0]
     a, b = np.mean([t["off"] for t in desk.held], axis=0) if desk.held else (0, 0)
-    placed = lambda a, b: np.array([a * np.cos(way) - b * np.sin(way), a * np.sin(way) + b * np.cos(way)])
-    at = np.array([x, y], float)
-    for _ in range(2):  # where the hand has to go for that
-        roll = min((turn - rel - bearing(*at) + 132) % 180 - 132, 46)
-        way = np.radians(bearing(*at) + roll)
-        at = (x, y) - placed(a, b)
+    placed = lambda a, b, way: np.array([a * np.cos(way) - b * np.sin(way), a * np.sin(way) + b * np.cos(way)])
+
+    def there(x, y):  # where the hand has to go for that, how its wrist and what it holds are turned then, and what it would knock over
+        at = np.array([x, y], float)
+        for _ in range(2):
+            roll = min((turn - rel - bearing(*at) + 132) % 180 - 132, 46)
+            way = np.radians(bearing(*at) + roll)
+            at = (x, y) - placed(a, b, way)
+        near = hands.apart([hands.pose(at, 5, 0, roll, wide)] * 2, min(wide + 12, 66), tall, None)[0] if tall else ()
+        return at, roll, way, next((k for k, mm in zip(tall, near) if mm < 4), None)
+    at, roll, way, by = there(x, y)
+    if by is not None:  # mostly the cable of its camera, which hangs out further than the hand
+        spots = [pol(r, w, 0)[:2] for r in range(150, 271, 20) for w in range(-60, 91, 10)]
+        for x, y in sorted(spots, key=lambda p: np.hypot(p[0] - x, p[1] - y)):
+            if all(np.hypot(x - t["x"], y - t["y"]) > 40 + max(t["long"], t["wide"]) / 2 for t in desk.things.values()):
+                try:
+                    at, roll, way, still = there(x, y)
+                except Refused:
+                    continue
+                if still is None:
+                    break
+        else:
+            raise No(f"there is no place where it could lay that down without knocking over number {by}", by=by)
+        print(f"there it would knock over number {by}: it goes to ({x:.0f}, {y:.0f})")
     on, foot = desk.under(x, y)
     down = 5 if on is None else foot + hands.sags(*at)
     reach(*at, foot + 70, 0, roll)
@@ -678,7 +699,7 @@ def lay(x, y, turn=0):
     reach(*at, foot + 90, 0, roll)
     now = []
     for t in desk.held:
-        tx, ty = map(float, at + placed(*t["off"]))
+        tx, ty = map(float, at + placed(*t["off"], way))
         now.append(desk.add({k: v for k, v in t.items() if k not in HELD} | dict(x=tx, y=ty, turn=float(np.degrees(way) + t["rel"]), beside=[]) | (dict(on=on, foot=foot) if on is not None else {})))
     desk.held = []
     print("let go of it" + f". It lies there as number {' and '.join(map(str, now))} now" * bool(now))
