@@ -78,19 +78,20 @@ class Driver:
     """The policy at the wheel, on the desk or on bench.py's: call it as lessons.attempt() does."""
 
     def __init__(self, folder, threads=0):
-        """threads: on so many of the processor's, for when the graphics card is busy. 0: on the card."""
-        self.on = "cpu" if threads else "cuda"
-        if threads:
-            torch.set_num_threads(threads)
+        """threads: on so many of the processor's. 0: on the graphics card, if there is one."""
+        self.on = "cuda" if not threads and torch.cuda.is_available() else "cpu"
+        if self.on == "cpu":
+            torch.set_num_threads(threads or 4)
+        self.queue = torch.cuda.Stream(priority=-1) if self.on == "cuda" else None  # in the common one it waits up to half a second behind SAM 3
         saved = torch.load(Path(folder) / "touch.pt", map_location=self.on, weights_only=True)
         self.net = Touch(saved["scale"]).to(self.on).eval()
         self.net.load_state_dict(saved["net"])
 
     def __call__(self, t, scene, pictures, numbers):
-        x = torch.from_numpy(np.stack(pictures)[..., ::-1].copy()).to(self.on).permute(0, 3, 1, 2)[None] / 255
-        with torch.inference_mode():
+        with torch.inference_mode(), torch.cuda.stream(self.queue):
+            x = torch.from_numpy(np.stack(pictures)[..., ::-1].copy()).to(self.on).permute(0, 3, 1, 2)[None] / 255
             goals, seen = self.net(x, torch.from_numpy(numbers).to(self.on)[None])
-        self.truth, rows = (seen[0].cpu() * SEEN).numpy(), (goals[0].cpu() * UNITS).numpy()  # how the block is in the hand, as it sees it
+            self.truth, rows = (seen[0].cpu() * SEEN).numpy(), (goals[0].cpu() * UNITS).numpy()  # how the block is in the hand, as it sees it
         if numbers[STANDS] and rows[lessons.AGAIN - 1, 5] > bench.SHUTS and numbers[5] < numbers[STANDS + 3] + ROOM - 3:
             rows[:, 1:3] = 0  # until the jaws are open it only goes to the side: going back with a finger still at the block pulls it over
         return rows
@@ -107,9 +108,9 @@ class Policy(Driver):
     def __init__(self, folder, hands, now, net=None):
         """now(): the newest pictures of the wrist's camera and of the one at the side (BGR). net: what it has learnt, if that is loaded already."""
         if net is None:
-            super().__init__(folder, 4)  # SAM 3 has the card, and there it waited half a second for its turn. Here a look takes 50 ms
+            super().__init__(folder)
         else:
-            self.net, self.on = net, next(net.parameters()).device
+            self.net, self.on, self.queue = net, next(net.parameters()).device, None
         self.hands, self.now = hands, now
 
     def pictures(self):
