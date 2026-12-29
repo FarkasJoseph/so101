@@ -9,7 +9,7 @@ The main thing is the harness in `agent/`: I say what I want done on my desk, an
 
 <!-- .claude/hooks/readme.py holds back a push until this section is as new as the code. Say how things are now, count only what the
 cameras showed, never what the arm says it did, and keep the table under nine rows by merging old ones. -->
-*Updated 29 December 2026, 10:18*
+*Updated 29 December 2026, 13:16*
 
 One Claude Opus has the whole job, from the first thing I say until it's done. It looks through three webcams and thinks while the
 arm is still moving, up to four moves ahead. The moves are plain code that feels its way and checks what came of it, and Opus picks
@@ -19,16 +19,17 @@ those live on the page, next to what it's thinking. After a job it goes over wha
 down what it learnt.
 
 Every version gets the same test: dump the cup out, stand five dominoes up in a row, knock them over, and put everything back in the
-cup with the eraser on top. The newest one took 6 min 20 s with nobody helping. The record is 5½ minutes and I want it under 5.
+cup with the eraser on top. The record is 4 min 32 s with nobody helping, so it can do it in under 5. It just doesn't do that every
+time. Of today's six tries two went through on their own, in 4½ and 6¼ minutes. Two more took 6⅔ and 11½ minutes, because I had to
+move pieces back that it couldn't reach any more, and two never got there.
 
-That was yesterday evening's version, and the arm hasn't tried tonight's yet. On ten simulated desks, one try each, tonight's got
-the domino job done on nine and yesterday's on seven. The difference is all on the six desks it was mended on, five against three.
-On four new ones both always got there. It isn't faster there, about 5½ minutes for both. On the arm it should be: about 80
-seconds of the last run went into looking for things, and by the log that's about half now. The whole test, cup included, took
-this morning's version 4, 4¼ and 7¼ minutes on three simulated desks.
+Nearly always it's one domino that goes wrong: it falls over as the hand lets go, or slips out of the fingers. Of the 131 it has stood
+up since the 27th, 122 stayed up. If the side camera could see how far a domino leaned before the hand let go, 81 of 84 did, and if it
+couldn't, 41 of 47. So that's what I'm working on now.
 
 It has also turned a bottle over five times in a row, in 253 s the first time and 26 s the last. Its first wipe of the desk with the
-eraser took 172 s. It practised by itself after that, and wiping the other way took 83 s.
+eraser took 172 s. It practised by itself after that, and wiping the other way took 83 s. Today it turned the clear cup the right way
+up without breaking it, for the first time. It took 11 minutes and a way of tipping it over that it made up on the spot.
 
 What still goes wrong: its full squeeze has broken two of my plastic cups. Now the jaws stop when something gives way, but that has only
 worked in simulation so far. It gives up on a lot of orders it has never had: of six new ones in simulation it managed two within eight
@@ -45,11 +46,11 @@ minutes. Things more than about 40 cm away are out of reach, nothing works that 
 | 27 Dec, night | It tries things in a physics copy of the desk first | 6½ and 8½ min |
 | 28 Dec | It says how things should end up, and code finds the way there. After each job it fixes its own moves | 10 to 20 min, one that got stuck, and the cracked cup |
 | Night to 29 Dec | It finds the clear cup by what stands out against the empty desk. The cameras don't slow its maths down any more | 7 and 11½ min, one stopped, then 6⅓ min |
-| 29 Dec, while I slept | Jaws that feel when something gives, a hand that goes round what stands, a list that forgets less, faster looks | not on the real arm yet |
+| 29 Dec | Jaws that feel when something gives, a hand that goes round what stands, a list that forgets less, faster looks | 4½ and 6¼ min on its own, 6⅔ and 11½ with a hand from me, and two that never got there |
 
 [agent/README.md](agent/README.md) says how it works, [agent/ARCHITECTURE.md](agent/ARCHITECTURE.md) why it's built like that, and
 [agent/SWARM.md](agent/SWARM.md) what several Claudes and a dozen simulations at once are good for. In [agent/runs/](agent/runs/README.md)
-are 54 real runs as text, with everything it saw, planned and got wrong. [NIGHT_SHIFT.md](NIGHT_SHIFT.md) is the long log of what was
+are 66 real runs as text, with everything it saw, planned and got wrong. [NIGHT_SHIFT.md](NIGHT_SHIFT.md) is the long log of what was
 built while I slept.
 
 ## What else is in here

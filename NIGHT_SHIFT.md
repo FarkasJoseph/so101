@@ -7,7 +7,7 @@ the evening new things to learn ([G](#plan)). The work was done on branch `night
 
 ## 29 December, the night: what stands in its way
 
-Only in simulation, the arm is folded and its motors are off. Nothing of this has been on the real arm yet.
+Only in simulation, the arm is folded and its motors are off. By noon it had all been on the real arm: [how that went](README.md#the-harness-right-now).
 
 - [x] **Why the cup broke, and jaws that feel when something gives way.** On the films its gentle grips left the cup whole, and three full squeezes on the bare wall broke it. Now the jaws feel what they don't know while they close and stop as
   soon as it gives way: at 7 N in simulation, where the grip that cracked the first cup had 24 (4a9cc23)
