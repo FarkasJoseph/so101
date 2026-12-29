@@ -1,10 +1,9 @@
 def pour(n, x, y):
     "Takes the open thing number n by its far rim, empties it over the desk at about (x, y), straight ahead or on the arm's left, and stands it up again on bare desk at the arm's right. Looks at the end, so the list is right then."
     empty()
-    if np.abs(hands.at() - hands.home).max() > 10:  # or the hand hides it from the camera above the desk
-        see()
     t = numbered(n)
-    at = pour_cup(t["name"], t["wide"], t["high"], deg=float(np.clip(bearing(x, y), -8, 42)), look=False)
+    at = pour_cup(t["name"], t["wide"], t["high"], deg=float(np.clip(bearing(x, y), -8, 42)), at=rim(t)[0], look=False)
+    t |= dict(x=float(at[0]), y=float(at[1]))  # else the look goes by where it stood before
     see()
     if n not in desk.things or np.hypot(desk.things[n]["x"] - at[0], desk.things[n]["y"] - at[1]) > 60:
         raise No(f"the {t['name']} isn't where I stood it. The list is right now", helps=lambda: None)

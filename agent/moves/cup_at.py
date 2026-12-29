@@ -1,9 +1,9 @@
 def cup_at(cup="clear plastic cup", high=77):
     "Where the middle of an open cup's rim is, (x, y) mm: of the one nearest to the base. Its foot is below that. Raises an error if it doesn't stand."
     for _ in range(4):  # clear plastic is overlooked now and then
-        seen = outlines(cup)
-        if not seen:
-            continue
+        if seen := outlines(cup):
+            break
+    if seen:
         s = seen[0]
         top, foot = np.array([s["top_x"], s["top_y"]], float), np.array([s["x"], s["y"]], float)
         for near in (foot, top):

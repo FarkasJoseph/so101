@@ -442,7 +442,7 @@ class Robot:
         threading.Thread(target=self.remember, daemon=True).start()
         self.reel, self.played = deque(maxlen=600), (0, 0)  # what the cameras have seen in the last minute, as JPEGs, and from when to when the last act() was
         threading.Thread(target=self.film, daemon=True).start()
-        self.names = None
+        self.names, self.looked = None, (-1, 0)  # looked: how many moves the arm had made at the last clear look at the desk, and when that was
         if args.names:
             from names import Names
             from sight import Looks
@@ -912,7 +912,9 @@ class Robot:
         self.say("The arm is folded up, and stays so until the next order")
 
     def valid(self):
-        """Is the arm out over the desk, and the last clear look at that still right? It is if the arm has touched nothing since, and nothing in sight has changed."""
+        """Is the last clear look at the desk still right? It is if the arm hasn't moved in the few seconds since, or if it is out over the desk, has touched nothing and nothing in sight has changed."""
+        if self.names and self.looked[0] == self.hands.runs and time.monotonic() - self.looked[1] < 3:
+            return True
         if not self.names or self.stuck or self.hands.held or self.hands.low < OVER - 20 or np.abs(self.hands.at() - self.hands.home).max() < 1:
             return False
         return not self.names.watch or self.names.watch.untouched()
@@ -1003,6 +1005,7 @@ class Robot:
             self.names.look(self.last, self.eye)
             if fold:
                 self.desk_alone = self.last  # with the arm out of the way
+                self.looked = self.hands.runs, time.monotonic()
                 if self.plain and not self.names.hand:
                     self.steady()
             if self.page:
@@ -1752,9 +1755,12 @@ class Robot:
         if not self.plain or self.plain.im is None:
             return None
         t, im = self.desk.things[n], self.scenes()[0][2]()
-        a, b = [np.clip(self.eye.pixel([t["x"], t["y"], 0]) + off, 0, self.eye.size).astype(int) for off in (-110, 110)]
-        part, (was, there) = im[a[1]:b[1], a[0]:b[0]].copy(), self.settled.get(n, (None, None))
+
+        def here():
+            a, b = [np.clip(self.eye.pixel([t["x"], t["y"], 0]) + off, 0, self.eye.size).astype(int) for off in (-110, 110)]
+            return im[a[1]:b[1], a[0]:b[0]].copy()
         at = lambda: (t["x"], t["y"], "down" if t.get("hollow") else bool(t.get("tipped")) and t["turn"])  # what stands is round
+        part, (was, there) = here(), self.settled.get(n, (None, None))
         if was is not None and was.shape == part.shape and (cv2.absdiff(was, part).max(2) > 25).mean() < .01 and there == at():
             return True  # nothing has changed there since the last time
         views = [(plain.View(eye, (t["x"], t["y"]), reach), scene, ims) for (eye, scene, _), ims in zip(self.scenes(), self.pictures()) if scene.im is not None and not scene.odd]
@@ -1763,7 +1769,7 @@ class Robot:
             return None
         if not self.desk.settle(n, views, reach, told):
             return False
-        self.settled[n], t["well"] = (part, at()), self.hands.clock.perf_counter()
+        self.settled[n], t["well"] = (here(), at()), self.hands.clock.perf_counter()
         t.pop("by_word", None)
         return True
 

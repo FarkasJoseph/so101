@@ -235,7 +235,7 @@ def carried(n, to):  # an open thing goes by its far rim, with all that is in it
     except Refused:
         raise No(f"its far rim would be {by_rim(to)[0]:.0f} mm out then, and the hand has to get around that") from None
     at = rim(t)[0] or (t["x"], t["y"])
-    if np.hypot(*at) > 268:  # its far rim is out of reach
+    if rim_beyond(at, t["wide"], high):
         at = pull_cup(*at, 250, high, t["wide"])
         t |= dict(x=at[0], y=at[1])
         at = rim(t)[0] or at
@@ -722,6 +722,10 @@ def fingertips():
     return [(round(float(x)), round(float(y)), round(float(z - hands.high(x, y)))) for x, y, z in ends]
 
 
+def rim_beyond(at, wide, high):  # whether the far rim of an open thing whose rim has its middle there is out of the hand's reach
+    return hands.posed(pol(np.hypot(*at) + wide / 2 - 4, bearing(*at), 0)[:2], high + 40, 0, 0, 28) is None
+
+
 def rim(cup):  # where the rim of that open thing of the list is, (x, y), by the wrist's camera from over it, and how high the hand is there
     at, known = np.array([cup["x"], cup["y"]]), sure(cup)
     for over in (135, 120, 105):
@@ -1027,10 +1031,9 @@ def topple(n, toward_arm=True):
 def pour(n, x, y):
     "Takes the open thing number n by its far rim, empties it over the desk at about (x, y), straight ahead or on the arm's left, and stands it up again on bare desk at the arm's right. Looks at the end, so the list is right then."
     empty()
-    if np.abs(hands.at() - hands.home).max() > 10:  # or the hand hides it from the camera above the desk
-        see()
     t = numbered(n)
-    at = pour_cup(t["name"], t["wide"], t["high"], deg=float(np.clip(bearing(x, y), -8, 42)), look=False)
+    at = pour_cup(t["name"], t["wide"], t["high"], deg=float(np.clip(bearing(x, y), -8, 42)), at=rim(t)[0], look=False)
+    t |= dict(x=float(at[0]), y=float(at[1]))  # else the look goes by where it stood before
     see()
     if n not in desk.things or np.hypot(desk.things[n]["x"] - at[0], desk.things[n]["y"] - at[1]) > 60:
         raise No(f"the {t['name']} isn't where I stood it. The list is right now", helps=lambda: None)

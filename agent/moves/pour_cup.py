@@ -2,7 +2,7 @@ def pour_cup(cup="clear plastic cup", wide=91, high=77, deg=None, at=None, held=
     "Pours out what is in the nearest open cup, onto the desk at deg to the arm's left, by itself onto a bare place, and stands the empty cup up on the arm's right, with bare desk all round it, where nothing knocks against it and the hand still gets over its middle. Holds it by the far side of its rim, tips it toward the base and shakes it. Returns where it stands now, (x, y) mm. look=False: without a look whether it does."
     if not held:
         at = cup_at(cup, high) if at is None else np.array(at, float)
-        if np.hypot(*at) > 268:  # its far rim is out of reach then
+        if rim_beyond(at, wide, high):
             pull_cup(*at, 255, high)
             at = cup_at(cup, high)
     if deg is None:
