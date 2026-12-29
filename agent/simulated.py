@@ -149,6 +149,7 @@ class Desk:
         self.shots, self.when, m, d = [None] * 3, 0, robot.bus.m, robot.bus.d
         self.camera = lambda name: self.bus.picture(name).copy()
         robot.hands.kin.lo[[0, 4]], robot.hands.kin.hi[[0, 4]] = (-110, -135), (65, 50)  # as far as the real one's base and wrist may turn
+        robot.desk.went.extend([12.] * 3)  # what an arm knows about itself that has stood things up before, see record.py. The real one keeps that in calibration/eye.json
         self.empty()
         awake, m.opt.enableflags = m.opt.enableflags, m.opt.enableflags & ~int(mujoco.mjtEnableBit.mjENBL_SLEEP)
         for name, (at, how) in lay(desk, np.random.default_rng(seed + 7)).items():

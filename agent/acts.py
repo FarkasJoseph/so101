@@ -169,7 +169,7 @@ def put(n, to, up="same", turn=None):
                     vias.append(via)
                     print(f"it goes to ({via[0]:.0f}, {via[1]:.0f}) first")
                 continue
-            if no.by is not None and np.hypot(t["x"], t["y"]) > 300 and not pulled:  # rather that than that the others have to move
+            if (tries or no.by is not None) and np.hypot(t["x"], t["y"]) > 290 and not pulled:  # nearer in there are more ways to take it. And rather that than that the others have to move
                 pulled = True
                 with contextlib.suppress(Exception):
                     pull(n)
@@ -319,7 +319,7 @@ def way_to(n, t, size, now, goal, to, turn, rod, floor, failed, vias=()):  # the
     def falls(x, y, fx, fy):  # is it free where it would come down?
         return plan.outside(1.5 * fx - .5 * x, 1.5 * fy - .5 * y) < -10 and alone((1.5 * fx - .5 * x, 1.5 * fy - .5 * y)) > 22 and all(alone(p) > 14 + min(half) for p in ((x, y), ((x + fx) / 2, (y + fy) / 2), (1.5 * x - .5 * fx, 1.5 * y - .5 * fy)))
     search = lambda fits=room, **k: plan.ways(size, now, t["turn"], at, goal, k.pop("to", to), k.pop("heading", turn), spots=spots, round_=rod, floor=floor, rough=t.get("foot", 0), fits=fits, falls=falls, astray=desk.astray(), either=not t.get("parts"), **k)
-    why, bad, tight = None, {5: [], -1: []}, {5: [], -1: []}
+    why, lifts, bad, tight = None, False, {5: [], -1: []}, {5: [], -1: []}
     same = lambda p, q: p.tilt == q.tilt and abs(p.roll - q.roll) < 20 and np.hypot(p.x - q.x, p.y - q.y) < 7 and abs(p.z - q.z) < 8
     to_hand = lambda p, face: p and p._replace(**dict(zip("xy", aimed(p.x, p.y, p.tilt, face[0] > 0))), z=max(p.z, 3))
     found = ([s._replace(take=to_hand(s.take, was), put=to_hand(s.put, s.face)) for was, s in zip([now, *(s.face for s in way)], way)] for way in search())
@@ -343,12 +343,14 @@ def way_to(n, t, size, now, goal, to, turn, rod, floor, failed, vias=()):  # the
             for i, s in enumerate(steps):
                 if s.take:
                     steps[i] = possible(s, others, size, face, *place, way, apart, t.get("foot", 0) * (i == 0))
+                    lifts = True
                 face, place, way = s.face, (s.x, s.y), s.turn
             return steps
         except Refused as no:
             why = why or no
             if by := getattr(no, "by", None):
                 blocked.append(by)
+            lifts = lifts or getattr(no, "at", None) == "put"
             if (where := getattr(no, "at", None)) and i == 0:
                 {"take": bad, "put": tight}[where][apart].append(getattr(steps[0], where))
     blocked = [k for k in blocked if k not in desk.below(n) and not (floor and gap(to, others[k]) < min(half))]  # what it lies on can't go first, nor what it shall lie on
@@ -358,8 +360,8 @@ def way_to(n, t, size, now, goal, to, turn, rod, floor, failed, vias=()):  # the
     far = np.hypot(*at)
     if not len(plan.grips(tuple(size), rod, desk.astray())):
         raise No(f"number {n} is too wide for that: {min(size):.0f} mm whichever way the jaws close on it as a whole, and further open than {plan.WIDEST} mm they squeeze a thing out. What it is made of may be narrower somewhere, or have a wall or a rim to take it by, but that takes a program of your own")
-    if why is None and next(plan.ways(size, now, t["turn"], at, plan.FACES, at, None, round_=rod, most=1), None) is None:  # it can't even take it
-        raise No(f"number {n} lies {far:.0f} mm out, where the hand can't take it as it lies", helps=(lambda: pull(n)) if far > 280 else (lambda: outwards(n)) if far < 150 else None)
+    if not lifts and (why or failed or next(plan.ways(size, now, t["turn"], at, plan.FACES, at, None, round_=rod, most=1), None) is None):  # it can't even take it
+        raise No(f"number {n} lies {far:.0f} mm out, where the hand can't take it{' any other way' * bool(failed)} as it lies{f': {why}' if why else ''}", helps=(lambda: pull(n)) if far > 280 else (lambda: outwards(n)) if far < 150 else None)
     would = []
     if turn is not None and next(search(heading=None), None):
         would.append("there if it may point any way")
@@ -370,7 +372,7 @@ def way_to(n, t, size, now, goal, to, turn, rod, floor, failed, vias=()):  # the
             break
         if way := next(search(to=p, heading=None), None):
             if next(plan.ways(size, way[-1].face, way[-1].turn, p, goal, to, turn, round_=rod, floor=floor, fits=room, astray=desk.astray(), either=not t.get("parts"), most=1), None):
-                raise No("it can't be brought there in one go", via=p)
+                raise No(f"it can't be brought there in one go{f': {why}' if why else ''}", via=p)
             would.append(f"at ({p[0]:.0f}, {p[1]:.0f})")
             break
     raise No(f"it can't be brought there like that{f': {why}' if why else ''}" + (f". It would work {' or '.join(would)}" if would else ""))

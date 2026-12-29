@@ -225,7 +225,7 @@ def ways(size, face, turn, at, faces, to, heading=None, either=False, spots=(), 
                 yield [s]
     if not len(all_):
         return
-    now, cost0 = all_.where(face, *at, turn + (TURNS if round_ and not face[0] else 0), rough, askew=12 if half[face[0]] > 15 else 40, take=True)  # what lies flat turns as the jaws close
+    now, cost0 = all_.where(face, *at, turn + (TURNS if round_ and not face[0] else 0), rough, take=True)
     n, best = least(cost0, 1)
     now, cost0 = Pose(*(np.take_along_axis(v, n[:, None], 1) for v in now)), np.where(np.isfinite(best), best, np.nan)[:, None]
     if fits is not None:
