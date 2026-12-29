@@ -9,22 +9,29 @@ The main thing is the harness in `agent/`: I say what I want done on my desk, an
 
 <!-- .claude/hooks/readme.py holds back a push until this section is as new as the code. Say how things are now, count only what the
 cameras showed, never what the arm says it did, and keep the table under nine rows by merging old ones. -->
-*Updated 29 December 2026, 01:42*
+*Updated 29 December 2026, 06:40*
 
 One Claude Opus has the whole job, from the first thing I say until it's done. It looks through three webcams and thinks while the
 arm is still moving, up to four moves ahead. The moves are plain code that feels its way and checks what came of it, and Opus picks
-them, fixes them or writes new ones. It can play a plan through in a physics copy of the desk first. After a job it goes over what
-went wrong, practises that in simulation and writes down what it learnt.
+them, fixes them or writes new ones. A second Opus only says yes or no about the newest pictures, so a grip that missed gets noticed
+about a second later. Before the arm does something new, Opus tries it in up to twelve physics copies of the desk, and you can watch
+those live on the page, next to what it's thinking. After a job it goes over what went wrong, practises that in simulation and writes
+down what it learnt.
 
 Every version gets the same test: dump the cup out, stand five dominoes up in a row, knock them over, and put everything back in the
 cup with the eraser on top. The newest one took 6 min 20 s with nobody helping. The record is 5½ minutes and I want it under 5.
 About 80 seconds of the last run went into looking for things, so that's next.
 
+That was yesterday's version. Tonight's hasn't been on the real arm yet. On four simulated desks both versions got the
+domino job, and were stopped after nine and a half minutes. Yesterday's got it done on one of them, in 5 minutes, and
+tonight's on three, in 4½, 4¾ and 7 minutes.
+
 It has also turned a bottle over five times in a row, in 253 s the first time and 26 s the last. Its first wipe of the desk with the
 eraser took 172 s. It practised by itself after that, and wiping the other way took 83 s.
 
-What still goes wrong: its normal grip closes with full force and doesn't notice when something gives, which has cracked my plastic
-cup. Things more than about 40 cm away are out of reach, nothing works that has to fit within 5 mm, and cloth is hopeless.
+What still goes wrong: its full squeeze has broken two of my plastic cups. Now the jaws stop when something gives way, but that has only
+worked in simulation so far. It gives up on a lot of orders it has never had: of six new ones in simulation it managed two within eight
+minutes. Things more than about 40 cm away are out of reach, nothing works that has to fit within 5 mm, and cloth is hopeless.
 
 ### How it got here
 
@@ -37,9 +44,12 @@ cup. Things more than about 40 cm away are out of reach, nothing works that has 
 | 27 Dec, night | It tries things in a physics copy of the desk first | 6½ and 8½ min |
 | 28 Dec | It says how things should end up, and code finds the way there. After each job it fixes its own moves | 10 to 20 min, one that got stuck, and the cracked cup |
 | Night to 29 Dec | It finds the clear cup by what stands out against the empty desk. The cameras don't slow its maths down any more | 7 and 11½ min, one stopped, then 6⅓ min |
+| 29 Dec, while I slept | Jaws that feel when something gives, fewer looks, copies of the desk that take a third of the memory | not on the real arm yet |
 
 [agent/README.md](agent/README.md) says how it works, [agent/ARCHITECTURE.md](agent/ARCHITECTURE.md) why it's built like that, and
-[NIGHT_SHIFT.md](NIGHT_SHIFT.md) is the long log of what was built while I slept.
+[agent/SWARM.md](agent/SWARM.md) what several Claudes and a dozen simulations at once are good for. In [agent/runs/](agent/runs/README.md)
+are 54 real runs as text, with everything it saw, planned and got wrong. [NIGHT_SHIFT.md](NIGHT_SHIFT.md) is the long log of what was
+built while I slept.
 
 ## What else is in here
 
@@ -65,10 +75,11 @@ you gave it there as `--id`.
 uv run bringup.py --id your_arm
 ```
 
-The harness also needs an Nvidia card, and only runs on a real arm with real webcams so far.
-[agent/README.md](agent/README.md#on-the-real-arm) says how to start it. These need no arm at all:
+On the real arm the harness also needs an Nvidia card and webcams: [agent/README.md](agent/README.md#on-the-real-arm) says how to start
+it. These need no arm at all:
 
 ```
+uv run --project vla agent/simulated.py            # the whole harness at a simulated desk: see agent/README.md, "Without an arm"
 uv run labs/lab01_engineer_and_pupil.py --sim      # a lab
 uv run agent/server.py                             # Claude Code on a simulated arm, without the harness: see agent/MORE.md
 ```

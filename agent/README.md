@@ -14,7 +14,8 @@ One mind, Claude Opus, has the whole job, from your first word until it is done:
 | **The mind** (`brain.py`) | Looks at the pictures of the last move while the arm is at the next one, plans up to four moves ahead, and breaks off what goes wrong. It can read each move, mend it, or write its own |
 | **The moves** (`acts.py`, `moves/`) | Code. `hold(3)` takes thing number 3, and `put(3, 2)` lays it on number 2: that one finds the grips and the way by itself, looks after each step, and says what stands against it if there is none |
 | **The eyes** (`sight.py`, `plain.py`) | Keep one numbered list of what lies on the desk, with places and sizes. Clear things are found by what stands out against the empty desk |
-| **The imagination** (`twin.py`) | Six copies of the desk with physics in them. The mind can try up to four programs there while the arm moves. It hears what tips over, how hard a finger presses, and whether it still works with everything a few mm off |
+| **The imagination** (`twin.py`) | Four to twelve copies of the desk with physics in them, as many as there is memory for. The mind can try up to four programs there while the arm moves. It hears what tips over, how hard a finger presses, and whether it still works with everything a few mm off |
+| **The helpers** (`--helpers 2`) | More minds that can't move the arm. Each gets one difficult step and tries dozens of ways in the copies, while the arm is at something else: [SWARM.md](SWARM.md) |
 | **The reflex** (`vla/touch.py`) | A small network for the last seconds of a grip or a set-down. It looks five times a second. Without it, the moves do that part in plain code |
 | **Practice** (`learn.py`) | After a job it mends the move that was to blame, or writes down a new one, and tries that on up to 24 imagined desks before it is kept |
 | **The notebook** (`notebook.txt`) | Up to 100 lines on what it has found out about this arm. It reads them when it wakes up |
@@ -33,12 +34,26 @@ Say it in your own words. These are from the real arm:
 | `tip the cup over gently, then stand it up again` | 55 s |
 | `take the eraser and one domino out of the cup. Use the eraser to push the domino as far away as possible` | 160 s. It couldn't pull it back in |
 
-In simulation it also built a bridge out of two dominoes and the eraser (161 s) and swapped the cup and the eraser (108 s), both the first time it was asked. It gave up on hiding a cube under the cup.
+In simulation it also built a bridge out of two dominoes and the eraser (161 s) and swapped the cup and the eraser (108 s), both the first time it was asked. It hid a cube under the cup in one of three tries, and laid the eraser
+across the cup as a lid in one of two.
 
 You can go on talking while it moves: `no, the other one` changes what it is doing.
 
 **To stop it,** press the red button on the page or type `stop` there, or press F1, F2, F3, F4 or F6 in any window. It holds where it is, with what it carries, and does nothing
 more until you say what. If the jaws have hold of a finger, pull the arm's 12 V plug, with a hand under the arm.
+
+## Without an arm
+
+The whole harness also runs at a simulated desk, with the same three cameras and at the real arm's speed. It needs no graphics card, only Claude Code with you logged in. One terminal for each:
+
+```
+uv run --project vla agent/simulated.py loose --seed 26 --page
+uv run agent/live.py --high "" --low ""
+uv run --project vla agent/brain.py "Stand all the dominoes up in a row."
+```
+
+http://localhost:8020 shows it at work, and the empty quotes keep the page off your webcams. `loose`, `full`, `tipped`, `upside` and `strange` are other desks, and another `--seed` puts the things elsewhere.
+The first terminal prints how things really are, whatever the brain believes. The one thing that isn't as on the real desk: what lies where in a picture it hears from the simulator, and not from a network.
 
 ## On the real arm
 
@@ -76,7 +91,8 @@ hand is.
 
 ## What it can't do
 
-- Be trusted with thin things. Its normal grip squeezes with full force and doesn't notice when something gives, which has cracked a plastic cup. There is a gentle one, but it has to think of that.
+- Be trusted with thin things yet. Its full squeeze has broken two plastic cups. Since 29 December the jaws feel what they don't know as they close, stop as soon as it gives way, and hold gently what is known to be soft. In simulation
+  they stop on a cup's wall at 7 N, where the grip that cracked the first cup had 24. The real gripper hasn't been tested with it.
 - Take things that are much wider than 5 cm where it grips them, because further open the jaws aren't parallel and squeeze them out. Nor what lies further out than about 40 cm.
 - Anything that has to fit with less than 5 mm to spare, like plugs, zips and keys.
 - Cloth, and whatever else has no clear outline.
@@ -84,8 +100,10 @@ hand is.
 
 ## The page
 
-http://localhost:8020 shows the desk with the numbered list, and in large words what the mind sees, what the arm does and why, and what comes next. Below that run short films of what it is
-imagining. Under the desk is the last minute: what you said, each thought and each move, so one sees that it thinks while the arm moves. Red is what failed, or what the mind broke off.
+http://localhost:8020 shows the pictures on the left, with what the arm does and why, and what comes next. In the middle are the copies of the desk in which Opus and its helpers try things out:
+little scenes that move while they are worked out, with what is tried, whose idea it is and how it ended. A click makes one large, and then the mouse turns it. If a helper tries one way with many
+other numbers, all of these are see-through in one scene, green or red by how they went. On the right is what Opus thinks: what it saw, what it thought, what it decided and why, and what came of
+it. Under the scenes is the last minute: what you said, each thought and each move, so one sees that it thinks while the arm moves. Red is what failed, or what the mind broke off.
 
 Whoever has the page can move the arm, so it only answers this computer. `uv run agent/phone.py` is the way in for a phone on the same wifi: it prints a link, and saves it as a QR picture in
 `calibration/phone.png`. Only who has the link gets in: delete `calibration/phone.key` for a new one. It is plain http, so anyone who can read your wifi's traffic can read the link too.
@@ -110,12 +128,12 @@ did on 26 December 2026, and prints both side by side.
 ## What's in here
 
 - `server.py` is the arm: all that a program can call. `hands.py` moves it, `glide.py` keeps it from stopping at every corner, and `watch.py` follows the desk while it does.
-- `brain.py` is the mind, `twin.py` its imagination, and `learn.py` what it does after a job.
+- `brain.py` is the mind, `twin.py` its imagination, and `learn.py` what it does after a job. `runs.py` writes each job down as text: [54 of them](runs/README.md), with all that it saw, planned and got wrong.
 - `acts.py` has the short moves, `plan.py` works out how `put()` gets a thing where you want it, and `moves/` is what the arm has worked out or been shown.
 - `sight.py` and `names.py` find things by words and work out how to take them, `plain.py` finds clear ones, and `record.py` is the numbered list. `memory.py` keeps things and the diary.
 - `cam.py` runs each webcam, `eyes.py` has the cameras' maths, and `grain.py` puts a camera right that has been moved.
-- `live.py` is the page and `page/` what that is made of, `phone.py` and `phone.html` the one for a phone, `tell.py` goes between them and the server, and `ears.py` listens.
-- `table.py` is the simulated desk and `pretend.py` its cameras and outlines. `rate.py` and `truth.py` say how good a move is there, and `fidelity.py` and `real.json` hold it against the real arm.
+- `live.py` is the page and `page/` what that is made of, `phone.py` and `phone.html` the one for a phone, `tell.py` goes between them and the server, `dreams.py` between them and the copies of the desk, and `ears.py` listens.
+- `table.py` is the simulated desk and `pretend.py` its cameras and outlines. `simulated.py` puts the whole harness there, and `light.py` makes the arm's 3D files small enough for a dozen copies. `rate.py` and `truth.py` say how good a move is there, and `fidelity.py` and `real.json` hold it against the real arm.
 - `typist.py`, `overlay.py`, `policy.py`, `exam.py`, `tasks.py` and `programs/` belong to [other ways to use it](MORE.md): Claude Code itself on a simulated arm or the real one, showing
   it a move by hand, having it type on your keyboard.
 - `quick.py` and `practice.py` are from before 27 December: the pair of Haiku and Opus, and a way to have one move practise by hand. The arm no longer uses them.

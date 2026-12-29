@@ -5,6 +5,45 @@ Five things: labs for the ETH lectures, a DIY mini π1 in sim, a look at viser a
 for that last one, and at 01:44 on the 24th you said go. At 11:21 that day you gave me the arm, to let it play ([F](#plan)), and in
 the evening new things to learn ([G](#plan)). The work was done on branch `night-shift`, and on the 25th it went to `main`.
 
+## 29 December, the night: what stands in its way
+
+Only in simulation, the arm is folded and its motors are off. Nothing of this has been on the real arm yet.
+
+- [x] **Why the cup broke, and jaws that feel when something gives way.** On the films its gentle grips left the cup whole, and three full squeezes on the bare wall broke it. Now the jaws feel what they don't know while they close and stop as
+  soon as it gives way: at 7 N in simulation, where the grip that cracked the first cup had 24 (4a9cc23)
+- [x] **What handicapped the mind yesterday.** The harness lost things off its list, let Opus finish thoughts that the arm had already overtaken, looked again where nothing had changed, and let a new move replace another that did something else (4a9cc23, 15b710a, a964b3b).
+  Then the hand itself, on simulated desks without a mind:
+
+  | | Before | Now |
+  |---|---|---|
+  | Stands a domino up beside another: the other one is knocked over (76852d1) | 3 of 15 | 0 of 15 |
+  | Brings a domino from 29 to 35 cm out: it lands where it should (e41632c) | 37 of 45 | 58 of 58 |
+  | Takes a domino 3 to 6 cm from one that stands: that one is knocked over (8a54b30) | 4 of 28 | 0 of 28. But it refuses more: it gets 17 of them, before 23 |
+
+- [x] **Helpers.** Six orders it had never had, each once alone and once with two more Opus that try ways out in the copies: 2 of 6 done either way. So they are off, and `--helpers 2` turns them on (6d68ceb). [SWARM.md](agent/SWARM.md) has all of it
+- [x] **Opus 5.5 against 5.6.** 5.6 stays. On one desk it took 268 s with five dominoes, 5.5 332 s with four. On another 5.5 wasn't done after 540 s
+- [x] **The harness of yesterday evening against tonight's.** The domino order on the same four simulated desks, cut off after about 560 s: yesterday's got one done, in 302 s. Tonight's got three done, in 271, 285 and 412 s
+- [x] **What the mind thinks, on the page.** Beside it the copies of the desk, moving, while something is tried out in them (47f94f8)
+- [x] **All recorded runs once more.** Of the evening's 7,916 s, 53 % went into doing something again or undoing it. The largest causes: trying on where nothing came nearer (827 s), the wrist camera's cable that tipped the cup over (746 s), ways that
+  only worked in the copy (643 s), and its next step throwing over what already stood (577 s). In the older runs a quarter of the time went into decisions that were wrong by what Opus knew at that moment
+- [x] **The runs as text, for Karthik:** 54 of them, with all that it saw, planned and got wrong, in [agent/runs](agent/runs/README.md) (f8e8f71)
+- [x] **README and how the harness works,** as it is now. And the whole harness runs at a simulated desk with one command, without an arm: `agent/simulated.py` (d627b2c)
+
+Also: the copies of the desk take a third of the memory and a short program runs in 0.8 s instead of 2.2, so there can be twelve of them (7a3168d).
+
+**Decisions I made for you**
+
+- Helpers are off, Opus 5.6 stays, and there are at most twelve copies.
+- I pushed the commits of this night, the runs and SWARM.md, as you said. No pictures and no films.
+- Eleven lines that it learnt in simulation went into the real arm's notebook, each marked "In simulation:", and its new move `lay_cup()` into its moves. A copy of the notebook from before is in `agent/logs`.
+- `hook_in()` does again what it did for the dominoes. What the arm had made of it for the cup is called `hook_cup()` now.
+
+**Needs you**
+
+- The feeling jaws have to be set on the real gripper: it squeezes a cup and a domino once each, about a minute.
+- The wrist camera's cable hangs in a loop that hooks things. Taped to the forearm it can't.
+- A new cup.
+
 ## 28 December, evening: it thinks ahead, and feels how hard it presses
 
 - **It imagines the next step while the arm is still at the present one.** The physics copies of the desk begin with how things will be once the arm is through. Before, they began with how things were, so most
