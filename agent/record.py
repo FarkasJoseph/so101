@@ -103,10 +103,12 @@ def across(t, x, y):
     return abs(dx * np.cos(a) + dy * np.sin(a)) < t["long"] / 2 + 5 and abs(dy * np.cos(a) - dx * np.sin(a)) < t["wide"] / 2 + 2
 
 
-def covers(eye, x, y, turn, long, wide, high):
-    """The part of the picture (pixels) that a box covers which rests there."""
-    c, low = cv2.boxPoints(((float(x), float(y)), (float(long), float(wide)), float(turn))), level(eye.desk, x, y)
-    return cv2.convexHull(np.float32(eye.pixel(np.r_[np.c_[c, np.full(4, low)], np.c_[c, np.full(4, low + high)]])))
+def covers(eye, places, long, wide, high):
+    """The part of the picture (pixels) that a box covers which rests there, for each of these places, (x, y, turn). Many at once take hardly longer than one."""
+    x, y, turn = np.asarray(places, float).T[..., None]
+    (i, j), a, low = np.array([(-1, -1, 1, 1) * 2, (-1, 1, 1, -1) * 2]) / 2, np.radians(turn), level(eye.desk, x, y)
+    corners = x + i * long * np.cos(a) - j * wide * np.sin(a), y + i * long * np.sin(a) + j * wide * np.cos(a), low + high * (np.arange(8) > 3)
+    return [cv2.convexHull(c) for c in np.float32(eye.pixel(np.stack(corners, -1)))]
 
 
 def seen(t, eye):
@@ -114,7 +116,7 @@ def seen(t, eye):
     if (np.array([t["x"], t["y"], 0]) - eye.at) @ eye.R[:, 2] < 100:
         return None
     with np.errstate(invalid="ignore"):
-        p = covers(eye, t["x"], t["y"], t["turn"], *((t["wide"], t["high"], t["long"]) if t.get("stands") else (t["long"], t["wide"], t["high"])))
+        p, = covers(eye, [(t["x"], t["y"], t["turn"])], *((t["wide"], t["high"], t["long"]) if t.get("stands") else (t["long"], t["wide"], t["high"])))
     return None if np.isnan(p).any() else np.int32(p)
 
 
@@ -124,13 +126,13 @@ def rests(f, others, eye):
     high, wide, long = sorted(f.get("size") or (f["high"], f["wide"], f["long"]))
     line, frame = cv2.convexHull(np.float32(f["outline"])), np.float32([(0, 0), (eye.size[0], 0), eye.size, (0, eye.size[1])])
     middle, area, out = line.reshape(-1, 2).mean(0), cv2.contourArea(line), {}
-    far = 1.5 * np.ptp(covers(eye, *eye.place(middle), 45, long, wide, long), (0, 1)).max()  # what is further off than such a box is long can't hide any of it
+    far = 1.5 * np.ptp(covers(eye, [(*eye.place(middle), 45)], long, wide, long)[0], (0, 1)).max()  # what is further off than such a box is long can't hide any of it
     near = lambda o: (o.min((0, 1)) < line.max((0, 1)) + far).all() and (o.max((0, 1)) > line.min((0, 1)) - far).all()
     others = [(o, cv2.intersectConvexConvex(line, o)[0]) for o in (cv2.convexHull(np.float32(o["outline"])) for o in others if o is not f) if near(o)]
 
-    def fit(x, y, turn, box):
+    def fit(shape):
         """Shared by both / covered by either."""
-        shape = cv2.intersectConvexConvex(covers(eye, x, y, turn, *box), frame)[1]
+        shape = cv2.intersectConvexConvex(shape, frame)[1]
         if shape is None or len(shape) < 3:
             return 0
         both, all_of_it = cv2.intersectConvexConvex(line, shape)[0], cv2.contourArea(shape)
@@ -138,10 +140,11 @@ def rests(f, others, eye):
         return both / max(area + all_of_it - both - hidden, 1) - .15 * hidden / max(all_of_it, 1)
     for way, box in dict(flat=(long, wide, high), end=(wide, high, long)).items():
         x, y = eye.place(middle, box[2] / 2)
+        best_of = lambda places: max((fit(shape), *p) for shape, p in zip(covers(eye, places, *box), places))
         ends = [(0, 0)] + [(k * long / 4 * np.cos(a), k * long / 4 * np.sin(a)) for a in np.radians(range(0, 180, 30)) for k in (-1, 1)] * bool(others and way == "flat")  # it may stick out from under another
-        best = max((fit(x + i, y + j, turn, box), x + i, y + j, turn) for i, j in ends for turn in range(-90, 90, 30))
+        best = best_of([(x + i, y + j, turn) for i, j in ends for turn in range(-90, 90, 30)])
         for step, deg in ((12, 15), (5, 8), (2, 4), (1, 2)):
-            while (better := max((fit(x + i, y + j, t + k, box), x + i, y + j, t + k) for _, x, y, t in [best] for i, j, k in ((step, 0, 0), (-step, 0, 0), (0, step, 0), (0, -step, 0), (0, 0, deg), (0, 0, -deg))))[0] > best[0] + 1e-4:
+            while (better := best_of([(x + i, y + j, t + k) for _, x, y, t in [best] for i, j, k in ((step, 0, 0), (-step, 0, 0), (0, step, 0), (0, -step, 0), (0, 0, deg), (0, 0, -deg))]))[0] > best[0] + 1e-4:
                 best = better
         out[way] = tuple(map(float, best))
     return out
@@ -433,7 +436,7 @@ class Desk:
         for t in self.things.values():
             if t.get("stands"):
                 shape = np.zeros_like(seen)
-                cv2.fillPoly(shape, [np.int32(covers(eye, t["x"], t["y"], t["turn"], t["wide"], t["high"], t["long"])) // 4], 1)
+                cv2.fillPoly(shape, [np.int32(covers(eye, [(t["x"], t["y"], t["turn"])], t["wide"], t["high"], t["long"])[0]) // 4], 1)
                 known |= shape * ((shape & seen).sum() > .3 * shape.sum())
         return out | dict(lies=(seen & known).sum() < (flat - .15) * (seen | known).sum())  # else some that stand in a row look like one that lies
 

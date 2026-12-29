@@ -239,11 +239,13 @@ class Sight:
 
     def through(self, eye):
         """From now on pictures are from there."""
-        x, y = self.x.ravel(), self.y.ravel()
-        places = np.c_[x, y, level(eye.desk, x, y) + HIGH]
-        self.eye, self.ahead = eye, ((places - eye.at) @ eye.R[:, 2]).reshape(SHAPE)
-        self.map = np.float32(np.where(self.ahead[..., None] > 20, eye.pixel(places).reshape(*SHAPE, 2), -1))  # what is behind it is in no picture
-        self.shown = (self.map > 0).all(2) & (self.map < eye.size).all(2)
+        if not hasattr(eye, "maps"):  # one look comes here several times
+            x, y = self.x.ravel(), self.y.ravel()
+            places = np.c_[x, y, level(eye.desk, x, y) + HIGH]
+            ahead = ((places - eye.at) @ eye.R[:, 2]).reshape(SHAPE)
+            onto = np.float32(np.where(ahead[..., None] > 20, eye.pixel(places).reshape(*SHAPE, 2), -1))  # what is behind it is in no picture
+            eye.maps = ahead, onto, (onto > 0).all(2) & (onto < eye.size).all(2)
+        self.eye, (self.ahead, self.map, self.shown) = eye, eye.maps
 
     @contextmanager
     def other(self, im, eye, *names):
@@ -384,14 +386,16 @@ class Sight:
         """The outlines in the picture of all that lies there, each thing on its own: neither the arm, nor a part of a thing, nor several at once. within: only what is in that outline."""
         self.own = own = np.any([np.zeros(self.eye.size[::-1], bool), *[m > 0 for s, m in self.spoken[ITSELF[0]] if s > SURE]], 0)
         found = [(s, m) for s, m in self.spoken[ITEM] if s > HARDLY] + [(s, m) for name, got in self.spoken.items() if name not in (ITEM, *ITSELF) for s, m in got if s > SURE]
-        found = sorted([(s, m) for s, m in found if 200 < m.sum() < m.size / 8 and (m & own).sum() < .5 * m.sum()
-                        and np.hypot(*self.eye.place(np.argwhere(m).mean(0)[::-1], HIGH)) < 2 * REACH
+        many = cv2.countNonZero  # .sum() takes ten times as long
+        found = sorted([(s, m) for s, m in found if 200 < (n := many(m)) < m.size / 8 and many(m & own) < .5 * n
+                        and np.hypot(*self.eye.place([(c := cv2.moments(m, True))["m10"] / n, c["m01"] / n], HIGH)) < 2 * REACH
                         and (within is None or (m & within).sum() > .75 * m.sum() and m.sum() < .5 * within.sum())], key=lambda t: -t[0])
         if not found:
             return []
         flat = np.float32([m[::4, ::4].ravel() for _, m in found])
         both, size, kept = flat @ flat.T, flat.sum(1) + 1, []
-        heaps = [self.heap(i, [edge(m) for _, m in found], both, size, flat) for i in range(len(found))]
+        lines = [edge(m) for _, m in found]
+        heaps = [self.heap(i, lines, both, size, flat) for i in range(len(found))]
         for i in [i for i, (s, _) in enumerate(found) if not heaps[i] and (s > ITEMS or any(i in parts for parts in heaps))]:
             inside = [k for k in kept if both[i, k] > .75 * size[k]]
             if any(both[i, k] > .6 * (size[i] + size[k] - both[i, k]) or both[i, k] > .75 * size[i] for k in kept) or len(inside) > 1 and both[i, inside].sum() > .6 * size[i]:
