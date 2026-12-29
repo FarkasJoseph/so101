@@ -197,15 +197,16 @@ def fitted(eye, line, near, parts):
     return at, best
 
 
-def settled(eye, im, near, shape):
-    """Where something lies by its edges in one picture: (x, y, how it is turned), and how much better they fit there than 2 cm beside it, 0 if the picture cuts it off. near: a rough guess, up to 4 cm and 40 deg
-    off. shape(turn): the closed lines that show of it, as points around its middle over the desk (mm)."""
-    steps = []
-    for soft in (5, 1.5):  # so soft that the guess needn't be on the edges yet, and then sharp
-        lab = cv2.cvtColor(np.float32(cv2.GaussianBlur(im, (0, 0), soft)) / 255, cv2.COLOR_BGR2LAB) * np.float32([1, 1.2, 1.2])
-        steps.append([np.clip(cv2.Sobel(lab, cv2.CV_32F, *way, ksize=3) / 8, -6, 6) for way in ((1, 0), (0, 1))])
+def steep(im):
+    """How steep a picture is across and down: so soft that a guess needn't be on the edges yet, and then sharp."""
+    labs = [cv2.cvtColor(np.float32(cv2.GaussianBlur(im, (0, 0), soft)) / 255, cv2.COLOR_BGR2LAB) * np.float32([1, 1.2, 1.2]) for soft in (5, 1.5)]
+    return [[np.clip(cv2.Sobel(lab, cv2.CV_32F, *way, ksize=3) / 8, -6, 6) for way in ((1, 0), (0, 1))] for lab in labs]
 
-    def fits(at, turn, steps):
+
+def settled(views, near, shape, round_=False):
+    """Where something is by its edges in pictures from several sides: (x, y, how it is turned), and how strong they are there in each. views: [(eye, steep(picture))]. near: at most 1 cm and 10 deg off.
+    shape(turn): the closed lines that show of it, as points around its middle over the desk (mm). round_: it looks the same however it is turned."""
+    def fits(eye, steps, at, turn):
         """How well its outline and its lines fit at these places, turned like that."""
         lines, sure = shape(turn), 0
         pixels = eye.pixel(np.concatenate(lines)[None] + np.c_[at, level(eye.desk, at[:, 0], at[:, 1])][:, None])
@@ -223,20 +224,17 @@ def settled(eye, im, near, shape):
             edge = np.linalg.norm(gx * across[..., :1] + gy * across[..., 1:], axis=-1)
             sure = sure + much * np.sort(edge.reshape(len(at), 16, 10).mean(-1), 1)[:, 4:].mean(1)  # a quarter of it may be hidden, or as bright as what is behind it
         return sure
-    around = lambda x, y, reach, step: np.stack(np.meshgrid(*[np.arange(-reach, reach + .1, step)] * 2), -1).reshape(-1, 2) + [x, y]
     best = [(*near, 0)]
-    for reach, step, turns, k, keep in ((40, 8, np.arange(-40, 41, 8), 0, 8), (6, 2, (-6, -3, 0, 3, 6), 1, 1), (1.5, .5, (-2, -1, 0, 1, 2), 1, 1)):
+    for reach, step, turn, k, keep in ((8, 4, 4, 0, 2), (4, 2, 2, 1, 1), (1, .5, .7, 1, 1)):
         found = []
-        for x, y, turn, _ in best:
-            for more in turns:
-                at = around(x, y, reach, step)
-                sure = fits(at, turn + more, steps[k])
-                found += [(*at[i], turn + more, sure[i]) for i in np.argsort(-sure)[:3]]
+        for x, y, was, _ in best:
+            at = np.stack(np.meshgrid(*[np.arange(-reach, reach + .1, step)] * 2), -1).reshape(-1, 2) + [x, y]
+            for more in (0,) if round_ else range(-2, 3):
+                sure = sum(fits(eye, steps[k], at, was + turn * more) for eye, steps in views)
+                found += [(*at[i], was + turn * more, sure[i]) for i in np.argsort(-sure)[:3]]
         best = sorted(found, key=lambda f: -f[3])[:keep]
-    x, y, turn, sure = best[0]
-    a, line = np.linspace(0, 2 * np.pi, 8, endpoint=False), eye.pixel(np.concatenate(shape(turn)) + [x, y, level(eye.desk, x, y)])
-    whole = ((line > 0) & (line < eye.size)).all()
-    return (float(x), float(y), float(turn)), whole * float(sure / fits(np.c_[x + 20 * np.cos(a), y + 20 * np.sin(a)], turn, steps[1]).max())
+    x, y, turn, _ = map(float, best[0])
+    return (x, y, turn), [float(fits(eye, steps[1], np.array([[x, y]]), turn)[0]) for eye, steps in views]
 
 
 def outline(eye, x, y, parts):

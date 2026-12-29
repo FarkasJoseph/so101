@@ -71,6 +71,21 @@ def refit(eye, im, views):
     return better(eye, found), error(eye, eye, found), max(error(eye, better(eye, a), b) for a, b in (halves, halves[::-1]))
 
 
+def moved(eye, before, now):
+    """(the Eye as it is since somebody has moved it, how far off the old one is (mm)), by two pictures of the bare desk from there: black where they don't show that. None: it can't be told."""
+    (true, looks), (seen, theirs) = flat(before, eye), flat(now, eye)
+    if min(len(true), len(seen)) < 100:
+        return None
+    pairs = [(a.queryIdx, a.trainIdx) for a, b in cv2.BFMatcher().knnMatch(looks, theirs, k=2) if a.distance < .8 * b.distance]
+    a, b = true[[i for i, _ in pairs]], seen[[j for _, j in pairs]]
+    fits = cv2.findHomography(np.float32(a), np.float32(b), cv2.RANSAC, 2)[1] if len(pairs) > 20 else None
+    if fits is None or fits.sum() < 60:
+        return None
+    found = [(a[fits.ravel() > 0], b[fits.ravel() > 0])]
+    new = better(eye, found)
+    return (new, error(eye, eye, found)) if error(eye, new, found) < 1.5 else None
+
+
 def back(turn, places):
     """Where places on the desk are for the arm, once it has been turned (deg, to its left) and shifted (mm) on it like that. They are as it had them before."""
     return (Rotation.from_euler("z", -turn[0], degrees=True).apply(np.c_[np.subtract(places, turn[1:]), np.zeros(len(places))]))[:, :2]

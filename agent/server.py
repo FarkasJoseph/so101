@@ -47,9 +47,10 @@ import arm  # noqa: E402
 import eyes  # noqa: E402
 import grain  # noqa: E402
 import learn  # noqa: E402
+import plain  # noqa: E402
 from brain import definitions  # noqa: E402
 import skills.gripper  # noqa: E402
-from record import OPEN, Desk, box, raised  # noqa: E402
+from record import FOOT, OPEN, Desk, box, raised, seen  # noqa: E402
 from hands import FINGER, OVER, PARK, SPEED, WIDEST, Bumped, Hands, Left, Refused, Stopped, alongside, turned  # noqa: E402
 from kinematics import Kinematics  # noqa: E402
 from sim_arm import SimClock  # noqa: E402
@@ -413,6 +414,7 @@ class Robot:
         self.claims, self.answers = deque(maxlen=20), {}  # what the moves want to know from brain.py's quick eyes, and what those have said: {number: (is it so, in words)}
         self.orders, self.stopped_at, self.glanced = [], 0, 0  # what somebody has said to it, and when. When they have stopped it last, and when brain.py has last looked
         self.desk, self.heard, self.seer = Desk(), overhear(bus), copy.copy(kin)  # for brain.py: what lies there, and the arm's angles and maths for another thread
+        self.desk.sides = -kin.hi[0], -kin.lo[0]
         self.desk.went.extend(saved.get("went", []))
         self.hands.standing = self.standing
         self.seer.d, self.side = mujoco.MjData(kin.m), getattr(args, "side", None) is not None and Webcam(args.side)
@@ -442,6 +444,9 @@ class Robot:
         log = self.log / "log.jsonl"
         self.calls, self.last, self.snaps = log.read_text().count("\n") if log.exists() else 0, self.camera(), []  # a new start mustn't write over the old pictures
         self.desk_alone = self.last  # with the arm out of the way
+        self.plain, self.plain_side = [None if self.sim else plain.Plain(HERE / "logs" / name) for name in ("plain.png", "plain_side.png")]
+        self.updated = -np.inf  # when they have last been brought up to date
+        self.settled = {}  # {number: the picture around it when it was last settle()d, what that said}
         self.things = (self.log if self.sim else HERE) / "things.json"
         if self.names:
             from memory import Memory
@@ -967,6 +972,8 @@ class Robot:
             self.names.look(self.last, self.eye)
             if fold:
                 self.desk_alone = self.last  # with the arm out of the way
+                if self.plain and not self.names.hand:
+                    self.steady()
             if self.page:
                 self.page.aim(self.last, [])  # what it aimed at before is over
             if self.sim or not self.names.hand:
@@ -1374,15 +1381,14 @@ class Robot:
             self.hands.low = -np.inf  # or fresh() takes the last picture, with the arm in it
             names = self.fresh()
             eye, found, bare = self.eye, names.all_round(self.last, self.eye), lambda places: [bool(names.bare[cell(*p)]) for p in places]
-            for t in filter(lambda t: t.get("tipped"), self.desk.things.values()):
-                self.desk.lies(t, eye, self.last)
+            known = {id(t) for n, t in self.desk.things.items() if (t.get("open") or t.get("tipped")) and self.settle(n, 120)}
             rims = []
             for f in sorted(filter(self.opens, found), key=lambda f: not f["whole"]):  # its rim seems to be further away than its foot, so that says best where it is
                 high, wide, long = sorted(names.size(f["name"]) or ()) or (f["high"], f["wide"], f["wide"])
                 if long - wide > wide - high:  # its two sides that are alike are the short ones: a tall glass
                     high, wide, long = long, high, wide
                 was = next((t for t in self.desk.things.values() if t.get("open") and t["name"] == f["name"] and np.hypot(t["x"] - f["x"], t["y"] - f["y"]) < 50), f)
-                at = self.ring(was["x"], was["y"], wide, high)
+                at = (was["x"], was["y"]) if id(was) in known else self.ring(was["x"], was["y"], wide, high)
                 if at and any(np.hypot(at[0] - x, at[1] - y) < wide / 2 for x, y in rims):  # that is another one's, so this isn't one: a bottle at the edge of the picture was taken for a cup
                     at = None
                 rims += [at] if at else []
@@ -1390,7 +1396,7 @@ class Robot:
             rims, known = {f["name"] for f in found if f.get("rim")}, {t["name"] for t in self.desk.things.values() if t.get("open")}
             found = [f for f in found if not f.get("open") or f["rim"] or f["name"] not in rims and (f["whole"] or f["name"] not in known)]  # with the arm in front of the cup, the arm's own foot was taken for one
             for n, t in [*self.desk.things.items()]:  # clear plastic is overlooked now and then, so it is only gone if its rim isn't there either
-                if t.get("open") and t["name"] not in {f["name"] for f in found} and names.bare[cell(t["x"], t["y"])] and not self.ring(t["x"], t["y"], t["wide"], t["high"]):
+                if t.get("open") and id(t) not in known and t["name"] not in {f["name"] for f in found} and names.bare[cell(t["x"], t["y"])] and not self.ring(t["x"], t["y"], t["wide"], t["high"]):
                     del self.desk.things[n]
         if self.hands.holding():  # what it holds is in the picture, too, and doesn't lie there
             x, y = eye.place(eye.pixel(self.hands.grasp(arm.read_arm(self.bus))[0]))
@@ -1399,7 +1405,12 @@ class Robot:
             if (made := self.names.met.get(f["name"], {})).get("parts") and f["whole"]:  # somebody has said what such a thing is like, and knows that better than a look
                 f |= dict(zip(("long", "wide", "high"), sorted(made["size"], reverse=True)), parts=made["parts"])
         went = [*self.desk.went]
+        before = {*self.desk.things}
         self.desk.saw([f | dict(near=wrist) for f in found if OWN < np.hypot(f["x"], f["y"]) < FAR], bare, eye)
+        if not wrist:
+            for n in [n for n, t in self.desk.things.items() if n not in before and t.get("open")]:
+                self.settle(n)
+            self.scenery()
         for t in self.desk.things.values():
             if t.get("stands") and not t.get("open") and t["high"] > 15 and (at := self.stands_at(t)):
                 t |= dict(x=at[0], y=at[1])
@@ -1438,11 +1449,12 @@ class Robot:
             high, wide, _ = sorted(self.names.size(name) or (77, 91, 91))
             n = self.desk.add(dict(name=name, long=wide, wide=wide, high=high, turn=0., open=True, whole=True, sure=1., beside=[], holds=0, shows=[]))
         things[n] |= dict(x=float(x), y=float(y))
-        if way is None and (at := self.ring(x, y, things[n]["wide"], things[n]["high"])):  # by its rim, to some mm
+        self.desk.tips(n, way)
+        measured = self.settle(n, 100, told=True)
+        if not measured and way is None and (at := self.ring(x, y, things[n]["wide"], things[n]["high"])):  # by its rim, to some mm
             things[n] |= dict(x=at[0], y=at[1])
         things[n]["told"] = {k: things[n][k] for k in ("x", "y", "long")}
-        self.desk.tips(n, way)
-        return n, way is not None and self.desk.lies(things[n], self.eye, self.camera())
+        return n, measured
 
     def upright(self, o):
         """How high its servos say that the level hand is (mm) as something that it holds upright just stands on the desk: 41.5 mm or half its length, or o["grip"], and some more, because the
@@ -1568,20 +1580,89 @@ class Robot:
         """The newest picture of each camera: above the desk, on the wrist, and at the side."""
         return [w.im if w else None for w in (*self.webcams, self.side)]
 
+    def scenes(self):
+        """The two cameras beside the arm: [(the Eye, its empty scene, what gives the newest picture)]."""
+        return [(self.eye, self.plain, self.webcams[0].now), *[(self.side_eye, self.plain_side, self.side and self.side.now)] * bool(self.side_eye and self.side)]
+
+    def pictures(self, many=5):
+        """So many pictures from each of these, one after the other: something clear shows less than the noise of one, but well in their mean."""
+        shots = []
+        for _ in range(many):
+            shots.append([now() for *_, now in self.scenes()])
+            self.wait(.034)
+        return [*zip(*shots)]
+
+    def hidden(self, eye, but=None):
+        """Where in a picture from there the arm is, or something on the list that is sure, except that number."""
+        m = cv2.resize(self.shape.shape(eye, [self.hands.at()], self.hands.held), tuple(eye.size), interpolation=cv2.INTER_NEAREST)
+        m = cv2.dilate(np.uint8(m > 0), np.ones((15, 15), np.uint8))
+        for n, t in [*self.desk.things.items()]:
+            if n != but and t["whole"] and t["name"] and t.get("sure", 1) > .8 and max(t["long"], t["wide"]) < 70 and not t.get("inhand") and (p := seen(t, eye)) is not None:
+                cv2.fillConvexPoly(m, p, 1)
+        return m > 0
+
+    def alone(self, eye):
+        """Where a picture from there shows nothing but the empty scene, by the list, and from above also by the last look. Clear plastic is mostly overlooked."""
+        m = np.zeros(tuple(eye.size)[::-1], np.uint8)
+        for t in [*self.desk.things.values()]:
+            if (p := seen(t, eye)) is not None:
+                cv2.fillConvexPoly(m, p, 1)
+        bare = cv2.dilate(m, np.ones((61, 61), np.uint8)) == 0
+        if eye is self.eye:
+            from sight import cell
+            w, h = eye.size
+            j, i = np.mgrid[2:h:4, 2:w:4]
+            x, y = eye.place(np.c_[i.ravel(), j.ravel()]).T.reshape(2, *i.shape)
+            bare &= cv2.resize(np.uint8(self.names.bare[cell(x, y)] & (np.hypot(x, y) < eyes.REACH) & (x > 0)), (w, h), interpolation=cv2.INTER_NEAREST) > 0
+        return bare & ~self.hidden(eye)
+
+    def steady(self):
+        """If somebody has moved the camera above the desk, the wood's grain says how, and that is put right."""
+        if self.plain.strange(self.last, self.alone(self.eye)) and (found := grain.moved(self.eye, self.plain.known(), self.last)) and found[1] > 3:
+            self.plain.follow(self.eye, found[0])
+            self.eye = found[0]
+            self.save_eye()
+            self.say(f"somebody has moved the camera above the desk: it was {found[1]:.0f} mm off. That is put right now")
+            self.names.look(self.last, self.eye)
+
+    def scenery(self):
+        """The arm is out of the way and the list is right, so what the two cameras beside it see now counts for their empty scenes."""
+        if self.plain and time.monotonic() - self.updated > 20:
+            self.updated = time.monotonic()
+            jobs = [(scene, ims, self.alone(eye)) for (eye, scene, _), ims in zip(self.scenes(), self.pictures())]
+            threading.Thread(target=lambda: [scene.keep(np.mean(ims, 0), bare) for scene, ims, bare in jobs], daemon=True).start()
+
+    def settle(self, n, reach=60, told=False):
+        """Where number n, something open like a cup, is now, and whether it stands or has fallen over. Returns whether that can be told. Clear plastic hardly shows in a picture, but well in what that shows beyond the
+        empty scene."""
+        if not self.plain or self.plain.im is None:
+            return False
+        t, im = self.desk.things[n], self.webcams[0].now()
+        a, b = [np.clip(self.eye.pixel([t["x"], t["y"], 0]) + off, 0, self.eye.size).astype(int) for off in (-110, 110)]
+        part, (was, there) = im[a[1]:b[1], a[0]:b[0]].copy(), self.settled.get(n, (None, None))
+        if was is not None and was.shape == part.shape and (cv2.absdiff(was, part).max(2) > 25).mean() < .01 and there == [t[k] for k in ("x", "y", "turn")]:
+            return True  # nothing has changed there since the last time
+        views = [(plain.View(eye, (t["x"], t["y"]), reach), scene, ims) for (eye, scene, _), ims in zip(self.scenes(), self.pictures()) if scene.im is not None and not scene.odd]
+        views = [v.show(scene.beyond(ims[-1], v.part, np.mean([im[v.part] for im in ims], 0)), self.hidden(v.eye, n)) for v, scene, ims in views if v.shows]
+        if not views or not self.desk.settle(n, views, reach, told):
+            return False
+        self.settled[n] = part, [t[k] for k in ("x", "y", "turn")]
+        return True
+
     def ring(self, x, y, wide=91, high=77):
         """Where the open thing of that size stands by the lines of its rim, if that is within 60 mm of (x, y). None: it can't tell. By the wrist's camera if it sees all of it."""
         if self.sits and (at := self.rim(self.carried(), x, y, wide, high)):
             return at
         hides = cv2.dilate(self.shape.shape(self.eye, [self.hands.at()], self.hands.held), np.ones((5, 5), np.uint8))
         w = np.linspace(0, 2 * np.pi, 60)
-        for r, z in ((wide / 2, high), (.31 * wide, 1)):
+        for r, z in ((wide / 2, high), (FOOT * wide, 1)):
             p = self.eye.pixel(np.c_[x + r * np.cos(w), y + r * np.sin(w), np.full(60, self.hands.high(x, y) + z)]) * hides.shape[1] / self.eye.size[0]
             if (cv2.remap(hides, np.float32([p]), None, cv2.INTER_NEAREST) > 0).mean() > .35:  # with the arm in front of it, it took other lines for them half the time
                 return None
         looks = []
         for _ in range(2):
             im = self.camera()
-            here, near = [eyes.ring(im, self.eye, (x, y), wide, .62 * wide, high, reach) for reach in (8, 60)]
+            here, near = [eyes.ring(im, self.eye, (x, y), wide, 2 * FOOT * wide, high, reach) for reach in (8, 60)]
             looks.append(here if here[0] > .92 * near[0] else near)  # with things in it, other lines can fit about as well as its own
         (sure, at), (again, there) = looks
         return tuple(((at + there) / 2).round(1).tolist()) if min(sure, again) > .8 and np.hypot(*(at - there)) < 6 else None

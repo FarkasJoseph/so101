@@ -71,7 +71,7 @@ def name(n, what, stands=None, tipped=None):
         x, y = n if isinstance(n, (tuple, list)) else (numbered(n)["x"], numbered(n)["y"])
         n, measured = tips(what, x, y, None if tipped is False else tipped)
         t = desk.things[n]
-        return print(f"number {n} {'stands' if tipped is False else 'lies on its side'} now in the list, at ({t['x']:.0f}, {t['y']:.0f})" + (f", its open end towards {t['turn']:.0f}" + (": measured by its edges in the picture from above, to some mm" if measured else ", as you say: its edges couldn't be made out")) * (tipped is not False))
+        return print(f"number {n} {'lies on its side' if t.get('tipped') else 'stands'} now in the list, at ({t['x']:.0f}, {t['y']:.0f})" + f", its open end towards {t['turn']:.0f}" * bool(t.get("tipped")) + (": measured by the camera above the desk, to some mm" if measured else ", as you say: that camera can't make it out"))
     what, _, how = what.partition(",")  # "domino, stands on its end" is no name: every flat one that looks like it would be called that from then on
     stands = "stands" in how if how and stands is None else stands
     t = None
@@ -1021,8 +1021,8 @@ def until(which, step, tries=3):
     from hands import Left
     place = lambda n: np.array([desk.things[n]["x"], desk.things[n]["y"]])
     there = lambda n, places: max((i for i, p in enumerate(places, 1) if np.hypot(*(place(n) - p)) < 15), default=0)  # which of them that is, or 0. A look may give it another number
-    least, idle, first, last, stuck, more = len(which()), 0, [], [], set(), 0
-    while now := which():
+    least, idle, first, last, stuck, more, never = len(which()), 0, [], [], set(), 0, []
+    while now := [n for n in which() if not there(n, never)]:
         if hands.enough:  # something else is wanted by now
             raise Left
         n = min(now, key=lambda n: (there(n, last) > 0, -there(n, first)))  # what was in the way last goes first
@@ -1033,6 +1033,10 @@ def until(which, step, tries=3):
             if hands.holding():
                 raise
             print(f"until: {no}")
+            if n in desk.things and not -hands.kin.hi[0] < bearing(*place(n)) < -hands.kin.lo[0]:  # that won't change by what the others do
+                print(f"until: number {n} lies further round than the base turns, so it is left out")
+                never.append(place(n))
+                continue
             by, helps = getattr(no, "by", None), getattr(no, "helps", None)
             if helped := by in which() and by not in {n, *stuck}:  # else they are in each other's way
                 first.append(place(by))
@@ -1048,7 +1052,7 @@ def until(which, step, tries=3):
                     see()
             if not helped:
                 last.append(at)
-        left = len(which())
+        left = len([n for n in which() if not there(n, never)])
         if left > len(now) and more < tries:  # some have come to light from under others, or have fallen over. That isn't its fault, but not for ever
             least, more = left + 1, more + 1
         if left < least:
