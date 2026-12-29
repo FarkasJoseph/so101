@@ -9,6 +9,12 @@
             "command": "\"$CLAUDE_PROJECT_DIR/.venv/Scripts/python.exe\" -X utf8 \"$CLAUDE_PROJECT_DIR/.claude/hooks/one_off.py\"",
             "timeout": 120,
             "statusMessage": "Is this change versatile, or a one-off?"
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.venv/Scripts/python.exe\" -X utf8 \"$CLAUDE_PROJECT_DIR/.claude/hooks/readme.py\"",
+            "timeout": 20,
+            "statusMessage": "Is the README as new as the harness?"
           }
         ]
       }
