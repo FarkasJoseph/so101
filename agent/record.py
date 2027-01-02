@@ -87,6 +87,9 @@ def top(t):
     return t.get("foot", 0) + t["long" if t.get("stands") else "high"]
 
 
+TELLS = 2.  # mm, of length and width together: by so much better must an outline fit one height than the other for a look to tell (a layer of 25 mm makes about 5)
+
+
 def raised(f, eye, foot):
     """What a look shows, if it rests that many mm over the desk: up there it seems to be further from the camera than it is, and larger."""
     part = foot / eye.at[2]
@@ -382,12 +385,14 @@ class Desk:
             if t.get("on") is not None and t["on"] not in self.things:  # nobody knows any more what is under it
                 del t["on"], t["foot"]
         covered = {t.get("on") for t in self.things.values()}
-        for t in [t for n, t in self.things.items() if t.get("on") is not None and n not in covered]:  # what lies on something still does, unless it is gone from there
-            near = [(apart(t, up := raised(f, eye, t["foot"])), i, up) for i, f in enumerate(found) if f["name"] == t["name"] and f.get("on") is None]
-            near = [(far, i, up) for far, i, up in near if far < 20 and up["long"] * up["wide"] > .6 * t["long"] * t["wide"]]  # not what shows of the one below
+        for n, t in [(n, t) for n, t in self.things.items() if t.get("on") is not None and n not in covered]:  # what lies on something still does, unless it is gone from there
+            near = [(apart(t, up := raised(f, eye, t["foot"])), i, up, f) for i, f in enumerate(found) if f["name"] == t["name"] and f.get("on") is None]
+            near = [(far, i, up, f) for far, i, up, f in near if far < 20 and up["long"] * up["wide"] > .6 * t["long"] * t["wide"]]  # not what shows of the one below
             if near:
-                _, i, up = min(near, key=lambda n: n[0])
-                found[i] = up | dict(on=t["on"], foot=t["foot"], lies=True)
+                _, i, up, f = min(near, key=lambda n: n[0])
+                fits = lambda o: abs(o["long"] - t["long"]) + abs(o["wide"] - t["wide"])  # from above a thing up there looks larger, by a tenth for each 25 mm at 25 cm
+                found[i] = up | dict(on=t["on"], foot=t["foot"], lies=True, doubt=fits(up) + TELLS >= fits(f))  # doubt: by its size this may as well be the one below. A size never
+                # removes anything: from 25 to 45 cm a mm of it is half a layer, so one that stands would go as often as one that has fallen
         found = [f for f in found if f.get("foot") or not any(apart(f, t) < t["long"] / 2 + 5 and f["long"] * f["wide"] < .8 * t["long"] * t["wide"] for n, t in self.things.items() if n in covered)]  # of those below only a sliver shows, and that says nothing new
         told = [t["told"] for t in self.things.values() if t.get("told") and apart(t, t["told"]) < NEAR]  # somebody has said how that one rests, so the same outline says nothing new
         found = [f if f.get("foot") else f | self.pose(f, found, eye) for f in found if not any(max(abs(t[k] - f[k]) for k in ("x", "y", "long")) < 10 for t in told)]
@@ -424,7 +429,18 @@ class Desk:
                 elif not known[n].get("stands") and not found[i].get("stands") and abs((known[n]["turn"] - found[i]["turn"] + 180) % 360 - 180) > 90:  # a look can't tell its two ends apart
                     kept["turn"] = found[i]["turn"] + 180
                 self.things[n] = found[i] | kept
-        lost = [(n, t, spot) for n, t in known.items() if n not in same for spot in spots(t, eye.at)]
+        tops = [n for n, t in known.items() if n in self.things and t.get("on") is not None and not any(o.get("on") == n for o in self.things.values())]
+        for n in tops:  # nobody knows whether a top stands that the look has neither found up there nor on the desk, or found only with doubt. Nor what it was listed on,
+            if n in same and not found[same[n]].get("doubt"):  # down to the thing the look found where the tower stands. Found up there without doubt: what it stands on is so
+                while (n := self.things[n].get("on")) is not None and n in self.things:
+                    self.things[n].pop("doubt", None)
+                continue
+            n, first = self.things[n].get("on") if n in same else n, n
+            self.things[first]["doubt"] = True
+            while n is not None and n in self.things and (n not in same or found[same[n]].get("on") is not None):
+                self.things[n]["doubt"] = True
+                n = self.things[n].get("on")
+        lost = [(n, t, spot) for n, t in known.items() if n not in same and n in self.things for spot in spots(t, eye.at)]
         seen = {}
         for (n, t, _), is_bare in zip(lost, bare([spot for _, _, spot in lost]) if lost else []):
             seen.setdefault(n, []).append(is_bare)
@@ -486,6 +502,7 @@ class Desk:
             how = "in the jaws" if t.get("inhand") else f"has fallen over, its open end towards {t['turn']:.0f}, {t['wide']:.0f} wide there, {t['long']:.0f} long" if t.get("tipped") else f"stands upside down, on its open end, {t['wide']:.0f} wide there, {t['long']:.0f} high" if t.get("hollow") else f"open, {t['wide']:.0f} wide, {t['high']:.0f} high" + f", in it at least {t['holds']}" * bool(t.get("holds")) + f" (or behind it, as the camera sees it): {', '.join(t.get('shows', []))}" * bool(t.get("shows")) if t.get("open") else "stands on its " + ("top end, upside down" if t.get("top") == "down" else "end") if t.get("stands") else \
                 f"lies, {t['long']:.0f} x {t['wide']:.0f}, " + (f"its top end towards {(t['turn'] + 180) % 360 - 180:.0f}" if t.get("parts") else f"turn {(t['turn'] + 90) % 180 - 90:.0f}") + ", touches " * bool(touching) + " and ".join(map(str, touching)) + ", only partly seen" * (not t["whole"])
             how += f", on top of number {t.get('on')}" * (t.get("on") is not None)
+            how += ", but the last look couldn't tell whether it still stands there" * bool(t.get("doubt"))
             how += ", as you said: the cameras can't make it out" * bool(t.get("by_word"))
             how += ", further out than the hand gets" * bool(np.hypot(t["x"], t["y"]) > 430)
             how += ", further round than the base turns" * (not self.sides[0] < np.degrees(np.arctan2(t["y"], t["x"])) < self.sides[1])
