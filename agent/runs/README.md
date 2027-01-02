@@ -2,7 +2,7 @@
 
 One file for each job that the real arm was given from 27 December, 11:47, to 29 December, 12:47. Each is the run as text, in the order of time: what Opus saw and planned and why, what the arm did, what came back, what the quick eyes said, and what it imagined. `Opus` is the one mind that has the arm (Claude Opus, through `claude -p`), `quick eyes` a second one that only answers yes or no about the newest pictures, and `a copy of the desk` a physics simulation of what is on the arm's list, about eight times as fast as the arm.
 
-There are no pictures in here, because the cameras also see the room. `x` and `y` are mm from the arm's base, ahead and to its left. A `/` in what a program printed stands for a new line.
+There are no pictures in here, because the cameras also see the room. How the cameras stood is in [calibration/](calibration/README.md). `x` and `y` are mm from the arm's base, ahead and to its left. A `/` in what a program printed stands for a new line.
 
 `agent/runs.py` writes these files from `agent/logs/brain.jsonl`. Since 29 December the log also keeps a summary of what Opus thinks before it answers, so newer runs will have a line "It thought".
 
